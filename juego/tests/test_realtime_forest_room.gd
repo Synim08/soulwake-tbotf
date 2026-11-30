@@ -717,7 +717,8 @@ func _test_previous_route() -> void:
 func _test_enemy_prototypes() -> void:
 	var cleared := store.read()
 	cleared.active_run = {}
-	if not store.write(cleared) or not _open_campaign(true, 7401, true, false, false, true):
+	# Con parejas de escupidores la garza ya no es el último enemigo de la lista.
+	if not store.write(cleared) or not _open_campaign(true, 7401, true, false, false, true, true):
 		_check(false, "Se puede abrir una expedición con los prototipos.")
 		return
 	if not _complete_entry():
@@ -725,7 +726,7 @@ func _test_enemy_prototypes() -> void:
 	var route = campaign.route
 	var shooter_index: int = route._crossing_enemy()
 	var beetle_index: int = route._sendero_first_enemy() + route.Zones.SENDERO_EXTRA_ZONES.find(route.Zones.CROSSING)
-	var heron_index: int = route.enemies.size() - 1
+	var heron_index: int = route.enemies.find_custom(func(enemy: Dictionary) -> bool: return enemy.kind == &"heron")
 	var crossing_plan: Dictionary = route.forest_crossing.duplicate(true)
 	_check(int(crossing_plan.v) == ForestRoom.DUO_CROSSING_VERSION and ForestRoom.validate(crossing_plan, true, true), "El pueblo genera un Paso con dos accesos para el dúo.")
 	_check(route.enemies[beetle_index].home == ForestRoom.extra_spawn(crossing_plan), "El escarabajo ocupa el puesto reservado por el plano.")
@@ -902,6 +903,11 @@ func _test_paired_spitters() -> void:
 	var second: int = route._second_spitter_index(route.Zones.FOREST)
 	var home: Vector2 = route.enemies[second].home
 	_check(route._is_spitter(first) and route._is_spitter(second) and home.distance_to(route.enemies[first].home) >= 56.0, "Los escupidores ocupan dos puestos distintos.")
+	var spitters := 0
+	for enemy in route.enemies:
+		spitters += int(enemy.kind == route.KIND_SPITTER)
+		_check(route.ENEMY_ROLES.has(enemy.kind), "Cada enemigo guarda un tipo con rol: %s." % enemy.kind)
+	_check(spitters == route.paired_spitter_rooms.size() * 2, "Cada sala con pareja guarda dos enemigos de tipo escupidor.")
 	route.route_obstacles.clear()
 	route.exploration = false
 	route.player = Vector2(550, 320)

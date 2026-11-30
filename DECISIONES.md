@@ -1,6 +1,6 @@
 # Decisiones y registro de cambios
 
-Última actualización: 2026-11-13.
+Última actualización: 2026-11-30.
 
 ## Decisiones aceptadas
 
@@ -311,3 +311,21 @@ No se inventan nivel de personaje ni capacidad12: el piloto carece de ambos. La 
 ## D32 — título del juego
 
 19 de noviembre de 2026. El título vigente hasta nuevo aviso es **Soulwake: The Bloom of the Fallen**. Aventura del Valle identifica las versiones y los archivos históricos del proyecto.
+
+
+## D33 — combate en tiempo real como dirección vigente
+
+Fecha: 2026-11-30, registro posterior de un cambio iniciado el 19 de noviembre de 2026. Estado: dirección vigente. El usuario probó y aprobó jugando los hitos marcados así en la bitácora del [roadmap](ROADMAP.md#bitácora-del-prototipo-en-tiempo-real). «Arena de prueba» y «Proyecto unificado 0.6» solo tienen pruebas automáticas.
+
+Problema: D09 fijó un roguelite **por turnos**. Desde la muestra `muestras/combate-tiempo-real` (19 de noviembre) el desarrollo continuó con combate de acción en tiempo real. La 0.6 lo integró en el proyecto principal con el pueblo, el almacén y la campaña. Ninguna decisión registraba ese cambio. DISENO.md seguía describiendo combate por turnos.
+
+Decisión: el combate del juego es **2D de acción en tiempo real**, con vista cenital. Se conserva el resto de D09/D10: expediciones variables, pueblo persistente, extracción que asegura los materiales y caída que pierde los que siguen en la mochila. Caelan, como Guerrero, es el personaje jugable de la demo. Los encuentros se diseñan como roles legibles (señales, ventanas y respuestas) en lugar de turnos.
+
+Afectados:
+
+- **Código activo:** `juego/realtime/`, con escena principal `res://realtime/campaign.tscn`.
+- **Piloto por turnos 0.3–0.5:** se conserva en `juego/scripts/` como referencia histórica. Usa una ranura de guardado separada.
+- **Guardado de la campaña en tiempo real:** `user://soulwake_realtime_slot_v1.json`.
+- **D11:** la regla de «sin huida en combate» deja de aplicarse. En tiempo real se puede salir de la persecución.
+
+Pendiente: revisar la plantilla de especializaciones de D10 (Guardián/Duelista/Piromante) frente a las especializaciones del Guerrero en tiempo real, como Contraataque. Revisar también qué partes del piloto por turnos se retiran del proyecto.
