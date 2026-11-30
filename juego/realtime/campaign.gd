@@ -38,10 +38,10 @@ var blocked := false
 var returning := false
 var slope_test_visible := false
 var generate_sendero := true
-var paired_spitters_enabled := not OS.get_cmdline_user_args().has("--test-mode")
-var enemy_prototypes_enabled := not OS.get_cmdline_user_args().has("--test-mode")
-var ice_trial_enabled := not OS.get_cmdline_user_args().has("--test-mode")
-var weaver_trial_enabled := not OS.get_cmdline_user_args().has("--test-mode")
+var paired_spitters_enabled := true
+var enemy_prototypes_enabled := true
+var ice_trial_enabled := true
+var weaver_trial_enabled := true
 var layout_rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
