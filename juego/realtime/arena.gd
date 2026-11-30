@@ -36,6 +36,13 @@ const GRASS_RADIUS := 22.0
 const WATER_RADIUS := 32.0
 const SPLASH_RADIUS := 78.0
 const SPLASH_DURATION := 0.35
+const KIND_JUMPER := &"jumper"
+const KIND_SPITTER := &"spitter"
+const KIND_WEAVER := &"weaver"
+const KIND_SENTINEL := &"sentinel"
+const KIND_WATCH := &"watch"
+const KIND_RAM := &"ram"
+const KIND_GUARDIAN := &"guardian"
 # Roles de encuentro: daño identifica a los atacantes principales.
 const ENEMY_ROLES := {
 	&"jumper": [&"damage"],
@@ -546,21 +553,27 @@ func _reset_positions() -> void:
 	for index in enemy_count:
 		var spec: Dictionary = ENEMIES[index % ENEMIES.size()]
 		var position_at: Vector2 = spec.position
+		var kind := KIND_JUMPER
 		if index >= expanded_first:
 			var added := sendero_enemies[index - expanded_first]
 			position_at = added.position
 			spec = ENEMIES[1 if added.spitter else 0].duplicate()
 			spec.hp = added.hp
+			if added.spitter:
+				kind = KIND_SPITTER
 			if added.get("weaver", false):
 				spec.weaver = true
+				kind = KIND_WEAVER
 			if added.has("prototype"):
 				spec.prototype = added.prototype
 				spec.friendly_spit_stun_immune = added.get("friendly_spit_stun_immune", false)
+				kind = added.prototype
 		elif not forest_crossing.is_empty() and index == crossing_index:
 			var spawn: Array = forest_crossing.spawns[0]
 			position_at = Vector2(spawn[0], spawn[1])
 			spec = ENEMIES[1].duplicate()
 			spec.hp = ForestRoom.CROSSING_HEALTH[0]
+			kind = KIND_SPITTER
 		elif not forest_room.is_empty() and index >= forest_first:
 			var forest_index := index - forest_first
 			var spawn: Array = forest_room.spawns[forest_index]
@@ -569,24 +582,30 @@ func _reset_positions() -> void:
 			spec.hp = ForestRoom.HEALTH[forest_index]
 			if forest_index == 1:
 				spec.elemental_resistances = {ELEMENT_FIRE: FOREST_SPITTER_FIRE_RESISTANCE}
+				kind = KIND_SPITTER
 		elif ridge_ram and index == ram_index:
 			position_at = Zones.RAM_SPAWN
 			spec = ENEMIES[1].duplicate()
 			spec.hp = Zones.RAM_HP
+			kind = KIND_RAM
 		elif lookout_watch and index == watch_index:
 			position_at = Zones.LOOKOUT_WATCH_SPAWN
 			spec = ENEMIES[0].duplicate()
 			spec.hp = Zones.LOOKOUT_WATCH_HP
+			kind = KIND_WATCH
 		elif ascent_enabled and index >= slope_first:
 			var slope_index := index - slope_first
 			position_at = Zones.SLOPE_SPAWNS[slope_index]
 			spec = ENEMIES[slope_index].duplicate()
 			spec.hp = Zones.SLOPE_HEALTH[slope_index]
+			kind = [KIND_SPITTER, KIND_SENTINEL][slope_index]
 		elif trial_enabled and index >= trial_first:
 			var trial_index := index - trial_first
 			position_at = Zones.TRIAL_SPAWNS[trial_index]
 			spec = ENEMIES[trial_index].duplicate()
 			spec.hp = Zones.TRIAL_HEALTH[trial_index]
+			if trial_index == 0:
+				kind = KIND_SPITTER
 		elif index == MIXED_JUMPER:
 			position_at = RouteLayout.MIXED_JUMPER_SPAWN
 			if not branch_layout.is_empty():
@@ -609,8 +628,11 @@ func _reset_positions() -> void:
 				"position": position_at, "hp": BOSS_HP, "damage": 18,
 				"guard_cost": 64.0, "color": Color("aa7852"),
 			}
+			kind = KIND_GUARDIAN
+		if index == Fork.EDGE_ENEMY and spitter_enabled and not _linde_is_narrow():
+			kind = KIND_SPITTER
 		enemies.append({
-			"position": position_at, "home": position_at, "hp": spec.hp, "spec": spec,
+			"kind": kind, "position": position_at, "home": position_at, "hp": spec.hp, "spec": spec,
 			"phase": "idle", "time": 0.0, "duration": 0.0, "from": position_at,
 			"target": position_at, "alert": false, "hit_flash": 0.0,
 			"detection": 0.0, "search": 0.0, "last_seen": position_at, "rest": 0.0, "healing": 0.0,
@@ -832,6 +854,10 @@ func spring_position() -> Vector2:
 	var base := RouteLayout.spring(route_variants.x) if _has_procedural_layout() else SPRING_POINT
 	return base + Zones.RIVER_OFFSET if zone == Zones.RIVER else base
 
+# Depende solo del plano de la Linde: se consulta antes de crear a los enemigos.
+func _edge_has_spitter() -> bool:
+	return spitter_enabled and zone == Zones.EDGE and not _linde_is_narrow()
+
 func _linde_is_narrow() -> bool:
 	return route_variants.y == RouteLayout.NARROW_LINDE if branch_layout.is_empty() else int(branch_layout.edge[0]) == 1
 
@@ -852,32 +878,25 @@ func _enemy_in_zone(index: int) -> bool:
 		Zones.GROVE, Zones.STONES: return false
 		Zones.EDGE: return index == Fork.EDGE_ENEMY or (mixed_linde and index == MIXED_JUMPER)
 		Zones.RIVER: return false
-		Zones.LOOKOUT: return _is_lookout_watch(index)
+		Zones.LOOKOUT: return enemies[index].kind == KIND_WATCH
 		Zones.RIDGE: return ridge_ram and index == _ram_index()
 		Zones.TRIAL: return trial_enabled and index >= _trial_first_enemy() and index < _slope_first_enemy()
 		Zones.THRESHOLD: return index == BOSS_INDEX
 		Zones.SLOPE: return ascent_enabled and index >= _slope_first_enemy() and index < _lookout_watch_index()
 	return not campaign_route or index != Fork.EDGE_ENEMY or branch == Fork.EDGE
 
+# Los añadidos del Sendero conservan su tipo fuera de su sala; el resto solo cuenta en la zona actual.
+func _is_kind(index: int, kind: StringName) -> bool:
+	return enemies[index].kind == kind and (index >= _sendero_first_enemy() or _enemy_in_zone(index))
+
 func _is_spitter(index: int) -> bool:
-	var added := index - _sendero_first_enemy()
-	if added >= 0 and added < sendero_enemies.size():
-		return sendero_enemies[added].spitter
-	if zone == Zones.FOREST:
-		return not forest_room.is_empty() and index == _forest_first_enemy() + 1
-	if zone == Zones.CROSSING:
-		return not forest_crossing.is_empty() and index == _crossing_enemy()
-	if zone == Zones.TRIAL:
-		return trial_enabled and index == _trial_first_enemy()
-	if zone == Zones.SLOPE:
-		return ascent_enabled and index == _slope_first_enemy()
-	return index == Fork.EDGE_ENEMY and spitter_enabled and zone == Zones.EDGE and not _linde_is_narrow()
+	return _is_kind(index, KIND_SPITTER)
 
 func _is_stone_sentinel(index: int) -> bool:
-	return zone == Zones.SLOPE and ascent_enabled and index == _slope_first_enemy() + 1
+	return _is_kind(index, KIND_SENTINEL)
 
 func _is_lookout_watch(index: int) -> bool:
-	return zone == Zones.LOOKOUT and lookout_watch and index == _lookout_watch_index()
+	return _is_kind(index, KIND_WATCH)
 
 func _lookout_watch_index() -> int:
 	return _slope_first_enemy() + Zones.SLOPE_SPAWNS.size()
@@ -898,21 +917,7 @@ func _sendero_first_enemy() -> int:
 	return _crossing_enemy() + ForestRoom.CROSSING_HEALTH.size()
 
 func _enemy_roles(index: int) -> Array:
-	if enemies[index].spec.has("prototype"):
-		return ENEMY_ROLES[enemies[index].spec.prototype]
-	if enemies[index].spec.get("weaver", false):
-		return ENEMY_ROLES[&"weaver"]
-	if _is_spitter(index):
-		return ENEMY_ROLES[&"spitter"]
-	if _is_stone_sentinel(index):
-		return ENEMY_ROLES[&"sentinel"]
-	if _is_lookout_watch(index):
-		return ENEMY_ROLES[&"watch"]
-	if zone == Zones.RIDGE:
-		return ENEMY_ROLES[&"ram"]
-	if campaign_route and index == BOSS_INDEX:
-		return ENEMY_ROLES[&"guardian"]
-	return ENEMY_ROLES[&"jumper"]
+	return ENEMY_ROLES[enemies[index].kind]
 
 func _can_add_weaver(room: String) -> bool:
 	var attackers := 0
@@ -1104,7 +1109,7 @@ func _configure_zone() -> void:
 				elif _linde_is_narrow():
 					for obstacle in RouteLayout.LINDE_ROCKS:
 						route_obstacles.append(Rect2(obstacle.position + Zones.EDGE_OFFSET, obstacle.size))
-				elif _is_spitter(Fork.EDGE_ENEMY):
+				elif _edge_has_spitter():
 					route_obstacles.append(RouteLayout.SPITTER_COVER)
 			Zones.TRIAL:
 				route_obstacles.assign(Zones.TRIAL_COVER)
@@ -3105,9 +3110,7 @@ func _step_enemies(frame_delta: float, player_step: Vector2 = Vector2.ZERO) -> v
 			_trip_weaver_threads(previous_position, enemy.position, index)
 
 func _is_slime_jumper(index: int) -> bool:
-	return not enemies[index].spec.has("prototype") and not enemies[index].spec.get("weaver", false) and not (campaign_route and index == BOSS_INDEX) and zone != Zones.RIDGE and not (
-		_is_spitter(index) or _is_stone_sentinel(index) or _is_lookout_watch(index)
-	)
+	return enemies[index].kind == KIND_JUMPER
 
 func _beetle_guard_blocking(index: int, origin: Vector2) -> Dictionary:
 	var target: Vector2 = enemies[index].position
@@ -4061,11 +4064,12 @@ func _enemy_impact(index: int) -> void:
 	var enemy := enemies[index]
 	var radius := _landing_radius(index)
 	if zone == Zones.RIVER and sendero_events.get("enemy_prototypes", false) and BranchLayout.river_gap(branch_layout.river).grow(20.0).has_point(enemy.position):
-		var heron := enemies[-1]
-		if _enemy_available(enemies.size() - 1) and Vector2(heron.position).distance_to(enemy.position) <= HERON_POKE_RANGE + 18.0 and not _path_blocked(heron.position, enemy.position):
+		var heron_index := enemies.find_custom(func(other: Dictionary) -> bool: return other.kind == &"heron")
+		var heron: Dictionary = enemies[heron_index] if heron_index >= 0 else {}
+		if heron_index >= 0 and _enemy_available(heron_index) and Vector2(heron.position).distance_to(enemy.position) <= HERON_POKE_RANGE + 18.0 and not _path_blocked(heron.position, enemy.position):
 			heron.splash_target = enemy.position
 			heron.splash_time = 0.90
-			_alert_enemy(enemies.size() - 1, false)
+			_alert_enemy(heron_index, false)
 	if _is_slime_jumper(index) and _in_fire_trial_water(enemy.position):
 		splash_time = SPLASH_DURATION
 		for other in enemies.size():
@@ -4275,7 +4279,7 @@ func _draw_route_ground() -> void:
 			Zones.RIDGE:
 				RouteLayout.draw_ridge_walls(route_ground)
 		route_ground.draw_set_transform(Vector2.ZERO)
-		if branch_layout.is_empty() and _is_spitter(Fork.EDGE_ENEMY):
+		if branch_layout.is_empty() and _edge_has_spitter():
 			RouteLayout.draw_spitter_cover(route_ground)
 
 func _draw() -> void:

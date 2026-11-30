@@ -1,10 +1,12 @@
 # Diseño del juego
 
-Estado: dirección roguelite aceptada (D09/D10), diseño detallado pendiente. Acuerdos ampliados el 13 de noviembre de 2026. Prototipo Godot 0.2.0-dev implementado como etapa anterior; no contiene todavía el ciclo roguelite. Actualizado: 13 de noviembre de 2026. La primera expedición está implementada en el piloto 0.3 (D12), con evidencia y límites en AVANCE-003.md.
+Estado: dirección roguelite aceptada (D09/D10). El combate en tiempo real es la dirección vigente (D33). Actualizado: 30 de noviembre de 2026.
+
+Versión jugable: 0.6.0-dev, demo de dos pisos en `juego/realtime/`. Estado detallado y siguientes pruebas en [CONTINUIDAD.md](CONTINUIDAD.md). El piloto por turnos 0.3–0.5 (D12, AVANCE-003 a 005) se conserva como histórico. Sus secciones abajo se mantienen como registro.
 
 ## Visión
 
-RPG roguelite 2D por turnos sobre expediciones desde un pueblo que se reconstruye. Cada intento ofrece rutas, encuentros y combinaciones de recompensas distintas. Una expedición puede terminar en victoria, retirada o caída; el aventurero vuelve al pueblo, donde continúan la historia, los desbloqueos y la preparación de futuros intentos.
+Roguelite 2D de acción en tiempo real sobre expediciones desde un pueblo que se reconstruye. Cada intento ofrece rutas, encuentros y combinaciones de recompensas distintas. Una expedición puede terminar en victoria, retirada o caída; el aventurero vuelve al pueblo, donde continúan la historia, los desbloqueos y la preparación de futuros intentos.
 
 **Ciclo central propuesto:** preparar en el pueblo → elegir destino/ruta → explorar y combatir → escoger recompensas temporales → arriesgarse, retirarse o vencer al jefe → resolver pérdidas y botín recuperado → mejorar/desbloquear opciones persistentes → volver a salir.
 
@@ -12,7 +14,7 @@ La muerte cierra una expedición y pierde todos sus materiales transportados y m
 
 ## Principios
 
-- El combate por turnos existente es la base inicial; cada acción enemiga debe poder leerse y provocar una respuesta táctica.
+- Combate en tiempo real con señales legibles: cada ataque enemigo se anuncia y admite una respuesta (esquivar, bloquear o parar, interrumpir con el pesado, flanquear o usar el terreno).
 - Las elecciones durante una expedición deben combinarse: armas, reliquias, habilidades, consumibles, eventos y rutas pueden crear sinergias.
 - El riesgo y la recompensa se muestran antes de elegir. La derrota puede costar botín temporal, con reglas claras y sin borrar desbloqueos de campaña.
 - El pueblo cambia visiblemente y ofrece nuevos servicios, historias, rutas y posibilidades de preparación.
@@ -35,7 +37,7 @@ D10 fija los resultados: retirada desde un lugar despejado conserva materiales y
 
 ### Combate, clases y jefes
 
-Reutilizar provisionalmente las acciones, estilos, talentos y equipo de 0.2. Distinguir enemigos por patrones, señales y respuestas; crear jefes que prueben decisiones diferentes (por ejemplo, romper guardia, interrumpir una carga o aprovechar ventanas). El usuario aplazó el balance fino de clases: no es el primer bloque de trabajo.
+El Guerrero (Caelan en la demo) usa ligero, pesado, bloqueo o el parry de Contraataque, pulso de tierra y pociones, con estamina y maná. Cifras vigentes en [CONTINUIDAD.md](CONTINUIDAD.md#3-sistemas-con-los-que-ya-se-puede-diseñar). Los enemigos tienen roles (presión cercana, distancia, guardaespaldas, control de ruta, apoyo) y las salas se generan para que el grupo pueda ejecutar su maniobra y el jugador tenga una respuesta. El sistema elemental y las composiciones están en el [roadmap](ROADMAP.md#sistema-elemental). Distinguir enemigos por patrones, señales y respuestas; crear jefes que prueben decisiones diferentes (por ejemplo, romper guardia, interrumpir una carga o aprovechar ventanas). El usuario aplazó el balance fino de clases: no es el primer bloque de trabajo.
 
 ### Expediciones y rutas
 
@@ -70,7 +72,7 @@ Mantener objetivos inmediatos, resumen de regreso, lectura clara de intención/r
 
 ## Inspiración y límites
 
-Hades inspira la mezcla de intentos distintos, elecciones de construcción, dificultad configurable e historia que progresa entre intentos; no se busca copiar acción en tiempo real ni su escala narrativa. Loop Hero inspira conectar botín de expedición con mejoras de campamento; se conserva el combate por turnos y se diseñará un ciclo propio. Fuentes y límites en [INVESTIGACION.md](INVESTIGACION.md).
+Hades inspira la mezcla de intentos distintos, elecciones de construcción, dificultad configurable e historia que progresa entre intentos. Desde D33 el combate también es de acción en tiempo real, pero no se busca copiar su escala narrativa ni su contenido. Loop Hero inspira conectar botín de expedición con mejoras de campamento; se diseñará un ciclo propio. Fuentes y límites en [INVESTIGACION.md](INVESTIGACION.md).
 
 ## Alcance no acordado
 
