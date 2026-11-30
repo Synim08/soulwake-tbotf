@@ -26,7 +26,8 @@ func _run() -> void:
 	_check(route.exploration and route.enemies.size() == 4 and not route.save_enabled, "The route starts with two pairs and does not write the arena save")
 
 	# The first pair can hear its own alert but the other pair stays idle.
-	route.player = Vector2(75, 420)
+	# This approach is inside pursuit range, just outside the initial 270-unit sight radius.
+	route.player = Vector2(75, 315)
 	_advance(24)
 	_check(route.enemies[0].phase == "idle", "The extended pursuit range does not extend initial detection")
 	route.player = Vector2(395, 420)
