@@ -10,6 +10,7 @@ const Builds = preload("res://scripts/build_rules.gd")
 var store := SaveStore.new()
 var state: Dictionary = {}
 var save_blocked := false
+var legacy_enabled := false
 var welcome := ""
 var elapsed := 0.0
 var autosave := 0.0
@@ -30,7 +31,8 @@ static func fresh() -> Dictionary:
 		"defeated": [], "battle": {}}
 
 func _ready() -> void:
-	if OS.get_cmdline_user_args().has("--test-mode") or (str(ProjectSettings.get_setting("application/run/main_scene", "")).ends_with("expedition.tscn") and not OS.get_cmdline_user_args().has("--legacy-mode")):
+	legacy_enabled = OS.get_cmdline_user_args().has("--legacy-mode") and not OS.get_cmdline_user_args().has("--test-mode")
+	if not legacy_enabled:
 		state = fresh()
 		save_blocked = true
 		set_process(false)
@@ -64,6 +66,8 @@ func _process(delta: float) -> void:
 		persist()
 
 func _notification(what: int) -> void:
+	if not legacy_enabled:
+		return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		settle()
 		persist()

@@ -1,0 +1,620 @@
+extends SceneTree
+
+const Campaign = preload("res://realtime/campaign.tscn")
+const Store = preload("res://realtime/expedition_store.gd")
+const Upgrade = preload("res://realtime/run_upgrade.gd")
+const Fork = preload("res://realtime/route_fork.gd")
+const Kits = preload("res://realtime/potion_kit.gd")
+const Layout = preload("res://realtime/route_layout.gd")
+
+class TestStore extends Store:
+	var fail_next_write := false
+
+	func path() -> String:
+		return "user://soulwake_realtime_campaign_test_%d.json" % OS.get_process_id()
+
+	func write(state: Dictionary) -> bool:
+		if fail_next_write:
+			fail_next_write = false
+			last_error = "Escritura de prueba interrumpida."
+			return false
+		return super.write(state)
+
+var store := TestStore.new()
+var campaign
+var checks := 0
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _check(condition: bool, detail: String) -> void:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error(detail)
+
+func _load_campaign() -> void:
+	campaign = Campaign.instantiate()
+	campaign.generate_sendero = false
+	campaign.store = store
+	root.add_child(campaign)
+
+func _depart() -> void:
+	campaign.depart_button.pressed.emit()
+	if is_instance_valid(campaign.route):
+		campaign.route.set_physics_process(false)
+
+func _defeat(index: int) -> void:
+	var route = campaign.route
+	route.enemies[index].hp = 1
+	var target: Vector2 = route.enemies[index].position
+	route.player = target - Vector2(56, 0)
+	route.attack_direction = Vector2.RIGHT
+	route.attack_heavy = false
+	route._resolve_attack()
+
+func _click(button: MouseButton, position_at: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = position_at
+		event.global_position = position_at
+		event.button_index = button
+		event.pressed = pressed
+		root.push_input(event, true)
+
+func _interact(position_at: Vector2) -> void:
+	var route = campaign.route
+	var event := InputEventAction.new()
+	event.action = "exit_route"
+	event.pressed = true
+	route.player = position_at
+	route._unhandled_input(event)
+
+func _extract_after_guardian() -> void:
+	var route = campaign.route
+	_defeat(route.BOSS_INDEX)
+	route._step_exploration(route.COMBAT_END_DELAY + 0.1)
+	_interact(route.EXTRACTION_POINT)
+
+func _choose_first_reward() -> void:
+	_defeat(0)
+	_defeat(1)
+	campaign.route.choose_upgrade(campaign.route.upgrade_offer[0])
+	campaign.route._step_exploration(campaign.route.COMBAT_END_DELAY + 0.1)
+
+func _seed_upgrade_offer(expected: Array, trial_reward: String = "") -> void:
+	var oracle := RandomNumberGenerator.new()
+	for seed_value in range(128):
+		oracle.seed = seed_value
+		var roll := oracle.randi_range(0, Store.MAX_LAYOUT_SEED)
+		if int(campaign.state.narrow_streak) >= Store.MAX_NARROW_STREAK:
+			roll &= ~Layout.LINDE_MASK
+		if Upgrade.offer_for_seed(roll) == expected and (trial_reward.is_empty() or Upgrade.offer_for_seed(roll, expected[0]).has(trial_reward)):
+			campaign.layout_rng.seed = seed_value
+			return
+	_check(false, "La prueba necesita una semilla con la oferta solicitada")
+
+func _run() -> void:
+	if not OS.get_cmdline_user_args().has("--test-mode"):
+		push_error("Ejecutar con -- --test-mode para aislar la partida.")
+		quit(1)
+		return
+	_load_campaign()
+	_check(not campaign.rebuild_botica() and not campaign.select_kit(Kits.FRACTIONATED), "La Botica necesita madera y el kit requiere reconstruirla")
+	_check(campaign.bank_label.text.contains("0 madera") and campaign.world.region() == "village", "Arranca en el mapa del pueblo con almacén vacío")
+	_check(campaign.world.objects()[0].id == "depart", "El mapa reutiliza la salida del pueblo")
+	store.fail_next_write = true
+	_depart()
+	_check(campaign.route == null and store.read().is_empty() and campaign.village.visible, "Si falla el guardado de inicio, se puede reintentar desde el pueblo")
+	_seed_upgrade_offer(Upgrade.LEGACY_OFFER)
+	_depart()
+	_check(is_instance_valid(campaign.route) and not campaign.village.visible and store.read().active_run.combat.mana == 100.0, "Franquear la salida inicia y guarda la expedición en tiempo real")
+	var route = campaign.route
+	var first_enemy: Dictionary = route.enemies[0].duplicate(true)
+	var original_player: Vector2 = route.player
+	route.player = first_enemy.position - Vector2(60, 0)
+	route._start_enemy_attack(route.enemies[0], 0, false)
+	_check(route._shows_heavy_interrupt(0) and route.heavy_hint_time == 0.0, "El salto corto muestra la grieta sin gastar el tutorial.")
+	route.player = first_enemy.position - Vector2(120, 0)
+	route._start_enemy_attack(route.enemies[0], 0, false)
+	_check(route.heavy_hint_time > 0.0 and store.read().get("heavy_hint_seen", false), "El primer salto largo muestra y guarda el tutorial.")
+	var full_strength: float = route._heavy_interrupt_strength(0)
+	route.enemies[0].time = 0.1
+	_check(route._heavy_interrupt_strength(0) < full_strength, "La grieta pierde intensidad al cerrarse la ventana.")
+	route.player = first_enemy.position - Vector2(64, 0)
+	route.attack_direction = Vector2.RIGHT
+	route.attack_heavy = true
+	route._resolve_attack()
+	_check(route.enemies[0].phase == "stun" and route.impact_sparks[-1].get("heavy_interrupt", false), "El pesado interrumpe y registra la grieta partida.")
+	route.enemies[0] = first_enemy
+	route.player = original_player
+	route.attack_heavy = false
+	route.heavy_hint_time = 0.0
+	route.hitstop_remaining = 0.0
+	route._start_enemy_attack(route.enemies[0], 0, false)
+	_check(route.heavy_hint_time == 0.0, "El tutorial no se repite en la misma expedición.")
+	route.enemies[0] = first_enemy
+	_click(MOUSE_BUTTON_LEFT, Vector2(300, 410))
+	_check(route.pending_attack == "light", "Un clic izquierdo en el mapa llega al búfer de ataque ligero")
+	_click(MOUSE_BUTTON_RIGHT, Vector2(300, 410))
+	_check(route.pending_attack == "heavy", "Un clic derecho en el mapa llega al búfer de ataque pesado")
+	route.pending_attack = ""
+	route.pending_time = 0.0
+	_click(MOUSE_BUTTON_LEFT, Vector2(300, 670))
+	_check(route.pending_attack.is_empty(), "Los clics en el HUD no inician ataques")
+	route._toggle_pause()
+	_click(MOUSE_BUTTON_RIGHT, Vector2(300, 410))
+	_check(route.pending_attack.is_empty() and route.paused, "Los clics no atraviesan la pausa")
+	route._toggle_pause()
+	var pulse := InputEventAction.new()
+	pulse.action = "pulse"
+	pulse.pressed = true
+	route.enemies[0].phase = "tell"
+	route.aim = Vector2.RIGHT
+	route.player = route.enemies[0].position - Vector2(121, 0)
+	route._unhandled_input(pulse)
+	route._buffered_attack_step(1.0 / 60.0)
+	_check(route.enemies[0].phase == "tell" and route.combat.mana == 75.0, "El pulso gasta maná sin alcanzar a un enemigo a 121 px")
+	route.pulse_time = 0.0
+	route.player = route.enemies[0].position - Vector2(115, 0)
+	route._unhandled_input(pulse)
+	route._buffered_attack_step(1.0 / 60.0)
+	_check(route.enemies[0].phase == "stun" and route.combat.mana == 50.0, "El pulso ahora interrumpe un salto a 115 px")
+	route.player = route.EXTRACTION_POINT
+	_check(not route._try_exit(), "La extracción se habilita al conseguir madera")
+	_defeat(0)
+	_defeat(1)
+	_check(route.cargo_count() == 1 and campaign.state.bank == 0, "El primer encuentro solo deposita madera en la mochila en riesgo")
+	_check(route.upgrade_pending() and route.hud.find_child(Upgrade.RESONANT_GUARD, true, false).is_visible_in_tree(), "El primer grupo ofrece una mejora en la interfaz")
+	var frozen_position: Vector2 = route.player
+	Input.action_press("move_right")
+	route._physics_process(0.1)
+	Input.action_release("move_right")
+	_check(route.player == frozen_position and not route.choose_upgrade("unknown"), "La oferta pausa el sendero y rechaza opciones desconocidas")
+	route.player = Vector2(600, 417)
+	route.combat.mana = 62.0
+	route.combat.hp = 26
+	route.enemies[2].hp = 24
+	route.trunk_broken = true
+	route._step_exploration(2.0)
+	route._save()
+	var older_save: Dictionary = store.read()
+	older_save.active_run.erase("upgrade")
+	older_save.active_run.erase("upgrade_offer")
+	older_save.active_run.erase("upgrade_charged")
+	_check(store.write(older_save), "Los guardados anteriores siguen admitiéndose")
+	var checkpoint: Vector2 = route.player
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_check(campaign.depart_button.text == "Continuar expedición", "Al volver, el pueblo ofrece continuar la salida")
+	_depart()
+	route = campaign.route
+	_check(route.player == checkpoint and route.trunk_broken and route.cargo_count() == 1 and route.enemies[2].hp == 24 and route.combat.hp == 26 and route.combat.mana == 62.0, "Reanudar conserva punto seguro, botín, vida, maná, tronco y salud enemiga")
+	_check(route.upgrade_pending(), "Volver sin elegir restaura la misma oferta")
+	store.fail_next_write = true
+	_check(not route.choose_upgrade(Upgrade.RESONANT_GUARD) and route.upgrade_pending(), "Un fallo al guardar mantiene la elección disponible")
+	route.hud.find_child(Upgrade.RESONANT_GUARD, true, false).pressed.emit()
+	_check(not route.upgrade_pending() and store.read().active_run.upgrade == Upgrade.RESONANT_GUARD and not route.choose_upgrade(Upgrade.BREAKING_CUT), "La selección se guarda una sola vez y se cierra la oferta")
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+	route = campaign.route
+	_check(route.run_upgrade == Upgrade.RESONANT_GUARD and not route.upgrade_pending(), "La mejora seleccionada sigue activa al reanudar")
+
+	route.player = route.enemies[2].position
+	route.enemies[2].from = route.player + Vector2(30, 0)
+	route.aim = Vector2.RIGHT
+	route.guarding = true
+	route.combat.stamina = 100.0
+	route._enemy_impact(2)
+	_check(route.combat.mana == 62.0 + Upgrade.GUARD_MANA, "Un bloqueo válido recupera maná")
+	route.player = route.enemies[2].position
+	route.combat.stamina = 1.0
+	route._enemy_impact(2)
+	_check(route.combat.mana == 62.0 + Upgrade.GUARD_MANA and route.combat.guard_break > 0.0, "La ruptura de guardia no recupera maná")
+	route.player = route.EXTRACTION_POINT
+	route.quiet_time = 0.0
+	_check(not route._try_exit(), "No se puede extraer durante combate")
+	route._step_exploration(route.COMBAT_END_DELAY)
+	store.fail_next_write = true
+	_check(route._try_exit() and campaign.state.bank == 0 and not campaign.state.active_run.is_empty() and not route.save_error.is_empty(), "Una extracción no acredita botín si falla la escritura")
+	route.restart()
+	route._save()
+	await process_frame
+	_check(campaign.route == null and campaign.state.bank == 1 and campaign.state.last_result == {"outcome": "retired", "wood": 1}, "Reintentar acredita la extracción una sola vez y restaura el pueblo")
+	_check(store.read().bank == 1 and store.read().active_run.is_empty(), "Extracción persistida en la ranura nueva")
+
+	_seed_upgrade_offer(Upgrade.LEGACY_OFFER)
+	_depart()
+	_check(campaign.route.run_upgrade.is_empty(), "Extraer descarta la mejora antes de la próxima expedición")
+	_defeat(0)
+	_defeat(1)
+	route = campaign.route
+	_check(route.choose_upgrade(Upgrade.BREAKING_CUT), "Otra expedición puede elegir Corte de ruptura")
+	route._step_exploration(route.COMBAT_END_DELAY + 0.1)
+	_interact(route.RIVER_SIGN)
+	_interact(route.Zones.NEXT_GATE)
+	_check(route.zone == route.Zones.THRESHOLD and route._enemy_available(route.BOSS_INDEX), "Los dos mapas enlazan con el combate del guardián")
+	var boss: Dictionary = route.enemies[route.BOSS_INDEX]
+	route.attack_direction = Vector2.RIGHT
+	route.light_combo_step = 2
+	boss.phase = "air"
+	route.player = boss.position - Vector2(50, 0)
+	route._resolve_attack()
+	_check(boss.phase == "air", "Corte de ruptura no cancela un salto en el aire")
+	boss.phase = "tell"
+	route.player = boss.position - Vector2(50, 0)
+	route._resolve_attack()
+	_check(boss.phase == "stun" and boss.time == Upgrade.CUT_STUN, "El segundo ligero interrumpe el aviso del guardián")
+	_extract_after_guardian()
+	await process_frame
+	_check(campaign.route == null and store.read().bank == 3 and campaign.state.last_result == {"outcome": "won", "wood": 2}, "Vencer al guardián asegura la recompensa y lo que ya llevabas")
+
+	_depart()
+	_defeat(0)
+	_defeat(1)
+	route = campaign.route
+	route.choose_upgrade(Upgrade.RESONANT_GUARD)
+	route.combat.hp = 1
+	route.player = route.enemies[2].position
+	route._enemy_impact(2)
+	_check(route.is_falling() and store.read().active_run.is_empty() and store.read().last_result.outcome == "lost", "El resultado se guarda al caer aunque la animación siga en pantalla")
+	await create_timer(route.FALL_VISUAL_DURATION + 0.1).timeout
+	_check(campaign.route == null and store.read().bank == 3 and campaign.state.last_result == {"outcome": "lost", "wood": 1}, "Morir pierde el botín en riesgo y conserva el almacén")
+	_check(campaign.result_label.text == "Caída · 1 madera perdida", "El pueblo comunica el resultado")
+	_check(Store.new().path() != ExpeditionSaveStore.new().path(), "La expedición en tiempo real y el piloto usan ranuras distintas")
+
+	await _test_fork()
+	await _test_botica()
+	await _test_mixed_linde()
+	await _test_altar()
+	await _test_new_upgrade_offers()
+	await _test_trial()
+	for suffix in ["", ".tmp", ".bak"]:
+		var filename: String = store.path() + suffix
+		if FileAccess.file_exists(filename):
+			DirAccess.remove_absolute(filename)
+	print("Campaña en tiempo real: %d comprobaciones, %d fallos." % [checks, failures])
+	quit(1 if failures else 0)
+
+func _test_fork() -> void:
+	_seed_linde(false)
+	_depart()
+	_choose_first_reward()
+	var route = campaign.route
+	_check(not route._enemy_available(Fork.EDGE_ENEMY), "El combate extra espera a que se elija la linde")
+	store.fail_next_write = true
+	_interact(route.EDGE_SIGN)
+	_check(route.zone == route.Zones.ENTRY and route.branch.is_empty(), "Un fallo al guardar deja intacta la zona anterior")
+	_interact(route.EDGE_SIGN)
+	_check(route.branch == Fork.EDGE and route._enemy_available(Fork.EDGE_ENEMY) and route.cargo_count() == 1, "Elegir la linde activa el encuentro y todavía no otorga su recompensa")
+	_interact(route.RIVER_SIGN)
+	_check(route.branch == Fork.EDGE, "Elegir una ruta impide recoger las recompensas de la otra")
+	_defeat(Fork.EDGE_ENEMY)
+	_check(route.cargo_count() == 2 and route._edge_reward(), "Ganar en la linde añade madera y Pulso de savia")
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+	route = campaign.route
+	route.combat.mana = 20.0
+	_check(route.heavy_hint_seen and route.heavy_hint_time == 0.0, "Cerrar y reanudar no vuelve a mostrar el tutorial.")
+	_check(route.zone == route.Zones.EDGE and route.branch == Fork.EDGE and route.cargo_count() == 2 and route._start_pulse() and route.combat.mana == 0.0, "Al reanudar se mantienen la zona, la madera y el coste de 20 de maná")
+	_interact(route.Zones.NEXT_GATE)
+	_extract_after_guardian()
+	await process_frame
+	_check(store.read().bank == 6 and campaign.state.last_result.wood == 3, "La victoria puede asegurar tres maderas con la linde")
+
+	_depart()
+	_choose_first_reward()
+	route = campaign.route
+	_interact(route.RIVER_SIGN)
+	_check(route.branch == Fork.RIVER and not route._enemy_available(Fork.EDGE_ENEMY) and not route._edge_reward(), "La ribera conserva el acceso al jefe sin activar el encuentro adicional")
+	route.combat.hp = 20
+	route.combat.mana = 31.0
+	_interact(route.spring_position())
+	_check(route.spring_open and route.hud.find_child(Fork.MANA, true, false).is_visible_in_tree(), "La fuente ofrece elegir entre vida y maná")
+	route._toggle_pause()
+	_check(not route.spring_open and route.spring_choice.is_empty(), "Cerrar la fuente deja la recuperación disponible")
+	_interact(route.spring_position())
+	store.fail_next_write = true
+	_check(not route.choose_spring(Fork.HEALTH) and route.combat.hp == 20 and route.spring_open, "Un fallo de guardado revierte la recuperación y permite reintentar")
+	route.hud.find_child(Fork.HEALTH, true, false).pressed.emit()
+	_check(route.combat.hp == 32 and route.combat.mana == 31.0 and store.read().active_run.spring == Fork.HEALTH, "Elegir vida restaura 12 PV una sola vez")
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+	route = campaign.route
+	_interact(route.spring_position())
+	_check(route.branch == Fork.RIVER and route.combat.hp == 32 and not route.spring_open, "La fuente agotada sigue agotada al reanudar")
+	_interact(route.Zones.NEXT_GATE)
+	_check(route.zone == route.Zones.THRESHOLD and store.read().active_run.zone == route.Zones.THRESHOLD, "El umbral se guarda antes de combatir o extraer")
+	_interact(route.EXTRACTION_POINT)
+	await process_frame
+	_depart()
+	_choose_first_reward()
+	route = campaign.route
+	_interact(route.RIVER_SIGN)
+	route.combat.hp = 22
+	route.combat.mana = 50.0
+	_interact(route.spring_position())
+	route.hud.find_child(Fork.MANA, true, false).pressed.emit()
+	_check(route.combat.mana == 80.0 and route.combat.hp == 22 and route.spring_choice == Fork.MANA, "Elegir maná restaura 30 sin curar vida")
+
+func _test_botica() -> void:
+	var route = campaign.route
+	_interact(route.Zones.NEXT_GATE)
+	_interact(route.EXTRACTION_POINT)
+	await process_frame
+	var wood: int = campaign.state.bank
+	campaign.botica_button.pressed.emit()
+	_check(campaign.botica_menu.visible and not campaign.build_button.disabled, "El panel de la Botica habilita la compra al tener madera")
+	store.fail_next_write = true
+	_check(not campaign.rebuild_botica() and campaign.state.bank == wood and not campaign.state.botica, "Si falla el guardado no se cobra la reconstrucción")
+	campaign.build_button.pressed.emit()
+	_check(campaign.world.village_preview.campaign.botica and store.read().bank == wood - Kits.BOTICA_COST, "La reconstrucción se ve en el pueblo y cobra 3 maderas una vez")
+	_check(not campaign.rebuild_botica() and campaign.state.bank == wood - Kits.BOTICA_COST, "La Botica solo se paga una vez")
+	campaign.kit_buttons[Kits.FRACTIONATED].pressed.emit()
+	_check(store.read().potion_kit == Kits.FRACTIONATED, "El kit elegido queda guardado en el pueblo")
+	campaign._close_botica()
+	_depart()
+	route = campaign.route
+	_check(route.combat.potions == 3 and route.combat.potion_capacity() == 3, "La siguiente expedición comienza con tres cargas fraccionadas")
+	route.combat.hp = 10
+	route._try_drink()
+	route.combat.tick(route.Combat.POTION_DRINK_TIME)
+	_check(route.combat.hp == 18 and route.combat.potions == 2, "La poción fraccionada cura el 20 % de la vida máxima")
+	for _hit in route.Combat.HITS_PER_CHARGE:
+		route.combat.register_effective_attack()
+	_check(route.combat.potions == 3, "La regeneración de pociones admite las tres cargas")
+	route._save()
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_check(not campaign.select_kit(Kits.CONCENTRATED), "Un kit de una expedición activa está bloqueado en el pueblo")
+	_depart()
+	_check(campaign.route.combat.potion_kit == Kits.FRACTIONATED and campaign.route.combat.potions == 3 and campaign.route.combat.hp == 18, "Al reanudar se conserva el kit y sus recursos")
+
+func _seed_linde(mixed: bool) -> void:
+	var oracle := RandomNumberGenerator.new()
+	for seed_value in range(128):
+		oracle.seed = seed_value
+		var roll := oracle.randi_range(0, Store.MAX_LAYOUT_SEED)
+		if ((roll & Layout.MIXED_MASK) == Layout.MIXED_MASK) == mixed:
+			campaign.layout_rng.seed = seed_value
+			return
+
+func _test_mixed_linde() -> void:
+	campaign.route.restart()
+	await process_frame
+	var wood: int = campaign.state.bank
+	campaign.state.narrow_streak = 0
+	_seed_linde(true)
+	_depart()
+	_choose_first_reward()
+	var route = campaign.route
+	_check(route.mixed_linde and store.read().active_run.get("mixed_linde", false), "El claro disputado se guarda desde la salida")
+	_interact(route.EDGE_SIGN)
+	var jumper: int = route.MIXED_JUMPER
+	_check(route.zone == route.Zones.EDGE and route._is_spitter(Fork.EDGE_ENEMY) and route._enemy_available(jumper) and not route._is_spitter(jumper), "El claro disputado activa a un saltador y un escupidor")
+	_check(route.route_obstacles.has(Layout.SPITTER_COVER), "La roca da cobertura en el encuentro mixto")
+	var spitter: Dictionary = route.enemies[Fork.EDGE_ENEMY]
+	spitter.phase = "spit_tell"
+	spitter.time = 0.4
+	_check(route._attack_slot_taken(), "El salto espera mientras destaca el aviso del disparo")
+	spitter.time = 0.1
+	_check(not route._attack_slot_taken(), "Al final del aviso puede empezar la preparación del otro slime")
+	spitter.phase = "idle"
+	_defeat(Fork.EDGE_ENEMY)
+	_check(route.cargo_count() == 1 and not route._edge_reward(), "La primera baja aún no cobra la recompensa de la Linde")
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+	route = campaign.route
+	_check(route.zone == route.Zones.EDGE and route.mixed_linde and not route._enemy_available(Fork.EDGE_ENEMY) and route._enemy_available(jumper), "Al reanudar se conserva el claro y la baja del escupidor")
+	_defeat(jumper)
+	_check(route.cargo_count() == 3 and route._edge_reward(), "La segunda baja añade dos maderas y Pulso de savia")
+	route._step_exploration(route.COMBAT_END_DELAY + 0.1)
+	_interact(route.Zones.NEXT_GATE)
+	_check(route.zone == route.Zones.THRESHOLD, "Tras limpiar el claro se puede avanzar al umbral")
+	_extract_after_guardian()
+	await process_frame
+	_check(campaign.route == null and store.read().bank == wood + 4 and store.read().last_result.wood == 4, "Derrotar al guardián asegura las cuatro maderas")
+
+func _test_altar() -> void:
+	_depart()
+	_choose_first_reward()
+	var route = campaign.route
+	_interact(route.RIVER_SIGN)
+	_interact(route.Zones.NEXT_GATE)
+	_interact(route.ALTAR_POINT)
+	var accept: Button = route.hud.find_child("AcceptPact", true, false)
+	var decline: Button = route.hud.find_child("DeclinePact", true, false)
+	_check(route.altar_open and accept.is_visible_in_tree() and decline.has_focus(), "El altar presenta el pacto y enfoca la opción de seguir")
+	decline.pressed.emit()
+	_check(not route.altar_open and route.combat.max_hp() == 38, "Ignorar el pacto conserva los 38 PV máximos")
+	_interact(route.ALTAR_POINT)
+	store.fail_next_write = true
+	accept.pressed.emit()
+	_check(route.altar_open and route.combat.hp == 38 and route.combat.max_hp() == 38, "Si el guardado falla, el sacrificio se revierte")
+	route.combat.hp = 21
+	accept.pressed.emit()
+	_check(not route.altar_open and route.combat.hp == 21 and route.combat.max_hp() == 30 and route.hud.find_child("HealthValue", true, false).text == "21/30", "Aceptar cambia el máximo y mantiene los PV debajo del límite")
+	_interact(route.ALTAR_POINT)
+	_check(not route.altar_open, "El altar queda sellado después de aceptar")
+	var forged: Dictionary = store.read()
+	forged.active_run.combat.hp = 31
+	_check(not store.write(forged), "El guardado rechaza vida por encima del límite del pacto")
+	route._try_drink()
+	route.combat.tick(route.Combat.POTION_DRINK_TIME)
+	_check(route.combat.hp == 27, "La poción del 20 % cura 6 PV con el pacto")
+	route.guarding = true
+	route.aim = Vector2.RIGHT
+	route.combat.stamina = 10
+	route._apply_enemy_hit(route.player + Vector2.RIGHT, Vector2.RIGHT, 1, 28)
+	_check(not route.combat.pact_charged, "Una guardia rota no carga Represalia")
+	route.combat.tick(1.0)
+	route.combat.stamina = 100
+	route.guarding = true
+	route._apply_enemy_hit(route.player + Vector2.RIGHT, Vector2.RIGHT, 1, 28)
+	_check(route.combat.pact_charged and store.read().active_run.combat.pact_charged, "El bloqueo frontal carga y guarda Represalia")
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+	route = campaign.route
+	_check(route.combat.max_hp() == 30 and route.combat.pact_charged, "El pacto y la respuesta pendiente sobreviven al cierre")
+	var boss: Dictionary = route.enemies[route.BOSS_INDEX]
+	route.player = boss.position - Vector2(56, 0)
+	route.attack_direction = Vector2.RIGHT
+	route._resolve_attack()
+	_check(route.combat.pact_charged, "El ataque ligero deja intacta la respuesta")
+	var old_hp: int = boss.hp
+	route.player = boss.position - Vector2(56, 0)
+	route.attack_heavy = true
+	route._resolve_attack()
+	_check(boss.hp == old_hp - roundi(route.HEAVY_DAMAGE * 1.30) and not route.combat.pact_charged, "El siguiente pesado gana un 30 % de daño y consume Represalia")
+	route.guarding = true
+	route.aim = Vector2.RIGHT
+	route.combat.stamina = 100
+	route._apply_enemy_hit(route.player + Vector2.RIGHT, Vector2.RIGHT, 1, 28)
+	old_hp = boss.hp
+	route.attack_direction = Vector2.LEFT
+	route._resolve_attack()
+	_check(boss.hp == old_hp and not store.read().active_run.combat.pact_charged, "Un pesado fallido consume y guarda la carga")
+	_extract_after_guardian()
+	await process_frame
+	_depart()
+	_check(campaign.route.combat.max_hp() == 38 and campaign.route.combat.pact.is_empty(), "La próxima expedición empieza sin el pacto")
+
+func _test_new_upgrade_offers() -> void:
+	campaign.route.restart()
+	await process_frame
+	var expected := [Upgrade.IMPULSE, Upgrade.SAP_ECHO]
+	_seed_upgrade_offer(expected)
+	_depart()
+	_defeat(0)
+	_defeat(1)
+	var route = campaign.route
+	_check(route.upgrade_offer == expected and store.read().active_run.upgrade_offer == expected and Upgrade.offer_for_seed(route.layout_seed) == expected, "La semilla genera dos mejoras y guarda el orden de la oferta")
+	var forged: Dictionary = store.read()
+	forged.active_run.upgrade_offer = [Upgrade.IMPULSE, Upgrade.IMPULSE]
+	_check(not store.write(forged) and not route.choose_upgrade(Upgrade.RESONANT_GUARD), "Se rechaza una oferta repetida y no se puede elegir una opción ausente")
+	_reload_campaign_route()
+	route = campaign.route
+	var impulse: Button = route.hud.find_child(Upgrade.IMPULSE, true, false)
+	var echo: Button = route.hud.find_child(Upgrade.SAP_ECHO, true, false)
+	_check(route.upgrade_offer == expected and impulse.is_visible_in_tree() and echo.is_visible_in_tree() and not route.hud.find_child(Upgrade.BREAKING_CUT, true, false).is_visible_in_tree(), "Al reanudar solo aparecen las dos mejoras sorteadas")
+	impulse.pressed.emit()
+	_reach_guardian()
+	var boss: Dictionary = route.enemies[route.BOSS_INDEX]
+	route.player = boss.position - Vector2(56, 0)
+	route.aim = Vector2.RIGHT
+	route._start_attack(false)
+	route._advance_attack(0.3)
+	_check(not route.upgrade_charged, "El primer golpe ligero no activa Impulso")
+	route.player = boss.position - Vector2(56, 0)
+	route._start_attack(false, true)
+	route._advance_attack(1.0)
+	_check(route.upgrade_charged and store.read().active_run.upgrade_charged, "Acertar el segundo ligero carga y guarda Impulso")
+	_reload_campaign_route()
+	route = campaign.route
+	route.combat.stamina = 34
+	_check(not route._start_attack(true) and route.upgrade_charged, "Un pesado que no se puede ejecutar conserva el descuento")
+	route.combat.stamina = 85
+	_check(route._start_attack(true) and route.combat.stamina == 50 and not route.upgrade_charged, "El pesado descontado cuesta 35 de estamina")
+	_check(route._start_attack(true) and route.combat.stamina == 0, "El siguiente pesado vuelve a costar 50")
+	route.restart()
+	await process_frame
+	_seed_upgrade_offer(expected)
+	_depart()
+	_defeat(0)
+	_defeat(1)
+	route = campaign.route
+	route.hud.find_child(Upgrade.SAP_ECHO, true, false).pressed.emit()
+	_reach_guardian()
+	boss = route.enemies[route.BOSS_INDEX]
+	route.player = boss.position - Vector2(121, 0)
+	route.aim = Vector2.RIGHT
+	_check(route._start_pulse() and not route.upgrade_charged, "Un pulso fuera de alcance no carga Eco de savia")
+	route.player = boss.position - Vector2(56, 0)
+	_check(route._start_pulse() and route.upgrade_charged and boss.hp == route.BOSS_HP, "El pulso carga Eco al alcanzar al guardián sin añadir daño al pulso")
+	_reload_campaign_route()
+	route = campaign.route
+	boss = route.enemies[route.BOSS_INDEX]
+	route.player = boss.position - Vector2(56, 0)
+	route.aim = Vector2.RIGHT
+	route._start_attack(false)
+	route._advance_attack(0.3)
+	_check(boss.hp == route.BOSS_HP - roundi(route.LIGHT_FIRST_DAMAGE * 1.5) and not route.upgrade_charged, "El siguiente ligero tras reanudar inflige un 50 % más de daño")
+	route.player = boss.position - Vector2(56, 0)
+	route._start_pulse()
+	route.aim = Vector2.LEFT
+	var old_hp: int = boss.hp
+	route._start_attack(false)
+	route._advance_attack(0.3)
+	_check(boss.hp == old_hp and not store.read().active_run.upgrade_charged, "Un ligero fallido también gasta y guarda el Eco")
+
+func _reload_campaign_route() -> void:
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+
+func _reach_guardian() -> void:
+	var route = campaign.route
+	route._step_exploration(route.COMBAT_END_DELAY + 0.1)
+	_interact(route.RIVER_SIGN)
+	_interact(route.Zones.NEXT_GATE)
+
+func _test_trial() -> void:
+	campaign.route.restart()
+	await process_frame
+	_seed_upgrade_offer([Upgrade.IMPULSE, Upgrade.SAP_ECHO], Upgrade.SAP_ECHO)
+	_depart()
+	_choose_first_reward()
+	var route = campaign.route
+	_interact(route.RIVER_SIGN)
+	store.fail_next_write = true
+	_interact(route.Zones.TRIAL_GATE)
+	_check(route.zone == route.Zones.RIVER, "Una escritura fallida conserva el desvío anterior")
+	_interact(route.Zones.TRIAL_GATE)
+	var spitter: int = route._trial_first_enemy()
+	var jumper := spitter + 1
+	_check(route.zone == route.Zones.TRIAL and route._is_spitter(spitter) and route._enemy_available(jumper) and not route._enemy_available(route.BOSS_INDEX), "Las Ruinas cargan su encuentro propio")
+	_interact(route.Zones.NEXT_GATE)
+	_check(route.zone == route.Zones.TRIAL and not route.upgrade_pending(), "El Umbral queda cerrado mientras los slimes sigan vivos")
+	_defeat(spitter)
+	_reload_campaign_route()
+	route = campaign.route
+	_check(route.zone == route.Zones.TRIAL and not route._enemy_available(spitter) and route._enemy_available(jumper), "Reanudar conserva el avance de las Ruinas")
+	_defeat(jumper)
+	var offer: Array = route._current_upgrade_offer()
+	_check(route.upgrade_pending() and offer.size() == 2 and not offer.has(Upgrade.IMPULSE) and route.cargo_count() == 1, "La recompensa de las Ruinas solo ofrece mejoras que faltan")
+	_reload_campaign_route()
+	route = campaign.route
+	_check(route.upgrade_pending() and route._current_upgrade_offer() == offer, "Reanudar conserva la oferta de la segunda mejora")
+	store.fail_next_write = true
+	_check(not route.choose_upgrade(Upgrade.SAP_ECHO) and route.upgrade_pending(), "La recompensa sigue disponible tras un fallo al guardar")
+	route.hud.find_child(Upgrade.SAP_ECHO, true, false).pressed.emit()
+	route._step_exploration(route.COMBAT_END_DELAY + 0.1)
+	_interact(route.Zones.NEXT_GATE)
+	_check(route.zone == route.Zones.THRESHOLD and route.run_upgrade == Upgrade.IMPULSE and route.second_upgrade == Upgrade.SAP_ECHO, "El Umbral recibe las dos mejoras activas")
+	var boss: Dictionary = route.enemies[route.BOSS_INDEX]
+	route.player = boss.position - Vector2(56, 0)
+	route.aim = Vector2.RIGHT
+	route._start_pulse()
+	_reload_campaign_route()
+	route = campaign.route
+	_check(route.second_upgrade == Upgrade.SAP_ECHO and route.second_upgrade_charged and not route.upgrade_charged, "La carga de la segunda mejora se conserva por separado")
+	boss = route.enemies[route.BOSS_INDEX]
+	route.player = boss.position - Vector2(56, 0)
+	route.aim = Vector2.RIGHT
+	route._start_attack(false, true)
+	route._advance_attack(1.0)
+	_check(boss.hp == route.BOSS_HP - roundi(route.COMBO_SECOND_DAMAGE * 1.5) and route.upgrade_charged and not route.second_upgrade_charged, "El segundo ligero consume Eco y carga Impulso en el mismo golpe")

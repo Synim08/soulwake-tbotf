@@ -1,12 +1,14 @@
 # Soulwake: The Bloom of the Fallen
 
-Última actualización: 19 de noviembre de 2026.
-
 **Soulwake: The Bloom of the Fallen** es el título vigente del juego. Aventura del Valle identifica las versiones y los archivos históricos.
 
-## Entrega actual: 0.5.0-dev
+## Entrega actual 0.6.0-dev
 
-HUD de exploración conectada a la expedición real: barras, pociones, mochila, objetivos, mapa, menú y retirada. [Jugar Windows 0.5](compilaciones/expediciones-0.5/windows/Aventura-del-Valle.exe). [Informe y comprobaciones](AVANCE-005.md). La versión 0.4 y sus exportaciones se conservan.
+Abre [juego/project.godot](juego/project.godot) en Godot 4.7.2 y pulsa **F5**. La primera expedición en tiempo real reutiliza el mapa del pueblo y conecta la salida, el combate, la extracción y el regreso al almacén. El combate integrado se desarrolla en `juego/realtime/`. [Controles y guardado](juego/LEEME.md).
+
+## Piloto por turnos 0.5.0-dev
+
+HUD de exploración conectada al piloto por turnos, con barras, pociones, mochila, objetivos, mapa, menú y retirada. [Jugar Windows 0.5](compilaciones/expediciones-0.5/windows/Aventura-del-Valle.exe) · [Informe y comprobaciones](AVANCE-005.md).
 
 ## Prueba de combate en tiempo real
 
@@ -20,7 +22,7 @@ Encuentros con patrones variables y tres eventos opcionales: mercader, altar y v
 
 Existe el prototipo original en HTML/JavaScript, la muestra incremental histórica 0.2 y el piloto roguelite 0.3.0-dev en Godot 4.7.2. El Bosque del Sendero ya está implementado: preparación, rutas explorables, combates, mejoras compatibles y regreso. F2 continúa en curso por las pruebas humanas de ritmo y balance; el recorrido web completo y las exportaciones están comprobados con el alcance de AVANCE-003.md. Consulta AVANCE-003.md para la evidencia actual y sus límites.
 
-Dirección vigente (D09): RPG roguelite 2D por turnos con expediciones variables y pueblo/campaña persistentes, desarrollado en Godot y GDScript. La economía incremental/offline deja de ser el ciclo central. La muestra 0.2 se conserva como versión jugable histórica; el nuevo ciclo está implementado en una campaña y ranura independientes. Se mantiene la posibilidad de publicar en navegador.
+El piloto aplicó la decisión D09 de un roguelite 2D por turnos con expediciones variables y un pueblo persistente. El proyecto actual conserva el ciclo de expediciones y desarrolla el combate en tiempo real.
 
 ## Jugar y editar
 
@@ -29,7 +31,7 @@ Dirección vigente (D09): RPG roguelite 2D por turnos con expediciones variables
 - Windows, muestra incremental histórica 0.2: [Aventura-del-Valle.exe](compilaciones/windows/Aventura-del-Valle.exe).
 - Proyecto editable: [project.godot](juego/project.godot).
 - Instrucciones, recorrido y reglas: [LEEME.md](juego/LEEME.md).
-- Informe actual y límites: [AVANCE-003.md](AVANCE-003.md).
+- Informe histórico de la primera expedición por turnos: [AVANCE-003.md](AVANCE-003.md).
 - Informe histórico de estilos y persistencia 0.2: [AVANCE-002.md](AVANCE-002.md).
 - Informe histórico de la primera muestra: [AVANCE-001.md](AVANCE-001.md).
 
@@ -70,7 +72,7 @@ Las fases no tienen fechas prometidas. Se ejecutan por dependencias y resultados
 
 ## Próximo paso
 
-Probar humanamente la integración de HUD 0.5 con la partida habitual. La conexión de datos y el recorrido automatizado están comprobados según AVANCE-005.md; se mantienen pendientes balance fino, arte de producción y narrativa.
+Jugar el ciclo 0.6 completo y ajustar el ritmo del sendero, la ventana de extracción y el combate contra el guardián con los resultados de esa prueba.
 
 ## Procedencia
 

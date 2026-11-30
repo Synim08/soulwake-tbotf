@@ -69,6 +69,15 @@ Validar entradas, salidas, puntos de regreso, aparición de enemigos y acceso a 
 
 Para F2, preferir un pequeño grafo de nodos o módulos seleccionados por semilla antes que generación irrestricta. Guardar semilla y grafo creado para que una partida suspendida reanude el mismo recorrido y un informe de error pueda reproducirse. Validar que todos los nodos tengan entrada alcanzable, que exista una ruta de salida/jefe y que los premios no se generen inaccesibles. La generación procedural completa sigue opcional.
 
+### Reglas de generación para la demo
+
+1. **Mantener el orden del ascenso.** Las expediciones normales empiezan en el Sendero y continúan por las Laderas. Cada piso conserva puntos de referencia para la entrada, el jefe y la extracción. Las rutas opcionales vuelven al camino principal o permiten regresar. El recorrido principal se puede completar con las acciones básicas, incluso con el maná agotado.
+2. **Elegir el propósito antes que la forma.** Un claro de combate deja margen para rodear enemigos, retroceder y atacar desde varios ángulos. Un paso estrecho aparece ocasionalmente, como transición o como encuentro propio con un ensanche al que retirarse. Un desvío ofrece una razón para tomarlo, como una fuente o una recompensa con riesgo. En las salas de combate generadas para el Sendero, el mínimo actual es de 180 celdas libres, descontando las coberturas. Es una referencia de este prototipo.
+3. **Variar decisiones entre semillas.** Priorizar cambios que se noten jugando, como poder bordear una roca por dos lados, alcanzar una cobertura antes de exponerse o elegir entre una ruta corta y un rodeo. Conservar los claros y senderos del bosque en el Sendero y las terrazas y riscos en las Laderas.
+4. **Reservar espacio para entrar y pelear.** La entrada necesita suelo despejado y espacio para reaccionar antes del primer ataque. Si hay enemigos a distancia, el jugador debe poder alcanzar una cobertura para cortar la línea de tiro y acercarse por otro lado. Premios, carteles y salidas deben quedar accesibles con las colisiones activas.
+5. **Validar el plano antes de cargarlo.** Construir las conexiones, añadir la geometría y colocar coberturas y encuentros sobre el mismo plano. Verificar el espacio para el personaje y los enemigos, las rutas hasta los puntos obligatorios y los accesos a los desvíos. Limitar los reintentos y usar un plano de respaldo verificado. Guardar la semilla, el plano aceptado y el estado de cada sala para reanudar la misma expedición.
+6. **Medir el ritmo jugando.** Apuntar a 2–5 minutos por piso en partidas que lleguen al jefe. Probar rutas directas y desvíos en varias semillas. Anotar cuánto tarda el combate y cuánto se pasa caminando para ajustar el número de salas y encuentros. Una extracción temprana puede acortar la salida.
+
 ## T07 — interfaz, entradas y accesibilidad
 
 Usar controles de interfaz adaptables en lugar de posicionar todo el texto como píxeles del mundo. Prever textos largos, escalado, diálogos paginados y distintas proporciones de pantalla. Decidir resolución base y escalado pixel art durante F0/F1.

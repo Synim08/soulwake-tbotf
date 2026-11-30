@@ -26,6 +26,16 @@ La primera referencia tiene mucho más detalle y trazo curvo que la segunda; no 
 
 El Necrovórtice une vida, almas y transformación: los motivos principales serían núcleos, órbitas, resonancias, runas y fracturas. El cráneo y el nombre Necromancer de la segunda referencia no describen a Caelan. Rosas/coronas de la tercera y criaturas ornamentales de la primera no se adoptan como símbolos universales. Hueso, hielo y otros motivos particulares pueden pertenecer a personajes o facciones cuando corresponda.
 
+## Centinela de pizarra
+
+Primer enemigo propio de las Laderas. Es un ser de losas apiladas, una cabeza más alto que Caelan. Tiene un brazo enorme, una coraza frontal de varias losas superpuestas y una runa tallada donde estaría la cara. La roca es gris, con líquenes sobre la superficie y rastros turquesa del Necrovórtice entre las losas.
+
+Para la primera muestra, probar una runa tenue en reposo y reservar el turquesa más intenso para las grietas del flanco cuando quede expuesto. El brazo grande se eleva durante el aviso del ataque. Al recuperarse, el torso gira y la silueta deja ver el costado. La forma de la pose y el cambio de brillo deben comunicar la apertura en la niebla, a la escala real del juego.
+
+La [primera muestra](muestras/centinela-pizarra/muestra-centinela.png) compara las dos poses de cuerpo entero en una captura de las Laderas de Godot, junto a Caelan y al escupidor. El usuario aprobó el diseño general y pidió más claridad en la apertura.
+
+La [segunda muestra](muestras/centinela-pizarra/muestra-centinela-v2.png) conserva el sprite de [guardia](muestras/centinela-pizarra/centinela-guardia.png) y revisa el [flanco expuesto](muestras/centinela-pizarra/centinela-flanco-v2.png). Al girar el torso, se desplaza una losa y aparece una cavidad oscura con bordes claros. El turquesa queda concentrado dentro de esa abertura. Los sprites comparten un lienzo transparente de 29 × 25 píxeles y aparecen ampliados 4×. El usuario aprobó la revisión como base para animar el primer ataque.
+
 ## Aplicación por pantalla
 
 Exploración: mundo dominante, retrato/nombre y barras agrupados en una esquina; objetivo breve desplegable; mochila en riesgo con acceso visible y cantidades. Los rombos pueden ser accesos secundarios. Información contextual cerca del objeto y menús de copias/ajustes accesibles sin llenar el escenario de botones.

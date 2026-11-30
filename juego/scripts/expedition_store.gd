@@ -16,7 +16,7 @@ func path() -> String:
 
 func write(state: Dictionary) -> bool:
 	last_error = ""
-	if not valid(state):
+	if not _valid_state(state):
 		last_error = "No se guardó un estado de expedición inválido. La copia anterior sigue intacta."
 		return false
 	var encoded := JSON.stringify(state, "\t")
@@ -60,11 +60,17 @@ func read() -> Dictionary:
 		last_error = "No se pudo cargar la expedición. Los archivos se conservaron; recupera una copia antes de guardar."
 	return {}
 
-static func _read_file(filename: String) -> Dictionary:
+func _read_file(filename: String) -> Dictionary:
 	var file := FileAccess.open(filename, FileAccess.READ)
 	if file == null or file.get_length() > LIMIT:
 		return {}
-	return parse_text(file.get_as_text())
+	return _decode_state(file.get_as_text())
+
+func _valid_state(state: Dictionary) -> bool:
+	return valid(state)
+
+func _decode_state(text: String) -> Dictionary:
+	return parse_text(text)
 
 static func parse_text(text: String) -> Dictionary:
 	if text.to_utf8_buffer().size() > LIMIT:

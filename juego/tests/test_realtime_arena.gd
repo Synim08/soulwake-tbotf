@@ -1,0 +1,1347 @@
+extends SceneTree
+
+const Arena = preload("res://realtime/arena.tscn")
+const Store = preload("res://realtime/run_store.gd")
+var checks := 0
+var failures := 0
+var arena
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(condition: bool, detail: String) -> void:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error(detail)
+
+# 0.1.22: verifica que las hojas cambien píxeles reales de la parte superior,
+# no solamente los pies del personaje. El dibujo procede de cuadros completos.
+func _count_frame_changes(tex: Texture2D, first_frame: int, second_frame: int, from_row: int, to_row: int, frame_width: int = 36) -> int:
+	var sheet: Image = tex.get_image()
+	var changed: int = 0
+	for y in range(from_row, to_row):
+		for x in range(frame_width):
+			if sheet.get_pixel(first_frame * frame_width + x, y) != sheet.get_pixel(second_frame * frame_width + x, y):
+				changed += 1
+	return changed
+
+func run() -> void:
+	arena = Arena.instantiate()
+	root.add_child(arena)
+	arena.set_physics_process(false)
+	check(not arena.save_enabled, "The test cannot write to the prototype slot")
+	check(arena.player == arena.ENTRANCE, "New run starts at the entrance")
+
+	arena.player = Vector2(442,319)
+	arena.attack_direction = Vector2.RIGHT
+	arena.combat.potions = 0
+	arena.enemies[0].position = Vector2(676,319)
+	check(arena._slide(arena.player, Vector2(60,0), arena.PLAYER_RADIUS) == arena.player, "Intact trunk blocks movement")
+	arena.attack_heavy = false
+	arena._resolve_attack()
+	check(not arena.trunk_broken and arena.combat.charge == 0, "Misses and light hits against the trunk cannot charge a potion")
+	arena.attack_heavy = true
+	arena._resolve_attack()
+	check(arena.trunk_broken and arena._slide(arena.player, Vector2(60,0), arena.PLAYER_RADIUS).x == 502 and arena.combat.charge == 0, "Heavy attack opens a path without giving a potion charge")
+
+	arena.enemies[0].position = Vector2(503,309)
+	arena.enemies[1].position = Vector2(514,330)
+	arena.attack_heavy = false
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 36 and arena.enemies[1].hp == 46 and arena.combat.charge == 1, "One swing hitting two enemies charges the potion once")
+	for index in 3:
+		# Vuelve a acercarlos para comprobar la recarga sin que el retroceso saque al slime del alcance.
+		arena.enemies[0].position = Vector2(503,309)
+		arena.enemies[1].position = Vector2(514,330)
+		arena._resolve_attack()
+	check(arena.combat.potions == 1 and arena.combat.charge == 0 and arena.combat.defeated == [0], "Four damaging attacks restore a potion, and only the defeated slime is cleared")
+	arena.combat.hp = 29
+	arena.combat.stamina = 5
+	check(arena.combat.drink(), "Drinking can begin below the stamina cost of an attack")
+	check(arena.combat.hp == 29 and arena.combat.potions == 0, "Drinking spends a charge immediately and delays healing")
+	arena.combat.tick(arena.Combat.POTION_DRINK_TIME)
+	check(arena.combat.hp == arena.Combat.HEALTH_MAX and arena.combat.potions == 0, "Healing occurs on completion without spending another charge")
+	arena.combat.hp = 22
+	arena.combat.charge = 2
+
+	var snapshot: Dictionary = arena.combat.snapshot()
+	# Isolate the physical save using a path unique to this process's test.
+	var disk := Store.new()
+	disk.slot = "user://test_real_combat_%d.json" % OS.get_process_id()
+	check(disk.write(snapshot, true, false, true), "Save can write the actual snapshot")
+	var data: Dictionary = disk.candidates()[0] if not disk.candidates().is_empty() else {}
+	check(not data.is_empty() and arena.combat.restore(data.get("combat", {}),2), "Snapshot survives JSON roundtrip")
+	arena._reset_positions()
+	check(arena.player == arena.ENTRANCE and arena.combat.hp == 22 and arena.combat.stamina == snapshot.stamina and arena.combat.potions == 0 and arena.combat.charge == 2, "Reload moves player to entrance and preserves health and resources")
+	check(arena.combat.defeated == [0] and arena.enemies[1].hp == 58 and data.get("broken_trunk") == true, "Reload keeps defeated enemies and trunk state while healing the survivor")
+	arena.player = Vector2(410,390)
+	arena.enemies[1].position = Vector2(520,390)
+	arena.enemies[1].phase = "chase"
+	arena._step_enemies(1.0/60)
+	check(arena.enemies[1].phase == "tell", "Slime announces its leap during exploration")
+	var marked: Vector2 = arena.enemies[1].target
+	arena.player += Vector2(0,75)
+	arena._step_enemies(0.2)
+	var tracked: Vector2 = arena.enemies[1].target
+	check(tracked != marked and marked.distance_to(tracked) <= arena.TELL_TRACK_SPEED * 0.2 + 0.01, "The telegraph follows the player, but slower than the player can run")
+	arena.enemies[1].time = arena.TELL_LOCK - 0.05
+	arena.player += Vector2(0,70)
+	arena._step_enemies(0.05)
+	check(arena.enemies[1].target == tracked, "The telegraph locks shortly before the leap")
+	arena.enemies[1].time = 0.001
+	arena._step_enemies(0.016)
+	arena.enemies[1].time = 0.001
+	arena._step_enemies(0.016)
+	check(arena.combat.hp == 22, "Moving out of the circle avoids the impact")
+	arena.player = arena.enemies[1].position
+	arena.aim = arena.player.direction_to(arena.enemies[1].from)
+	arena.guarding = true
+	arena._enemy_impact(1)
+	check(arena.combat.guard_break > 0 and arena.combat.hp == 17 and arena.combat.stamina == 0, "Strong impact breaks an underfunded frontal guard and applies reduced damage")
+	arena.combat.tick(1)
+	arena.guarding = false
+	arena.combat.hp = 12
+	arena.player = arena.enemies[1].position
+	arena._enemy_impact(1)
+	check(arena.combat.hp == 0 and arena.combat.status == "lost", "Fatal impact resolves defeat immediately")
+	check(disk.write(arena.combat.snapshot(), true, false, true) and disk.candidates()[0].combat.status == "lost", "Defeat is the most recent valid saved result")
+	for suffix in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(disk.slot + suffix):
+			DirAccess.remove_absolute(disk.slot + suffix)
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.enemies[0].position = Vector2(325,410)
+	arena.enemies[1].position = Vector2(360,450)
+	for enemy in arena.enemies: enemy.phase = "chase"
+	arena._step_enemies(1.0/60)
+	check(arena.enemies[0].phase == "tell" and arena.enemies[1].phase == "chase", "Only one landing attack is announced at a time")
+	arena.enemies[0].phase = "chase"
+	arena._step_enemies(1.0/60)
+	check(arena.enemies[1].phase == "tell" and arena.enemies[0].phase == "chase", "The second slime can take its turn even when both are ready")
+	arena.attack_direction = Vector2.RIGHT
+	arena.attack_heavy = true
+	arena.enemies[0].hp = 12
+	arena.enemies[1].hp = 12
+	arena._resolve_attack()
+	check(arena.combat.status == "active" and arena.combat.defeated == [0], "An enemy outside the swing does not die")
+	arena.player = Vector2(310,447)
+	arena._resolve_attack()
+	check(arena.combat.status == "won" and arena.combat.defeated == [0,1], "Defeating both slimes resolves the encounter")
+
+	# Heavy attacks stun a slime that is chasing or telegraphing; light hits and mid-leap slimes are not affected
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.attack_direction = Vector2.RIGHT
+	arena.enemies[0].position = Vector2(300,410)
+	arena.enemies[0].phase = "tell"
+	arena.enemies[0].time = 0.5
+	arena.enemies[0].duration = 0.82
+	arena.attack_heavy = false
+	arena._resolve_attack()
+	check(arena.enemies[0].phase == "tell" and arena.enemies[0].hp == 36, "A light hit does not interrupt the warning")
+	arena.attack_heavy = true
+	arena._resolve_attack()
+	check(arena.enemies[0].phase == "stun" and arena.enemies[0].time == arena.HEAVY_STUN and arena.enemies[0].hp == 36 - arena.HEAVY_DAMAGE, "A heavy hit interrupts the warning and stuns the slime")
+	arena.enemies[0].phase = "air"
+	arena.enemies[0].hp = 48
+	arena._resolve_attack()
+	check(arena.enemies[0].phase == "air", "A slime in mid-leap cannot be stunned")
+	arena.enemies[0].phase = "stun"
+	arena.enemies[0].time = 0.1
+	arena._step_enemies(0.2)
+	check(arena.enemies[0].phase == "chase", "The slime recovers from the stun")
+
+	# The second slime can start its warning while the first one recovers
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.enemies[0].position = Vector2(325,410)
+	arena.enemies[1].position = Vector2(360,450)
+	arena.enemies[0].phase = "recover"
+	arena.enemies[0].time = 0.5
+	arena.enemies[1].phase = "chase"
+	arena._step_enemies(1.0/60)
+	check(arena.enemies[1].phase == "tell" and arena.enemies[0].phase == "recover", "The second slime starts its warning while the first one recovers")
+
+	# Warnings overlap: the second slime waits only until the first warning is nearly over, never through the leap
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.enemies[0].position = Vector2(325,410)
+	arena.enemies[1].position = Vector2(360,450)
+	arena.enemies[0].phase = "tell"
+	arena.enemies[0].time = 0.8
+	arena.enemies[0].duration = 0.82
+	arena.enemies[1].phase = "chase"
+	arena._step_enemies(1.0/60)
+	check(arena.enemies[1].phase == "chase", "The second slime waits while the first warning has plenty of time left")
+	arena.enemies[0].time = arena.OVERLAP_WINDOW - 0.05
+	arena._step_enemies(1.0/60)
+	check(arena.enemies[1].phase == "tell" and arena.enemies[0].phase == "tell", "Both warnings can be visible at the same time near the end of the first")
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.enemies[0].position = Vector2(325,410)
+	arena.enemies[1].position = Vector2(360,450)
+	arena.enemies[0].phase = "air"
+	arena.enemies[0].time = 0.1
+	arena.enemies[0].duration = arena.SLIME_JUMP_DURATION
+	arena.enemies[1].phase = "chase"
+	arena._step_enemies(1.0/60)
+	check(arena.enemies[1].phase == "chase", "The second slime never starts its warning while the first is mid-leap")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	var slime: Dictionary = arena.enemies[0]
+	slime.position = Vector2(400, 300)
+	slime.phase = "tell"
+	slime.time = arena.TELL_LOCK + 0.005
+	slime.duration = 0.82
+	slime.target = Vector2(475, 280)
+	arena.player = Vector2(475, 288)
+	var previous_target: Vector2 = slime.target
+	var frame := 1.0 / 60.0
+	var trunk_clearance: Rect2 = arena.TRUNK.grow(arena.ENEMY_RADIUS)
+	arena._step_enemies(frame)
+	var locked_target: Vector2 = slime.target
+	check(not trunk_clearance.has_point(locked_target), "Tracking across a corner keeps the warning clear of the trunk")
+	check(previous_target.distance_to(locked_target) <= arena.TELL_TRACK_SPEED * frame + 0.001 and slime.position.distance_to(locked_target) <= arena.LEAP_RANGE + 0.001, "Obstacle correction respects tracking speed and leap range")
+	for step in 40:
+		arena._step_enemies(frame)
+	check(slime.phase == "recover" and slime.position == locked_target and not trunk_clearance.has_point(slime.position), "The slime lands at the safe position shown by its warning")
+
+	# Input buffer: a press made during an attack is remembered briefly, and old presses expire
+	arena.restart()
+	arena.set_physics_process(false)
+	var stamina_before: float = arena.combat.stamina
+	arena.attack_time = 0.1
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.05)
+	check(arena.pending_attack == "light" and arena.attack_time == 0.1 and arena.combat.stamina == stamina_before, "A press during an attack is remembered, not lost")
+	arena.attack_time = 0.0
+	arena._buffered_attack_step(0.125)
+	check(arena.attack_time > 0.0 and not arena.attack_heavy and arena.pending_attack.is_empty() and arena.combat.stamina == stamina_before - arena.Combat.LIGHT_COST, "A buffered attack still starts when the player becomes free after 175 ms")
+	arena.attack_time = 0.5
+	arena.pending_attack = "heavy"
+	arena.pending_time = arena.INPUT_BUFFER
+	var stamina_now: float = arena.combat.stamina
+	arena._buffered_attack_step(arena.INPUT_BUFFER + 0.01)
+	arena.attack_time = 0.0
+	arena._buffered_attack_step(0.01)
+	check(arena.pending_attack.is_empty() and arena.combat.stamina == stamina_now, "An old press expires instead of triggering a late attack")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	var light_cost: float = arena.Combat.LIGHT_COST
+	arena.combat.stamina = light_cost - 1.0
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(frame)
+	check(arena.pending_attack == "light" and arena.attack_time == 0.0 and arena.combat.stamina == light_cost - 1.0, "Insufficient stamina keeps the press buffered without spending stamina")
+	arena.combat.tick(frame * 3.0)
+	var recovered_stamina: float = arena.combat.stamina
+	arena._buffered_attack_step(frame * 3.0)
+	check(arena.pending_attack.is_empty() and arena.attack_time > 0.0 and is_equal_approx(arena.combat.stamina, recovered_stamina - light_cost), "The buffered attack starts and spends stamina once recovery covers its cost")
+	# Combo ligero de dos golpes: ventana de entrada, coste propio, daño y límite de dos.
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.aim = Vector2.RIGHT
+	arena.enemies[0].position = Vector2(295,410)
+	arena.enemies[1].position = Vector2(850,417)
+	arena.combat.potions = 0
+	check(arena._start_attack(false) and arena.light_combo_step == 1 and is_equal_approx(arena.combat.stamina, 75.0), "First light hit costs 25 stamina and starts the combo")
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.02)
+	check(not arena.combo_queued and arena.pending_attack == "light", "An early second press waits in the existing input buffer")
+	arena._advance_attack(0.11)
+	check(arena.enemies[0].hp == 36 and arena.combat.charge == 1, "First light swing deals 12 damage and one potion charge")
+	arena._buffered_attack_step(0.01)
+	check(arena.combo_queued and arena.pending_attack.is_empty(), "The second press is captured inside the combo window")
+	arena._advance_attack(0.18)
+	check(arena.light_combo_step == 2 and is_equal_approx(arena.attack_time, arena.COMBO_SECOND_DURATION) and is_equal_approx(arena.combat.stamina, 50.0), "Queued second swing starts after first, costing a further 25 stamina")
+	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	check(arena.enemies[0].hp == 21 and arena.combat.charge == 2, "Second light swing deals 15 damage and independently charges the potion")
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.01)
+	check(arena.pending_attack.is_empty() and not arena.combo_queued, "Pressing light during the second swing cannot queue a third")
+	arena._advance_attack(arena.COMBO_SECOND_DURATION)
+	check(arena.attack_time == 0.0 and arena.light_combo_step == 0 and is_equal_approx(arena.combat.stamina, 50.0), "The two-hit combo ends without a free or automatic third strike")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	check(arena._start_attack(false), "A single light attack starts without needing a second input")
+	arena._advance_attack(0.28)
+	check(arena.attack_time == 0.0 and arena.light_combo_step == 0 and is_equal_approx(arena.combat.stamina, 75.0), "Single light swings remain available without chaining")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.stamina = 45.0
+	check(arena._start_attack(false), "First swing starts with just 45 stamina")
+	arena._advance_attack(0.11)
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.01)
+	arena._advance_attack(0.18)
+	check(arena.light_combo_step == 0 and arena.attack_time == 0.0 and is_equal_approx(arena.combat.stamina, 20.0), "Second swing is cancelled without charging stamina if only 20 remain")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	check(arena._start_attack(true) and arena.light_combo_step == 0 and is_equal_approx(arena.attack_duration, 0.69) and is_equal_approx(arena.combat.stamina, 50.0), "Heavy attack timing and stamina remain unchanged and it is not a light combo")
+
+	# Opción 3: gestos de apertura y cierre para el combo.
+	# El primero tiene un arco y una zona de impacto más compactos;
+	# el segundo invierte el barrido. Las dos acciones mantienen su gasto.
+	var first_ready: Dictionary = arena._light_swing_pose(0.0, 1)
+	var first_impact: Dictionary = arena._light_swing_pose(0.095, 1)
+	var first_recovery: Dictionary = arena._light_swing_pose(0.25, 1)
+	var second_ready: Dictionary = arena._light_swing_pose(0.0, 2)
+	var second_impact: Dictionary = arena._light_swing_pose(arena.COMBO_SECOND_IMPACT, 2)
+	var second_recovery: Dictionary = arena._light_swing_pose(0.33, 2)
+	check(first_ready.alpha == 0.0 and second_ready.alpha == 0.0, "Both light attacks begin with a windup, without a premature swipe")
+	check(first_impact.alpha > 0.0 and second_impact.alpha > 0.0, "Both light hits show a swipe at their existing impact timings")
+	check(first_recovery.alpha == 0.0 and second_recovery.alpha == 0.0, "Swipe trails disappear during the recovery of both hits")
+	check(first_impact.radius < second_impact.radius and first_impact.width < second_impact.width, "The second light hit has a wider and bolder visual sweep")
+	check(first_impact.arc_from < first_impact.arc_to and second_impact.arc_from > second_impact.arc_to, "The second sweep reverses the first swing direction")
+	var first_late_recovery: Dictionary = arena._light_swing_pose(0.27, 1)
+	check(absf(float(first_late_recovery.blade_offset) - float(second_ready.blade_offset)) <= 0.05, "The first hit's recovery leads naturally into the second hit's windup")
+
+	# Opción 4 (técnica): el arma y el cuerpo salen de reposo y regresan
+	# con interpolación suave y sin variar el instante de contacto.
+	var first_end: Dictionary = arena._light_swing_pose(0.28, 1)
+	var second_end: Dictionary = arena._light_swing_pose(arena.COMBO_SECOND_DURATION, 2)
+	var first_preparing: Dictionary = arena._light_swing_pose(0.02, 1)
+	var first_swinging: Dictionary = arena._light_swing_pose(0.07, 1)
+	var first_early_recovery: Dictionary = arena._light_swing_pose(0.17, 1)
+	check(first_ready.phase == "preparation" and first_swinging.phase == "swing" and first_recovery.phase == "recovery", "The first light animation has distinct preparation, swing and recovery phases")
+	check(first_preparing.alpha == 0.0 and first_early_recovery.alpha > 0.0, "No anticipation trail; the swipe fades gradually after contact")
+	check(first_ready.extension == 0.0 and first_end.extension == 0.0 and second_ready.extension == 0.0 and second_end.extension == 0.0, "Both light swings join the idle weapon without a sudden change in length")
+	check(is_equal_approx(float(first_end.blade_offset), float(second_ready.blade_offset)) and is_equal_approx(float(second_end.blade_offset), 0.0), "The first swing ends exactly where the second begins, and the finisher returns to neutral")
+	check(is_equal_approx(float(first_end.body_lean), 0.0) and is_equal_approx(float(second_end.body_lean), 0.0) and float(first_impact.body_lean) > -1.2, "Body anticipation settles back to the unchanged collision centre")
+	check(arena.LIGHT_FIRST_PREPARATION < 0.095 and arena.LIGHT_SECOND_PREPARATION < arena.COMBO_SECOND_IMPACT, "Both quick preparations finish before the original hit timings")
+	check(arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME < 0.28 and arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME < arena.COMBO_SECOND_DURATION, "Both light attacks retain a real, controlled recovery")
+
+	# 0.1.10: colas que siguen el movimiento del arma, con desvanecimiento
+	# tras el barrido y una estela más amplia para el ataque pesado.
+	var first_before: Dictionary = arena._trail_window(0.02, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
+	var first_during: Dictionary = arena._trail_window(0.095, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
+	var first_after: Dictionary = arena._trail_window(0.185, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
+	var first_gone: Dictionary = arena._trail_window(0.25, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
+	check(first_before.alpha == 0.0 and first_before.start == first_before.end, "First light has no sword trail during windup")
+	check(first_during.alpha > 0.0 and first_during.end > first_during.start, "First sword trail is visible only once the weapon has started swinging")
+	check(first_after.alpha > 0.0 and first_after.alpha < first_during.alpha, "First trail begins fading in recovery")
+	check(is_equal_approx(float(first_after.end), arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME), "Recovering sword does not drag the old trail into new angles")
+	check(first_gone.alpha == 0.0, "The first trail is fully gone before the first light attack ends")
+
+	var second_during: Dictionary = arena._trail_window(0.11, arena.LIGHT_SECOND_PREPARATION, arena.LIGHT_SECOND_SWEEP_TIME, arena.TRAIL_SECOND_HISTORY, arena.TRAIL_SECOND_FADE)
+	var second_gone: Dictionary = arena._trail_window(0.33, arena.LIGHT_SECOND_PREPARATION, arena.LIGHT_SECOND_SWEEP_TIME, arena.TRAIL_SECOND_HISTORY, arena.TRAIL_SECOND_FADE)
+	check(second_during.alpha > 0.0 and second_gone.alpha == 0.0, "Second light has a visible and self-fading trail")
+	check(arena.TRAIL_FIRST_HISTORY < arena.TRAIL_SECOND_HISTORY and arena.TRAIL_SECOND_HISTORY < arena.TRAIL_HEAVY_HISTORY, "Tail length increases from first to second to heavy")
+	check(arena.TRAIL_FIRST_FADE < arena.TRAIL_SECOND_FADE and arena.TRAIL_SECOND_FADE < arena.TRAIL_HEAVY_FADE, "Heavy trail remains visible longest")
+
+	var heavy_ready: Dictionary = arena._heavy_swing_pose(0.0)
+	var heavy_windup: Dictionary = arena._heavy_swing_pose(0.12)
+	var heavy_impact: Dictionary = arena._heavy_swing_pose(0.32)
+	var heavy_finish: Dictionary = arena._heavy_swing_pose(0.69)
+	var heavy_tail: Dictionary = arena._trail_window(0.49, arena.HEAVY_PREPARATION, arena.HEAVY_SWEEP_TIME, arena.TRAIL_HEAVY_HISTORY, arena.TRAIL_HEAVY_FADE)
+	var heavy_gone: Dictionary = arena._trail_window(0.61, arena.HEAVY_PREPARATION, arena.HEAVY_SWEEP_TIME, arena.TRAIL_HEAVY_HISTORY, arena.TRAIL_HEAVY_FADE)
+	check(heavy_ready.phase == "preparation" and heavy_ready.alpha == 0.0 and heavy_ready.extension == 0.0, "Heavy starts in the idle pose without premature trail")
+	check(heavy_windup.phase == "preparation" and heavy_windup.alpha == 0.0 and heavy_windup.extension > 0.0, "Heavy sword prepares while the trail remains hidden")
+	check(heavy_impact.phase == "swing" and heavy_impact.alpha > 0.0, "Heavy sword is sweeping at its unchanged 320 ms hit timing")
+	check(heavy_finish.phase == "recovery" and heavy_finish.alpha == 0.0 and is_equal_approx(float(heavy_finish.extension), 0.0) and is_equal_approx(float(heavy_finish.blade_offset), 0.0), "Heavy returns to the exact neutral weapon pose")
+	check(heavy_tail.alpha > 0.0 and heavy_tail.alpha < 1.0 and heavy_gone.alpha == 0.0, "Heavy trail persists into recovery but fades completely")
+	check(arena.HEAVY_PREPARATION < 0.32 and arena.HEAVY_PREPARATION + arena.HEAVY_SWEEP_TIME > 0.32, "Heavy damage moment remains inside its moving sword swing")
+	check(arena.HEAVY_VISUAL_RADIUS > arena.LIGHT_SECOND_SWEEP_RADIUS, "Heavy trail is larger than either light trail")
+
+	var first_head_early: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_FIRST_PREPARATION + 0.012, 1)
+	var first_head_late: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_FIRST_PREPARATION + 0.085, 1)
+	var second_head_early: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_SECOND_PREPARATION + 0.012, 2)
+	var second_head_late: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_SECOND_PREPARATION + 0.085, 2)
+	check(first_head_early.y < first_head_late.y and second_head_early.y > second_head_late.y, "Light trails follow opposing sword directions, not static full arcs")
+	check(first_head_early.distance_to(first_head_late) > 5.0 and second_head_early.distance_to(second_head_late) > 5.0, "Sword trail geometry advances with attack animation")
+
+	# 0.1.11: opción 2, impulso del cuerpo sin desplazamiento del jugador.
+	var first_prepared: Dictionary = arena._light_swing_pose(arena.LIGHT_FIRST_PREPARATION, 1)
+	var second_prepared: Dictionary = arena._light_swing_pose(arena.LIGHT_SECOND_PREPARATION, 2)
+	var first_swing_finish: Dictionary = arena._light_swing_pose(arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME, 1)
+	var second_swing_finish: Dictionary = arena._light_swing_pose(arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME, 2)
+	check(is_equal_approx(float(first_ready.body_lean), 0.0) and is_equal_approx(float(second_ready.body_lean), 0.0), "Both light moves start from the same neutral body position")
+	check(is_equal_approx(float(first_prepared.body_lean), -arena.LIGHT_BODY_BACKSWING) and is_equal_approx(float(second_prepared.body_lean), -arena.LIGHT_BODY_BACKSWING), "Both preparations lean back before pushing forward")
+	check(float(first_impact.body_lean) > 0.0 and float(second_impact.body_lean) > 0.0, "The body commits forward during the original hit moments")
+	check(is_equal_approx(float(first_swing_finish.body_lean), arena.LIGHT_FIRST_BODY_PUSH), "First hit gains a visible but contained five-pixel impulse")
+	check(is_equal_approx(float(second_swing_finish.body_lean), arena.LIGHT_SECOND_BODY_PUSH) and float(second_swing_finish.body_lean) > float(first_swing_finish.body_lean), "Second hit has a stronger body impulse")
+	check(is_equal_approx(float(first_end.body_lean), 0.0) and is_equal_approx(float(second_end.body_lean), 0.0), "Both hits return exactly to the same idle body position")
+	check(is_equal_approx(float(first_ready.torso_twist), 0.0) and is_equal_approx(float(second_ready.torso_twist), 0.0) and is_equal_approx(float(first_end.torso_twist), 0.0) and is_equal_approx(float(second_end.torso_twist), 0.0), "Torso turn begins and ends at neutral")
+	check(float(first_swing_finish.torso_twist) > 0.0 and float(second_swing_finish.torso_twist) < 0.0, "Shoulders alternate direction between opening cut and return sweep")
+	check(float(first_prepared.body_dip) > 0.0 and float(first_swing_finish.body_dip) < 0.0, "Small compression before the cut is released during the strike")
+	check(is_equal_approx(float(first_prepared.foot_lag), 0.0) and float(first_swing_finish.foot_lag) > 0.0 and float(second_swing_finish.foot_lag) > float(first_swing_finish.foot_lag), "Feet stay planted during preparation and then lag the moving torso")
+	check(float(first_swing_finish.foot_lag) < float(first_swing_finish.body_lean) and float(second_swing_finish.foot_lag) < float(second_swing_finish.body_lean), "Feet support the motion without following the sprite rigidly")
+	var first_torso: Vector2 = arena._light_sprite_row_offset(first_swing_finish, Vector2.RIGHT, 10)
+	var second_torso: Vector2 = arena._light_sprite_row_offset(second_swing_finish, Vector2.RIGHT, 10)
+	check(first_torso.y > 0.0 and second_torso.y < 0.0, "The two cuts show opposite lateral shoulder motion in sprite rows")
+	var foot_right: Vector2 = arena._light_sprite_row_offset(second_swing_finish, Vector2.RIGHT, 16)
+	var foot_up: Vector2 = arena._light_sprite_row_offset(second_swing_finish, Vector2.UP, 16)
+	check(foot_right.x < 0.0 and is_zero_approx(foot_right.y) and foot_up.y > 0.0 and is_zero_approx(foot_up.x), "Foot anchoring works for horizontal and vertical facing")
+	check(arena._light_weapon_offset(first_ready, Vector2.RIGHT) == Vector2.ZERO and arena._light_weapon_offset(first_end, Vector2.RIGHT) == Vector2.ZERO, "Hand and sword connect seamlessly to idle at both ends")
+	var sample_time: float = arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME
+	var sample_pose: Dictionary = arena._light_swing_pose(sample_time, 2)
+	var grip: Vector2 = arena.CaelanVisual.grip_offset("light_second", Vector2.RIGHT, sample_time / arena.COMBO_SECOND_DURATION)
+	var expected_tip: Vector2 = grip + Vector2.from_angle(float(sample_pose.blade_offset)) * arena._blade_length(2, float(sample_pose.extension))
+	check(arena._trail_point(Vector2.ZERO, 0.0, sample_time, 2).distance_to(expected_tip) < 0.001, "The sword trail starts from the matching full-body frame's grip")
+	var player_before_poses: Vector2 = arena.player
+	arena._light_swing_pose(0.095, 1)
+	arena._light_sprite_row_offset(second_swing_finish, Vector2.UP, 12)
+	var heavy_pose: Dictionary = arena._heavy_swing_pose(0.32)
+	check(arena.player == player_before_poses and not is_zero_approx(float(heavy_pose.body_lean)), "The heavy attack can lean visually without the pose moving the player")
+
+	# Animación del impacto: freno, destello y retroceso según el peso del ataque.
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.attack_direction = Vector2.RIGHT
+	arena.enemies[0].position = Vector2(300,410)
+	arena.attack_heavy = false
+	arena._resolve_attack()
+	check(arena.enemies[0].position == Vector2(300 + arena.KNOCKBACK_LIGHT, 410), "Light attacks push a slime back slightly")
+	check(arena.hitstop_remaining == arena.HITSTOP_LIGHT and arena.enemies[0].hit_flash > 0 and arena.impact_sparks.size() == 1, "Effective hits trigger 45 ms of hitstop and a white flash")
+	var frozen_position: Vector2 = arena.enemies[0].position
+	var frozen_flash: float = arena.enemies[0].hit_flash
+	var frozen_hp: int = arena.enemies[0].hp
+	arena._physics_process(0.02)
+	check(arena.hitstop_remaining > 0 and arena.enemies[0].position == frozen_position and arena.enemies[0].hit_flash == frozen_flash and arena.enemies[0].hp == frozen_hp, "Hitstop freezes movement and the visual flash")
+	arena._physics_process(0.04)
+	check(arena.hitstop_remaining == 0.0, "Hitstop ends after the specified time")
+	arena.enemies[0].position = Vector2(300,410)
+	arena.attack_heavy = true
+	arena._resolve_attack()
+	check(arena.enemies[0].position == Vector2(300 + arena.KNOCKBACK_HEAVY,410) and arena.KNOCKBACK_HEAVY > arena.KNOCKBACK_LIGHT, "Heavy attacks have a stronger pushback")
+	check(arena.hitstop_remaining == arena.HITSTOP_HEAVY, "Heavy attacks freeze the action for 60 ms")
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 15
+	arena.attack_time = 0.3
+	check(not arena._try_drink() and not arena.combat.is_drinking(), "Potion cannot interrupt an attack")
+	arena.attack_time = 0.0
+	arena.guarding = true
+	check(not arena._try_drink() and not arena.combat.is_drinking(), "Potion cannot interrupt a block")
+	arena.guarding = false
+	arena.pending_attack = "heavy"
+	arena.pending_time = arena.INPUT_BUFFER
+	check(arena._try_drink() and arena.combat.is_drinking() and arena.pending_attack.is_empty(), "Drinking starts only while free and clears buffered attacks")
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.01)
+	check(arena.pending_attack.is_empty() and arena.attack_time == 0.0 and not arena.combat.can_block(), "Drinking prevents attack buffering and guard")
+	check(arena.DRINK_MOVE_MULTIPLIER < 1.0 and arena.combat.hp == 15 and arena.combat.potions == 1, "Drinking reduces movement and spends a charge before healing")
+	var player_before_drink_move: Vector2 = arena.player
+	Input.action_press("move_right")
+	arena._physics_process(0.1)
+	Input.action_release("move_right")
+	check(is_equal_approx(arena.player.x - player_before_drink_move.x, arena.PLAYER_SPEED * arena.DRINK_MOVE_MULTIPLIER * 0.1), "Movement is physically reduced to 32 percent during drinking")
+	check(arena.combat.is_drinking(), "The drinking action continues while moving")
+	arena.combat.tick(arena.Combat.POTION_DRINK_TIME)
+	check(not arena.combat.is_drinking() and arena.combat.hp == 28 and arena.combat.potions == 1, "Potion completes after 450 ms and heals 35 percent of max HP")
+	# Lo que se ve es lo que golpea: los arcos se derivan de la zona real de impacto
+	var first_swing_end: Dictionary = arena._light_swing_pose(arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME, 1)
+	var second_swing_end: Dictionary = arena._light_swing_pose(arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME, 2)
+	check(is_equal_approx(absf(float(first_swing_end.arc_to)), acos(arena.LIGHT_FIRST_AIM_THRESHOLD)) and is_equal_approx(absf(float(second_swing_end.arc_to)), acos(arena.LIGHT_SECOND_AIM_THRESHOLD)), "Each light sweep ends exactly at the edge of its real hit cone")
+	check(arena.LIGHT_FIRST_REACH - arena.LIGHT_FIRST_SWEEP_RADIUS <= 6.0 and arena.LIGHT_SECOND_REACH - arena.LIGHT_SECOND_SWEEP_RADIUS <= 6.0, "The drawn arcs reach as far as the attacks actually do")
+	check(arena.LIGHT_FIRST_AIM_THRESHOLD > arena.LIGHT_SECOND_AIM_THRESHOLD, "The first light has a narrower real hit cone than the second")
+	check(arena.LIGHT_FIRST_REACH < arena.LIGHT_SECOND_REACH and first_swing_end.radius < second_swing_end.radius, "The first light has a shorter real hit reach and visual trail")
+	check(absf(float(first_swing_end.arc_to)) < absf(float(second_swing_end.arc_to)), "The first visual sweep has a smaller angular range")
+	# Un slime en el ángulo lateral del segundo golpe no debe recibir el primero.
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240, 410)
+	arena.attack_direction = Vector2.RIGHT
+	arena.attack_heavy = false
+	arena.enemies[0].position = arena.player + Vector2.from_angle(deg_to_rad(50.0)) * 75.0
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.light_combo_step = 1
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 48, "The opening slash misses a slime at 50 degrees")
+	arena.light_combo_step = 2
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 48 - arena.COMBO_SECOND_DAMAGE, "The second sweep hits that slime at 50 degrees")
+	# Lo mismo para el alcance: a 83 px solo conecta el segundo golpe.
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240, 410)
+	arena.attack_direction = Vector2.RIGHT
+	arena.attack_heavy = false
+	arena.enemies[0].position = arena.player + Vector2.RIGHT * 83.0
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.light_combo_step = 1
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 48, "The opening slash cannot hit beyond its shorter reach")
+	arena.light_combo_step = 2
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 48 - arena.COMBO_SECOND_DAMAGE, "The wider second slash hits at the same distance")
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240,410)
+	arena.attack_direction = Vector2.RIGHT
+	arena.attack_heavy = false
+	arena.light_combo_step = 1
+	arena.enemies[0].position = Vector2(240.0 + arena.LIGHT_FIRST_REACH + arena.ENEMY_RADIUS - 1.0, 410)
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 48 - arena.LIGHT_FIRST_DAMAGE, "A slime at the very edge of the first light sweep is hit")
+	arena.enemies[0].position = Vector2(240.0 + arena.LIGHT_FIRST_REACH + arena.ENEMY_RADIUS + 3.0, 410)
+	var hp_before_miss: int = arena.enemies[0].hp
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == hp_before_miss, "A slime just beyond the first light sweep is not hit")
+	arena.enemies[0].position = arena.player + Vector2.from_angle(deg_to_rad(50.0)) * 56.0
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == hp_before_miss - arena.LIGHT_FIRST_DAMAGE, "The first light hits a slime whose body overlaps the edge of the sweep")
+	arena.enemies[0].hp = 48
+	arena.enemies[0].position = arena.player + Vector2.from_angle(deg_to_rad(70.0)) * 70.0
+	arena.attack_heavy = true
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 48 - arena.HEAVY_DAMAGE, "The heavy hits a slime whose body overlaps the edge of its sweep")
+	arena.enemies[0].hp = 48
+	arena.enemies[0].position = arena.player
+	arena._resolve_attack()
+	check(arena.enemies[0].hp == 48 - arena.HEAVY_DAMAGE, "A heavy hits a slime at the player's exact position")
+
+	# El pesado compensa su lentitud: más daño por estamina que el combo ligero
+	var combo_per_stamina: float = float(arena.LIGHT_FIRST_DAMAGE + arena.COMBO_SECOND_DAMAGE) / (2.0 * arena.Combat.LIGHT_COST)
+	var heavy_per_stamina: float = float(arena.HEAVY_DAMAGE) / arena.Combat.HEAVY_COST
+	check(heavy_per_stamina > combo_per_stamina, "The heavy attack deals more damage per stamina than the two-hit light combo")
+
+	# Poción: la pulsación se lee por evento y se recuerda hasta quedar libre
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 15
+	var potion_press := InputEventAction.new()
+	potion_press.action = "potion"
+	potion_press.pressed = true
+	arena.attack_time = 0.1
+	arena._unhandled_input(potion_press)
+	check(is_equal_approx(arena.potion_buffer, arena.INPUT_BUFFER), "A potion press is remembered even while attacking")
+	arena._potion_step(0.05)
+	check(not arena.combat.is_drinking() and arena.potion_buffer > 0.0, "The remembered potion waits while the attack lasts")
+	arena.attack_time = 0.0
+	arena._potion_step(0.05)
+	check(arena.combat.is_drinking() and arena.potion_buffer == 0.0, "The remembered potion starts as soon as the player is free")
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 15
+	arena.guarding = true
+	arena.potion_buffer = arena.INPUT_BUFFER
+	arena._potion_step(arena.INPUT_BUFFER + 0.01)
+	check(arena.potion_buffer == 0.0 and not arena.combat.is_drinking() and arena.combat.message == "No puedes beber mientras atacas o bloqueas.", "A potion press that never finds a free moment expires with a notice")
+
+	# Ataques durante la bebida: los del principio se descartan; los del último tramo se conservan
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 15
+	arena._try_drink()
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.01)
+	check(arena.pending_attack.is_empty(), "A press early in the drink is still discarded")
+	arena.combat.drink_time = arena.DRINK_INPUT_WINDOW - 0.02
+	arena.pending_attack = "light"
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.01)
+	check(arena.pending_attack == "light" and arena.attack_time == 0.0, "A press in the last stretch of the drink is kept")
+	arena.combat.tick(0.2)
+	arena._buffered_attack_step(0.01)
+	check(not arena.combat.is_drinking() and arena.attack_time > 0.0 and arena.pending_attack.is_empty(), "The kept attack starts right after the drink ends")
+
+	# 0.1.9: arbitraje de entradas. Solo queda en cola la última acción posible.
+	var light_press := InputEventAction.new()
+	light_press.action = "light"
+	light_press.pressed = true
+	var heavy_press := InputEventAction.new()
+	heavy_press.action = "heavy"
+	heavy_press.pressed = true
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 20
+	arena.attack_time = 0.12
+	arena._unhandled_input(light_press)
+	check(arena.pending_attack == "light" and arena.potion_buffer == 0.0, "A light attack is initially buffered")
+	arena._unhandled_input(potion_press)
+	check(arena.pending_attack.is_empty() and arena.pending_time == 0.0 and arena.potion_buffer == arena.INPUT_BUFFER, "A later valid potion replaces a buffered light attack")
+	arena.attack_time = 0.0
+	arena._potion_step(0.01)
+	arena._buffered_attack_step(0.01)
+	check(arena.combat.is_drinking() and arena.attack_time == 0.0, "After light then potion, only the potion starts")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 20
+	arena.attack_time = 0.12
+	arena._unhandled_input(potion_press)
+	arena._unhandled_input(heavy_press)
+	check(arena.potion_buffer == 0.0 and arena.pending_attack == "heavy", "A later heavy attack replaces a pending potion")
+	arena.attack_time = 0.0
+	arena._potion_step(0.01)
+	arena._buffered_attack_step(0.01)
+	check(not arena.combat.is_drinking() and arena.attack_heavy and arena.attack_time > 0.0 and arena.combat.potions == arena.Combat.POTION_MAX, "After potion then heavy, only the heavy attack starts")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.attack_time = 0.12
+	arena._unhandled_input(light_press)
+	arena._unhandled_input(heavy_press)
+	check(arena.pending_attack == "heavy", "The latest attack type replaces the earlier light input")
+	arena._unhandled_input(light_press)
+	check(arena.pending_attack == "light", "A later light input can replace a heavy input")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 20
+	check(arena._start_attack(false), "The first light starts before a combo-versus-potion test")
+	arena.attack_time = 0.08
+	arena._unhandled_input(light_press)
+	arena._buffered_attack_step(0.01)
+	check(arena.combo_queued, "A second light is committed inside the combo window")
+	arena._unhandled_input(potion_press)
+	check(not arena.combo_queued and arena.pending_attack.is_empty() and arena.potion_buffer > 0.0, "A later potion cancels even an already committed second light")
+	arena._advance_attack(0.08)
+	arena._potion_step(0.01)
+	check(arena.combat.is_drinking() and arena.light_combo_step == 0, "The combo ends and the later potion begins instead of a second light")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 20
+	check(arena._start_attack(false), "The first light starts before a potion-versus-combo test")
+	arena.attack_time = 0.08
+	arena._unhandled_input(potion_press)
+	arena._unhandled_input(light_press)
+	arena._buffered_attack_step(0.01)
+	check(arena.combo_queued and arena.potion_buffer == 0.0, "A later second-light command overrides the potion")
+	arena._advance_attack(0.08)
+	check(arena.light_combo_step == 2 and not arena.combat.is_drinking(), "Only the queued second light starts when the first ends")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.attack_time = 0.12
+	arena._unhandled_input(heavy_press)
+	arena._unhandled_input(potion_press)
+	check(arena.pending_attack == "heavy" and arena.potion_buffer == 0.0, "A potion at full health cannot erase a valid buffered attack")
+	arena.combat.hp = 15
+	arena.combat.potions = 0
+	arena._unhandled_input(potion_press)
+	check(arena.pending_attack == "heavy" and arena.potion_buffer == 0.0, "A potion without charges cannot erase a valid buffered attack")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 20
+	arena.light_combo_step = 2
+	arena.attack_time = 0.20
+	arena._unhandled_input(potion_press)
+	arena._unhandled_input(light_press)
+	check(arena.potion_buffer == arena.INPUT_BUFFER and arena.pending_attack.is_empty(), "Invalid third light does not override a pending potion")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.combat.hp = 20
+	check(arena._try_drink(), "Drinking can start before input-gate checks")
+	arena._unhandled_input(heavy_press)
+	check(arena.pending_attack.is_empty() and arena.attack_time == 0.0, "An attack during early drinking cannot interrupt or queue")
+	arena.combat.drink_time = arena.DRINK_INPUT_WINDOW - 0.02
+	arena._unhandled_input(heavy_press)
+	arena._unhandled_input(light_press)
+	check(arena.pending_attack == "light" and arena.potion_buffer == 0.0, "The last attack in the final drinking window is chosen")
+	arena.combat.tick(0.2)
+	arena._buffered_attack_step(0.01)
+	check(not arena.combat.is_drinking() and arena.attack_time > 0.0 and not arena.attack_heavy, "The final buffered light starts after healing finishes")
+
+	arena.restart()
+	arena.set_physics_process(false)
+	arena._unhandled_input(heavy_press)
+	arena._toggle_pause()
+	check(arena.paused and arena.pending_attack.is_empty() and arena.potion_buffer == 0.0, "Pausing cancels all buffered actions")
+	arena._toggle_pause()
+	check(not arena.paused and arena.pending_attack.is_empty(), "Unpausing does not replay canceled inputs")
+
+	# 0.1.12: slime con peso. Las dimensiones son exclusivamente visuales;
+	# el salto, la colisión, la recuperación y el daño siguen intactos.
+	arena.restart()
+	arena.set_physics_process(false)
+	var visual_slime: Dictionary = arena.enemies[0].duplicate()
+	visual_slime.hit_flash = 0.0
+	visual_slime.phase = "idle"
+	var idle_shape: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(idle_shape.width == 41.0 and idle_shape.height == 26.0 and idle_shape.dust == 0.0, "Idle slime keeps original proportions")
+	visual_slime.phase = "tell"
+	visual_slime.time = 0.7
+	visual_slime.duration = 0.82
+	var early_tell: Dictionary = arena._slime_visual_pose(visual_slime)
+	visual_slime.time = 0.0
+	var late_tell: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(early_tell.width > idle_shape.width and early_tell.height < idle_shape.height, "Tell begins by compressing the body")
+	check(late_tell.width > early_tell.width and late_tell.height < early_tell.height, "Final tell squashes more strongly before leap")
+	visual_slime.phase = "air"
+	visual_slime.duration = arena.SLIME_JUMP_DURATION
+	visual_slime.time = arena.SLIME_JUMP_DURATION
+	var takeoff: Dictionary = arena._slime_visual_pose(visual_slime)
+	visual_slime.time = arena.SLIME_JUMP_DURATION / 2.0
+	var apex_shape: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(takeoff.height > idle_shape.height and takeoff.width < idle_shape.width, "Leaping slimes are tall and narrow")
+	check(apex_shape.elevation == 43.0 and apex_shape.height < takeoff.height, "Airborne silhouette stays linked to original 43 px jump arc")
+	visual_slime.time = 0.0
+	var falling: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(falling.elevation == 0.0 and falling.height == takeoff.height, "Slime stretches again just before landing")
+	visual_slime.phase = "recover"
+	visual_slime.time = arena.RECOVER_TIME
+	var first_contact: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(first_contact.width > late_tell.width and first_contact.height < late_tell.height, "Landing has a noticeably heavier squash than the tell")
+	check(first_contact.dust > 0.99, "Dust appears exactly on impact")
+	visual_slime.time = arena.RECOVER_TIME - 0.145
+	var bounce_shape: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(bounce_shape.height > idle_shape.height and bounce_shape.width < idle_shape.width, "Slime briefly rebounds taller than its normal shape")
+	visual_slime.time = arena.RECOVER_TIME - 0.240
+	var recovered_shape: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(recovered_shape.width == idle_shape.width and recovered_shape.height == idle_shape.height, "Visual animation has finished before enemy recovery ends")
+	check(recovered_shape.dust == 0.0, "Landing dust fades completely before recovery ends")
+	visual_slime.phase = "idle"
+	visual_slime.hit_flash = arena.HIT_FLASH_DURATION
+	var flattened_hit: Dictionary = arena._slime_visual_pose(visual_slime)
+	check(flattened_hit.width > idle_shape.width and flattened_hit.height < idle_shape.height, "Hits add a short visual squash")
+	visual_slime.hit_flash = 0.0
+	check(arena._slime_visual_pose(visual_slime) == idle_shape, "After the flash the slime returns to its neutral silhouette")
+	visual_slime.phase = "air"
+	visual_slime.time = arena.SLIME_JUMP_DURATION / 2.0
+	var flight_without_hit: Dictionary = arena._slime_visual_pose(visual_slime)
+	visual_slime.hit_flash = arena.HIT_FLASH_DURATION
+	check(arena._slime_visual_pose(visual_slime) == flight_without_hit, "Being hit in air does not distort the leap trajectory")
+	check(arena.RECOVER_TIME == 0.72 and arena.SLIME_JUMP_DURATION == (0.23 / 1.2) and arena.ENEMY_RADIUS == 19.0, "Enemy recovery, jump duration and collision radius remain unchanged")
+
+	# 0.1.13: reposo con cambio de peso; todo es visual, pies y física anclados.
+	arena.restart()
+	arena.set_physics_process(false)
+	var neutral: Dictionary = arena._idle_weight_pose(0.0, 1.0)
+	var left_weight: Dictionary = arena._idle_weight_pose(arena.IDLE_WEIGHT_CYCLE * 0.25, 1.0)
+	var right_weight: Dictionary = arena._idle_weight_pose(arena.IDLE_WEIGHT_CYCLE * 0.75, 1.0)
+	var finish_idle: Dictionary = arena._idle_weight_pose(arena.IDLE_WEIGHT_CYCLE, 1.0)
+	check(neutral.torso == Vector2.ZERO and finish_idle.torso.distance_to(Vector2.ZERO) < 0.001, "Idle weight shift begins and ends at the same neutral pose")
+	check(left_weight.torso.x > 2.0 and right_weight.torso.x < -2.0, "Idle stance alternates weight to both sides")
+	check(is_equal_approx(left_weight.torso.x, -right_weight.torso.x), "Left and right body shifts are symmetric")
+	check(left_weight.feet == Vector2.ZERO and right_weight.feet == Vector2.ZERO, "Feet remain anchored while torso shifts")
+	check(arena._idle_sprite_offset(left_weight, 16, 4) == Vector2.ZERO and arena._idle_sprite_offset(right_weight, 17, 6) == Vector2.ZERO, "Foot pixel rows never move")
+	check(arena._idle_sprite_offset(left_weight, 10, 5).x > arena._idle_sprite_offset(left_weight, 4, 5).x, "Torso shifts more than head to suggest supported weight")
+	check(left_weight.weapon.x > 0.0 and right_weight.weapon.x < 0.0, "Resting sword follows the shoulder and torso")
+	check(arena._idle_weight_pose(arena.IDLE_WEIGHT_CYCLE * 0.25, 0.0).torso == Vector2.ZERO, "Idle pose completely disappears at zero blend")
+	var original_player_position: Vector2 = arena.player
+	arena._advance_idle(arena.IDLE_BLEND_TIME, Vector2.ZERO)
+	check(is_equal_approx(arena.idle_blend, 1.0) and arena.idle_elapsed > 0.0, "Standing still activates an idle loop smoothly")
+	arena._advance_idle(arena.IDLE_BLEND_TIME, Vector2.RIGHT)
+	check(is_equal_approx(arena.idle_blend, 0.0) and arena.idle_elapsed == 0.0, "Walking removes idle and resets the cycle")
+	arena._advance_idle(arena.IDLE_BLEND_TIME, Vector2.ZERO)
+	arena.attack_time = 0.20
+	arena._advance_idle(arena.IDLE_BLEND_TIME, Vector2.ZERO)
+	check(is_equal_approx(arena.idle_blend, 0.0), "Attack disables idle even without movement input")
+	arena.attack_time = 0.0
+	arena.guarding = true
+	arena._advance_idle(0.1, Vector2.ZERO)
+	check(arena.idle_blend == 0.0, "Blocking does not trigger idle")
+	arena.guarding = false
+	arena.combat.hp = 15
+	check(arena._try_drink(), "Drinking can start before checking idle exclusion")
+	arena._advance_idle(0.1, Vector2.ZERO)
+	check(arena.idle_blend == 0.0, "Drinking does not trigger idle")
+	check(arena.player == original_player_position and arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "Idle updates never change position, collision radius or speed")
+	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Idle update preserves all attack damage")
+
+	# 0.1.14: carrera equilibrada, animación ligada a distancia real y sin sprint.
+	arena.restart()
+	arena.set_physics_process(false)
+	var p0: Dictionary = arena._run_cycle_pose(0.0, 1.0)
+	var p25: Dictionary = arena._run_cycle_pose(arena.RUN_CYCLE_DISTANCE * 0.25, 1.0)
+	var p50: Dictionary = arena._run_cycle_pose(arena.RUN_CYCLE_DISTANCE * 0.50, 1.0)
+	var p75: Dictionary = arena._run_cycle_pose(arena.RUN_CYCLE_DISTANCE * 0.75, 1.0)
+	var p_end: Dictionary = arena._run_cycle_pose(arena.RUN_CYCLE_DISTANCE, 1.0)
+	check((p0.left_leg as Vector2).length() < 0.001 and (p_end.left_leg as Vector2).length() < 0.001, "Run cycle starts and finishes at the same neutral stride")
+	check((p25.left_leg as Vector2).y < -2.5 and (p25.right_leg as Vector2).y > 2.5, "Left and right legs alternate with a visible step")
+	check((p75.left_leg as Vector2).y > 2.5 and (p75.right_leg as Vector2).y < -2.5, "Opposite half of run cycle reverses the supporting legs")
+	check((p25.left_leg as Vector2).distance_to(-(p75.left_leg as Vector2)) < 0.001, "Alternating leg movements are symmetric")
+	check((p25.left_arm as Vector2).y > 0.0 and (p25.right_arm as Vector2).y < 0.0, "Arms counter-swing on opposite sides")
+	check((p25.head as Vector2).length() < (p25.left_leg as Vector2).length(), "Head remains more stable than stride")
+	check(is_equal_approx((p25.torso as Vector2).y, (p75.torso as Vector2).y), "Torso bob is symmetric on both steps")
+	check(absf((p50.torso as Vector2).y) < 0.001, "Mid-cycle step transition returns torso to baseline")
+	check((arena._run_sprite_offset(p25, 16, 4)).y < 0.0 and (arena._run_sprite_offset(p25, 16, 7)).y > 0.0, "Foot sprite regions move independently")
+	check((arena._run_sprite_offset(p25, 10, 2)).y > (arena._run_sprite_offset(p25, 10, 9)).y, "Arm pixels animate in contrary directions")
+	check((arena._run_cycle_pose(arena.RUN_CYCLE_DISTANCE * 0.25, 0.0).left_leg as Vector2) == Vector2.ZERO, "Running pose disappears at zero blend")
+	check((p25.weapon as Vector2).length() < 2.0, "Resting weapon follows subtly rather than jumping during run")
+	arena._advance_run(arena.RUN_BLEND_TIME, 30.0)
+	check(is_equal_approx(arena.run_blend, 1.0) and is_equal_approx(arena.run_distance, 30.0), "Actual distance activates run and advances its cycle")
+	arena._advance_run(arena.RUN_BLEND_TIME, 0.0)
+	check(is_equal_approx(arena.run_blend, 0.0) and arena.run_distance == 0.0, "Blocking against an obstacle stops the run loop")
+	arena._advance_run(arena.RUN_BLEND_TIME, arena.RUN_CYCLE_DISTANCE + 10.0)
+	check(is_equal_approx(arena.run_distance, 10.0), "Running phase wraps smoothly after a complete cycle")
+	arena.attack_time = 0.20
+	arena._advance_run(arena.RUN_BLEND_TIME, 20.0)
+	check(arena.run_blend == 0.0 and arena.run_distance == 0.0, "An active attack takes priority over running")
+	arena.attack_time = 0.0
+	arena.guarding = true
+	arena._advance_run(0.08, 8.0)
+	check(arena.run_blend == 0.0, "Guarding does not activate the running animation")
+	arena.guarding = false
+	arena.combat.hp = 20
+	check(arena._try_drink(), "Drinking starts to test the exclusion of running")
+	arena._advance_run(0.08, 8.0)
+	check(arena.run_blend == 0.0, "Drinking does not activate the running animation")
+	check(is_equal_approx(arena.PLAYER_SPEED, 242.4) and arena.PLAYER_RADIUS == 12.0 and arena.RUN_CYCLE_DISTANCE > 0.0, "Running does not add sprint or change collision size and speed")
+	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Run update preserves light combo and heavy damage")
+	# 0.1.15: arranque, frenado y giro ágiles. Solo animación: la física responde igual.
+	arena.restart()
+	arena.set_physics_process(false)
+	var base_player_015: Vector2 = arena.player
+	var start_zero_015: Dictionary = arena._motion_transition_pose("start", 0.0, Vector2.ZERO, Vector2.RIGHT)
+	var start_mid_015: Dictionary = arena._motion_transition_pose("start", arena.MOTION_TRANSITION_TIME * 0.5, Vector2.ZERO, Vector2.RIGHT)
+	var start_end_015: Dictionary = arena._motion_transition_pose("start", arena.MOTION_TRANSITION_TIME, Vector2.ZERO, Vector2.RIGHT)
+	check(start_zero_015.torso == Vector2.ZERO and (start_end_015.torso as Vector2).length() < 0.001, "Start animation begins and finishes in a neutral pose")
+	check((start_mid_015.torso as Vector2).x > 2.3 and (start_mid_015.head as Vector2).x < (start_mid_015.torso as Vector2).x, "Start leans forward with a steadier head")
+	check((start_mid_015.fabric as Vector2).x < 0.0 and (start_mid_015.weapon as Vector2).x > 0.0, "Fabric trails acceleration while sword grip follows the body")
+	check(start_mid_015.feet == Vector2.ZERO and arena._motion_transition_sprite_offset(start_mid_015, 17, 4) == Vector2.ZERO, "Visual acceleration does not slide the feet")
+	arena._advance_motion_transition(0.02, Vector2(4, 0))
+	check(arena.motion_event == "start" and arena.motion_was_moving, "Movement from rest immediately triggers start pose")
+	check(arena.motion_event_elapsed > 0.0 and arena.motion_event_elapsed < arena.MOTION_TRANSITION_TIME, "Start pose begins in the first moving physics frame")
+	arena._advance_motion_transition(0.02, Vector2(4, 0.2))
+	check(arena.motion_event == "start" and arena.motion_event_elapsed > 0.02, "Small course correction does not restart the transition")
+	arena._advance_motion_transition(0.02, Vector2(0, 4))
+	check(arena.motion_event == "turn" and arena.motion_to_direction == Vector2.DOWN, "A ninety-degree turn immediately replaces the start transition")
+	var turn_mid_015: Dictionary = arena._motion_transition_pose("turn", 0.06, Vector2.RIGHT, Vector2.LEFT)
+	check((turn_mid_015.torso as Vector2).x < -2.5 and (turn_mid_015.fabric as Vector2).x > 2.0, "Reversal moves torso toward the new direction and cloak trails")
+	check(turn_mid_015.feet == Vector2.ZERO and arena._motion_transition_sprite_offset(turn_mid_015, 16, 7) == Vector2.ZERO, "Turning does not slide grounded foot pixels")
+	arena._advance_motion_transition(0.02, Vector2.ZERO)
+	check(arena.motion_event == "stop" and not arena.motion_was_moving, "No real displacement triggers visual stopping immediately")
+	var stop_mid_015: Dictionary = arena._motion_transition_pose("stop", 0.06, Vector2.DOWN, Vector2.ZERO)
+	check((stop_mid_015.torso as Vector2).y > 2.0 and (stop_mid_015.head as Vector2).y > 1.0, "Stopping preserves a brief forward body follow-through")
+	arena._advance_motion_transition(arena.MOTION_TRANSITION_TIME, Vector2.ZERO)
+	check(arena.motion_event.is_empty() and arena.motion_event_elapsed == arena.MOTION_TRANSITION_TIME, "Stop event finishes within 0.12 seconds")
+	arena._advance_motion_transition(0.02, Vector2(0, -4))
+	check(arena.motion_event == "start" and arena.motion_to_direction == Vector2.UP, "Running again starts in the new travel direction")
+	arena.attack_time = 0.20
+	arena._advance_motion_transition(0.02, Vector2(5, 0))
+	check(arena.motion_event.is_empty() and not arena.motion_was_moving, "Attack removes movement transition without affecting input")
+	arena.attack_time = 0.0
+	arena.guarding = true
+	arena._advance_motion_transition(0.02, Vector2(5, 0))
+	check(arena.motion_event.is_empty(), "Blocking takes precedence over running transitions")
+	arena.guarding = false
+	arena.combat.hp = 12
+	check(arena._try_drink(), "Drinking starts for movement-transition exclusion test")
+	arena._advance_motion_transition(0.02, Vector2(5, 0))
+	check(arena.motion_event.is_empty(), "Drinking takes precedence over running transitions")
+	check(arena.player == base_player_015 and arena.PLAYER_SPEED == 242.4 and arena.PLAYER_RADIUS == 12.0, "Motion transition helpers never move the player or change physics")
+	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Motion transition leaves attack damage unchanged")
+	arena.restart()
+	check(arena.motion_event.is_empty() and not arena.motion_was_moving and arena.motion_last_direction == Vector2.ZERO, "Restart clears transition history")
+	# 0.1.18: reacción visual mínima al daño. No añade aturdimiento ni mueve la hitbox.
+	arena.restart()
+	arena.set_physics_process(false)
+	var still_018: Vector2 = arena.player
+	var untouched_018: Dictionary = arena._hurt_visual_pose(arena.HURT_VISUAL_DURATION, Vector2.RIGHT)
+	var peak_018: Dictionary = arena._hurt_visual_pose(arena.HURT_VISUAL_DURATION * 0.5, Vector2.RIGHT)
+	var recovered_018: Dictionary = arena._hurt_visual_pose(0.0, Vector2.RIGHT)
+	check(untouched_018.is_empty() or (untouched_018.torso as Vector2).length() < 0.001, "Damage recoil begins without a pose jump")
+	check(recovered_018.is_empty(), "Damage recoil ends in neutral after 100 ms")
+	check(is_equal_approx((peak_018.torso as Vector2).length(), arena.HURT_TORSO_SHIFT), "Damage recoil torso moves just 1.8 visual pixels")
+	check((peak_018.head as Vector2).length() < (peak_018.torso as Vector2).length(), "Head reacts less than torso")
+	check(peak_018.feet == Vector2.ZERO and arena._hurt_sprite_offset(peak_018, 17, 5) == Vector2.ZERO, "Damage reaction does not move the feet")
+	check(arena._hurt_sprite_offset(peak_018, 10, 5).length() <= 2.1, "Pixel shift of shoulders remains minimal")
+	check((arena._hurt_visual_pose(arena.HURT_VISUAL_DURATION * 0.5, Vector2.LEFT).torso as Vector2).x < 0.0, "Recoil follows the impact direction")
+	check(arena.player == still_018 and arena.PLAYER_RADIUS == 12.0, "Pose calculations do not alter physical position or collisions")
+	arena.player = Vector2(380, 440)
+	arena.enemies[0].position = Vector2(390, 440)
+	arena.enemies[0].from = Vector2(430, 440)
+	arena.guarding = false
+	arena._enemy_impact(0)
+	check(arena.combat.hp == arena.Combat.HEALTH_MAX - 8 and is_equal_approx(arena.hurt_visual_time, arena.HURT_VISUAL_DURATION), "Accepted enemy damage triggers recoil without changing damage")
+	check(arena.hurt_visual_direction.x < 0.0, "Recoil moves away from the enemy hit")
+	arena._enemy_impact(0)
+	check(arena.combat.hp == arena.Combat.HEALTH_MAX - 8 and is_equal_approx(arena.hurt_visual_time, arena.HURT_VISUAL_DURATION), "Invulnerable repeated impact does not restart the animation")
+	arena._advance_hit_effects(arena.HURT_VISUAL_DURATION / 2.0)
+	check(is_equal_approx(arena.hurt_visual_time, arena.HURT_VISUAL_DURATION / 2.0), "Recoil clock advances alongside hit effects")
+	arena._advance_hit_effects(arena.HURT_VISUAL_DURATION)
+	check(arena.hurt_visual_time == 0.0, "Recoil finishes within 100 ms")
+	arena.combat.hp = 20
+	arena.combat.invulnerable = 0.0
+	arena.combat.potions = 1
+	check(arena._try_drink(), "Pocion can start normally before a hit")
+	arena.player = Vector2(380, 440)
+	arena._enemy_impact(0)
+	check(not arena.combat.is_drinking() and arena.combat.potions == 0 and arena.hurt_visual_time > 0.0, "Taking damage while drinking shows recoil and cancels healing")
+	check(arena.combat.hp == 12 and arena.Combat.POTION_DRINK_TIME == 0.45 and arena.HURT_VISUAL_DURATION == 0.10, "Damage, potion time and short visual recoil remain separate")
+	arena.restart()
+	check(arena.hurt_visual_time == 0.0 and arena.hurt_visual_direction == Vector2.ZERO, "Restart clears recoil state")
+	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Minimal recoil preserves existing attack damage")
+
+	# 0.1.20: Caelan variante A en pixel art nativo de 36x54.
+	check(arena._caelan_texture(Vector2.DOWN) == arena.CAELAN_FRONT, "Caelan front view selected when looking downward")
+	check(arena._caelan_texture(Vector2.UP) == arena.CAELAN_BACK, "Caelan back view selected when looking upward")
+	check(arena._caelan_texture(Vector2.LEFT) == arena.CAELAN_SIDE_LEFT, "Redesigned side view used when looking left")
+	check(arena._caelan_texture(Vector2.RIGHT) == arena.CAELAN_SIDE_RIGHT, "Redesigned side view used when looking right")
+	check(arena.CAELAN_FRONT.get_width() == 36 and arena.CAELAN_FRONT.get_height() == 54, "Caelan frontal sprite has native 36x54 pixel size")
+	check(arena.CAELAN_SIDE_LEFT.get_width() == 36 and arena.CAELAN_BACK.get_height() == 54, "Side and back sprites use the same pixel grid")
+	check(arena.CAELAN_SPRITE_HEIGHT == 72.0 and arena.CAELAN_GRID_ROWS == 18 and arena.CAELAN_GRID_COLUMNS == 12, "Caelan now draws at 72 px while preserving the original frame grid")
+	check(arena.CAELAN_WEAPON_Y == -24.0 and arena.CAELAN_POTION_Y_SHIFT == -10.0, "Weapon and potion visual anchors follow enlarged character")
+	check(arena.CAELAN_SIDE_RIGHT.get_width() == 36 and arena.CAELAN_SIDE_RIGHT.get_height() == 54, "Right facing sprite matches the other native assets")
+	check(FileAccess.file_exists("res://realtime/assets/caelan_front.png") and FileAccess.file_exists("res://realtime/assets/caelan_side.png") and FileAccess.file_exists("res://realtime/assets/caelan_side_right.png") and FileAccess.file_exists("res://realtime/assets/caelan_back.png"), "All four ingame sprite textures are packaged")
+	check(arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "New sprite does not change collision radius or physical speed")
+	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "New art does not change combat damage")
+	check(is_equal_approx(float(arena.Combat.POTION_DRINK_TIME), 0.45), "Potion timing remains unchanged with new character art")
+	check(arena.HURT_VISUAL_DURATION == 0.10 and arena.MOTION_TRANSITION_TIME == 0.12, "Hit and locomotion timing remain unchanged")
+
+	# 0.1.21: hojas de animación de Caelan, con reposo y carrera en cuatro vistas.
+	check(arena.CAELAN_IDLE_FRAMES == 4 and arena.CAELAN_RUN_FRAMES == 8, "Idle has four frames and running eight")
+	check(arena._caelan_animation_sheet(Vector2.DOWN, false) == arena.CAELAN_IDLE_FRONT, "Idle uses front sprite sheet")
+	check(arena._caelan_animation_sheet(Vector2.UP, true) == arena.CAELAN_RUN_BACK, "Running uses back sprite sheet")
+	check(arena._caelan_animation_sheet(Vector2.LEFT, true) == arena.CAELAN_RUN_LEFT, "Running uses left sprite sheet")
+	check(arena._caelan_animation_sheet(Vector2.RIGHT, false) == arena.CAELAN_IDLE_RIGHT, "Idle uses right sprite sheet")
+	check(arena.CAELAN_IDLE_FRONT.get_width() == 144 and arena.CAELAN_IDLE_FRONT.get_height() == 54, "Idle sprite sheet dimensions are valid")
+	check(arena.CAELAN_RUN_RIGHT.get_width() == 320 and arena.CAELAN_RUN_RIGHT.get_height() == 54, "Run sprite sheet dimensions are valid")
+	check(arena._caelan_animation_frame(0.0, 150.0, 8) == 0, "Running cycle starts at frame 0")
+	check(arena._caelan_animation_frame(37.5, 150.0, 8) == 2, "Running at quarter distance reaches frame 2")
+	check(arena._caelan_animation_frame(75.0, 150.0, 8) == 4, "Running at half distance reaches frame 4")
+	check(arena._caelan_animation_frame(150.0, 150.0, 8) == 0, "Running cycle wraps to first frame")
+	check(arena._caelan_animation_frame(1.6, 3.2, 4) == 2, "Idle uses the independent 3.2 second cycle")
+	check(arena._caelan_animation_frame(0.0, 0.0, 8) == 0, "Invalid cycle length is safe")
+	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Animation keeps damage values")
+	check(arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "Animation preserves collision radius and speed")
+
+	# 0.1.23: tamaño de pantalla más legible sin reescalar texturas fuente ni hitbox.
+	check(arena.CAELAN_SPRITE_HEIGHT == 72.0, "Enlarged Caelan displays at 72 px high")
+	check(is_equal_approx(arena.CAELAN_SPRITE_HEIGHT / 54.0, 4.0 / 3.0), "Caelan size has predictable 4/3 visual scaling")
+	check(arena.CAELAN_FRONT.get_size() == Vector2(36,54), "Base pixel art remains 36 by 54 native pixels")
+	check(arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "Player speed and collision radius unchanged by visual scaling")
+	check(arena.Combat.POTION_DRINK_TIME == 0.45 and arena.HEAVY_DAMAGE == 28, "Potion timing and heavy damage unchanged")
+
+	# 0.1.23.1: normaliza la altura visible de TODOS los fotogramas de carrera.
+	for running_sheet in [arena.CAELAN_RUN_FRONT, arena.CAELAN_RUN_BACK, arena.CAELAN_RUN_LEFT, arena.CAELAN_RUN_RIGHT]:
+		check(running_sheet.get_size() == Vector2(320, 54), "Run sheet has eight 40 x 54 frames")
+		var image: Image = running_sheet.get_image()
+		for index in range(arena.CAELAN_RUN_FRAMES):
+			var sprite_frame: Image = image.get_region(Rect2i(index * 40, 0, 40, 54))
+			var visible: Rect2i = sprite_frame.get_used_rect()
+			check(visible.size.y == 49 and visible.end.y == 52, "Run frames have consistent height and grounded feet")
+	check(arena.CAELAN_IDLE_FRONT.get_size() == Vector2(144, 54), "Idle sheet size stays unchanged")
+	check(arena.CAELAN_SPRITE_HEIGHT == 72.0 and arena.PLAYER_RADIUS == 12.0, "Sprite enlargement preserves collision radius")
+
+	# 0.1.22: diferencias comprobables en el cuerpo completo.
+	for running_sheet in [arena.CAELAN_RUN_FRONT, arena.CAELAN_RUN_BACK, arena.CAELAN_RUN_LEFT, arena.CAELAN_RUN_RIGHT]:
+		check(_count_frame_changes(running_sheet, 1, 3, 0, 27, 40) > 25, "Run animation changes upper body, head and arms")
+		check(_count_frame_changes(running_sheet, 1, 3, 27, 54, 40) > 25, "Run animation changes legs and cape")
+	for idle_sheet in [arena.CAELAN_IDLE_FRONT, arena.CAELAN_IDLE_BACK, arena.CAELAN_IDLE_LEFT, arena.CAELAN_IDLE_RIGHT]:
+		check(_count_frame_changes(idle_sheet, 0, 2, 0, 27) > 10, "Idle animation changes upper-body pose")
+
+	# 0.1.23.2: prueba de integración de SpriteFrames/AnimatedSprite2D en escena.
+	var caelan_node: Node2D = arena.get_node_or_null("Caelan")
+	check(caelan_node != null, "Editor 2D has an instance of Caelan.tscn in the arena")
+	if caelan_node != null:
+		var animated: AnimatedSprite2D = caelan_node.get_node("AnimatedSprite2D")
+		var animator: AnimationPlayer = caelan_node.get_node("AnimationPlayer")
+		check(animated != null and animator != null, "Caelan scene exposes AnimatedSprite2D and AnimationPlayer")
+		if animated != null:
+			for direction in ["front", "back", "left", "right"]:
+				var idle_name: StringName = StringName("idle_" + direction)
+				var run_name: StringName = StringName("run_" + direction)
+				check(animated.sprite_frames.has_animation(idle_name), "SpriteFrames has idle_" + direction)
+				check(animated.sprite_frames.has_animation(run_name), "SpriteFrames has run_" + direction)
+				check(animated.sprite_frames.get_frame_count(idle_name) == 4, "Idle has four editable whole-body frames")
+				check(animated.sprite_frames.get_frame_count(run_name) == 8, "Run has eight editable whole-body frames")
+				for name in [idle_name, run_name]:
+					var texture: AtlasTexture = animated.sprite_frames.get_frame_texture(name, 0)
+					check(texture.atlas.resource_path == "res://realtime/assets/caelan_simple/caelan_action_poses.png" and texture.region.size == Vector2(64, 64), "Movement uses the simplified atlas for %s" % name)
+				for action in arena.CaelanVisual.FRAME_STARTS:
+					var action_name := StringName(action + "_" + direction)
+					check(animated.sprite_frames.has_animation(action_name)
+						and animated.sprite_frames.get_frame_count(action_name) == arena.CaelanVisual.FRAME_STARTS[action].size(),
+						"The %s sequence matches its timing markers" % action_name)
+			arena.restart()
+			arena.aim = Vector2.UP
+			arena.idle_blend = 1.0
+			arena._update_caelan_visual()
+			check(arena.caelan_scene_active and animated.animation == &"idle_back", "Idle uses editable SpriteFrames in the arena")
+			check(is_equal_approx(animated.scale.y, arena.CaelanVisual.ART_SCALE), "Idle uses the simplified character scale")
+			arena.aim = Vector2.RIGHT
+			arena.idle_blend = 0.0
+			arena.run_blend = 1.0
+			arena.run_distance = arena.RUN_CYCLE_DISTANCE / 2.0
+			arena._update_caelan_visual()
+			check(animated.animation == &"run_right" and animated.frame == 4, "Running uses the distance-synchronised editable frame")
+			arena.aim = Vector2.DOWN
+			arena._update_caelan_visual()
+			check(animated.animation == &"run_front" and animated.frame == 4, "Frontal running plays the same sequence shown in Sprite Frames")
+			arena.aim = Vector2.RIGHT
+			check(is_equal_approx(animated.scale.y, arena.CaelanVisual.ART_SCALE), "Running uses the simplified character scale")
+			check(arena._start_attack(false), "The scene can start a light attack")
+			arena._update_caelan_visual()
+			check(arena.caelan_scene_active and caelan_node.visible and animated.animation == &"light_first_right", "Combat uses an editable full-body animation")
+			check(is_equal_approx(animated.scale.y, arena.CaelanVisual.ART_SCALE), "Combat keeps the action atlas scale")
+			check(caelan_node.sword_length > 0.0 and caelan_node.sword_grip == arena.CaelanVisual.grip_offset("light_first", Vector2.RIGHT, 0.0), "The rendered sword is attached to the first frame's grip")
+			arena.restart()
+			arena.aim = Vector2.LEFT
+			arena.visual_movement = Vector2.RIGHT
+			arena.run_blend = 1.0
+			arena._update_caelan_visual()
+			check(animated.animation == &"backstep_left", "Moving away from the aim uses the backstep without changing aim")
+			arena.restart()
+
+	_test_counter_combat(arena)
+	_test_elemental_trial(arena)
+	_test_elemental_builds(arena)
+	_test_burn_blast_cooldown(arena)
+	_test_gale_cut(arena)
+	_test_elemental_resistance(arena)
+	_test_ice_trial(arena)
+	_test_ice_shatter(arena)
+	print("Realtime arena: %d checks, %d failures" % [checks, failures])
+	quit(0 if failures == 0 else 1)
+
+func _test_counter_combat(arena) -> void:
+	var progress = arena.RunProgress
+	var upgrades = arena.Upgrade
+	var chosen: Array = []
+	for level in range(3):
+		var offer: Array = progress.offer(19, chosen, true, progress.LEGACY_VERSION)
+		check(upgrades.COUNTER_NAMES.has(offer[0]) and not chosen.has(offer[0]), "Each of the first three choices can offer a distinct counter upgrade")
+		chosen.append(offer[0])
+	arena.restart()
+	arena.counter_style = true
+	arena.run_progress = progress.fresh()
+	arena.run_progress.choices = chosen
+	arena.player = Vector2(277, 430)
+	arena.aim = Vector2.RIGHT
+	var hp: int = arena.combat.hp
+	var foe: Dictionary = arena.enemies[0]
+	foe.position = arena.player + Vector2(-35, 0)
+	foe.phase = "air"
+	check(arena._start_parry(), "Counter style spends stamina and opens a short parry")
+	check(arena.combat.stamina == arena.Combat.STAMINA_MAX - arena.PARRY_COST, "Stamina is spent before the impact is confirmed")
+	arena._advance_parry(0.170)
+	check(arena.parry_time > 0.0 and arena.parry_recovery == 0.0 and not arena._start_parry(), "The wider parry still accepts hits at 170 ms and cannot be refreshed while active")
+	arena._apply_enemy_hit(foe.position, Vector2.LEFT, 8, 25.0, false, foe)
+	check(arena.combat.hp == hp and foe.phase == "stun" and arena.combat.stamina == arena.Combat.STAMINA_MAX, "A parry from behind stuns the attacker and restores stamina up to the cap")
+	check(arena.parry_flash > 0.0 and arena._start_parry(), "A confirmed parry displays success and allows another parry immediately")
+	arena.combat.stamina = 9.0
+	foe.position = arena.player + Vector2(0, 35)
+	arena._apply_enemy_hit(foe.position, Vector2.DOWN, 8, 25.0, false, foe)
+	check(arena.combat.hp == hp and arena.parry_recovery == 0.0, "A second parry immediately stops a hit from the side")
+	check(arena.combat.stamina == 9.0 + arena.Combat.LIGHT_COST, "A successful parry restores the cost of one light attack")
+	var other: Dictionary = arena.enemies[1]
+	foe.position = arena.player + Vector2(35, 0)
+	other.position = foe.position + Vector2(arena.PULSE_REACH - 12, 0)
+	other.phase = "tell"
+	check(arena.player.distance_to(other.position) > arena.PULSE_REACH and arena._start_pulse() and other.phase == "stun" and arena._pulse_origin() == foe.position, "Remote pulse can interrupt an attacker beyond Caelan's pulse range")
+	arena.pulse_time = 0.0
+	arena.light_combo_step = 2
+	arena.attack_time = 0.12
+	arena.attack_resolved = true
+	arena.second_light_connected = false
+	check(not arena._start_parry(), "A missed second light cannot cancel recovery")
+	arena.second_light_connected = true
+	arena.aim = Vector2.LEFT
+	arena.combat.stamina = arena.PARRY_COST
+	check(arena._start_parry() and arena.attack_time == 0.0, "Cut and parry cancels the recovery of a confirmed second light")
+	other.phase = "idle"
+	arena.projectiles.append({"position": arena.player + Vector2(22, 0), "direction": Vector2.LEFT, "time": 1.0})
+	arena._step_projectiles(0.04)
+	check(arena.projectiles.is_empty() and arena.combat.hp == hp and other.phase == "idle", "A projectile parried from behind vanishes without stunning its distant sender")
+	var before: Vector2 = arena.player
+	check(arena.combat.stamina == arena.Combat.LIGHT_COST, "A parry started with the minimum stamina funds a light attack")
+	Input.action_press("move_down")
+	var started: bool = arena._start_attack(false)
+	Input.action_release("move_down")
+	check(started and arena.player.y > before.y + 20 and arena.parry_followup == 0.0, "A lateral input after a parry moves Caelan as the light attack starts")
+	var after_sidestep: Vector2 = arena.player
+	arena._advance_attack(arena.attack_impact)
+	check(arena.player.is_equal_approx(after_sidestep) and arena.combat.stamina == 0.0, "Without a target in the aimed direction, the riposte preserves the sidestep and pays the light cost")
+	arena.attack_time = 0.0
+	arena.combat.stamina = arena.Combat.STAMINA_MAX
+	check(arena._start_parry(), "Parry can be readied again")
+	arena._advance_parry(arena.PARRY_WINDOW + 0.001)
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 25.0, false, foe)
+	check(arena.combat.hp == hp - 8 and not arena._start_parry(), "An expired parry takes full damage and has recovery")
+	check(arena.combat.stamina == arena.Combat.STAMINA_MAX - arena.PARRY_COST, "A missed parry does not refund its stamina cost")
+	check(arena._start_attack(false), "A failed parry cooldown does not block normal attacks")
+	arena.attack_time = 0.0
+	arena._advance_parry(arena.PARRY_RECOVERY)
+	check(arena._start_parry(), "Parry becomes available after the missed attempt cooldown")
+	arena.route_obstacles.clear()
+	arena.player = Vector2(400, 300)
+	arena.combat.invulnerable = 0.0
+	arena.combat.stamina = 40.0
+	foe.position = arena.player + Vector2(-36, 0)
+	other.position = arena.player + Vector2.from_angle(deg_to_rad(47.0)) * 148.0
+	var other_hp: int = other.hp
+	var foe_hp: int = foe.hp
+	arena._apply_enemy_hit(foe.position, Vector2.LEFT, 8, 25.0, false, foe)
+	arena.aim = Vector2.RIGHT
+	check(arena._queue_attack("light"), "The regular light command queues a riposte")
+	arena._buffered_attack_step(0.01)
+	arena._advance_attack(arena.attack_impact + 0.001)
+	check(other.hp == other_hp - arena.LIGHT_FIRST_DAMAGE and foe.hp == foe_hp, "A riposte can reach and hit a different enemy outside the normal light cone with ordinary light damage")
+	arena.attack_time = 0.0
+	foe.position = arena.player + Vector2(31, 12)
+	var close_start: Vector2 = arena.player
+	check(arena._start_parry(), "A close enemy can be parried again")
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 25.0, false, foe)
+	var close_hp: int = foe.hp
+	check(arena._start_attack(false), "A close riposte starts as a light")
+	arena._advance_attack(arena.attack_impact + 0.001)
+	check(arena.player.is_equal_approx(close_start) and foe.hp == close_hp - arena.LIGHT_FIRST_DAMAGE, "A riposte hits an adjacent target without pushing Caelan past it")
+	arena.attack_time = 0.0
+	arena.combat.stamina = arena.PARRY_COST
+	foe.position = arena.player
+	foe.hp = 30
+	check(arena._start_parry(), "A leaping slime can be parried at the player's feet")
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 25.0, false, foe)
+	check(arena._queue_attack("light"), "A light input queues the point-blank riposte")
+	arena._buffered_attack_step(0.01)
+	arena._advance_attack(arena.attack_impact + 0.001)
+	check(foe.hp == 30 - arena.LIGHT_FIRST_DAMAGE, "The riposte damages a slime that landed at the player's exact position")
+	arena.attack_time = 0.0
+	arena.hitstop_remaining = 0.0
+	arena.combat.stamina = arena.PARRY_COST
+	arena.player = Vector2(400, 400)
+	var moving_start: Vector2 = arena.player
+	arena.pad_aim = true
+	arena.aim = Vector2.UP
+	other.position = Vector2(850, 450)
+	foe.position = moving_start + Vector2(130, 0)
+	foe.hp = 30
+	check(arena._start_parry(), "A moving riposte begins with a parry")
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 25.0, false, foe)
+	Input.action_press("move_left")
+	Input.action_press("move_down")
+	check(arena._queue_attack("light"), "The player can queue a riposte while holding movement")
+	for frame in 6:
+		arena._physics_process(1.0 / 60.0)
+	Input.action_release("move_left")
+	Input.action_release("move_down")
+	check(arena.player.x > moving_start.x + 20.0 and arena.player.y > moving_start.y + 5.0 and foe.hp == 30 - arena.LIGHT_FIRST_DAMAGE, "A riposte approaches the parried enemy while retaining sideways input")
+
+func _test_elemental_trial(arena) -> void:
+	var progress = arena.RunProgress
+	var upgrade = arena.Upgrade
+	check(progress.offer(19, [], true)[0] == upgrade.EMBER_HEAVY and not progress.offer(19, [], true, progress.LEGACY_VERSION).has(upgrade.EMBER_HEAVY), "New counter runs offer embers first without changing legacy offers")
+	arena.restart()
+	arena.counter_style = true
+	arena.run_progress = progress.fresh()
+	arena.run_progress.choices = [upgrade.EMBER_HEAVY]
+	arena.zone = arena.Zones.FOREST
+	arena._configure_fire_trial()
+	check(arena.fire_grass.size() == 3 and arena.fire_water != Vector2.INF, "The fire trial locates grass and water")
+	if arena.fire_grass.size() != 3:
+		return
+	arena.zone = ""
+	arena.player = arena.fire_grass[0] - Vector2(60, 0)
+	arena.aim = Vector2.RIGHT
+	var foe: Dictionary = arena.enemies[0]
+	foe.position = arena.player + Vector2(0, 40)
+	foe.phase = "air"
+	check(arena._start_parry(), "Player can open the elemental combo with the regular parry")
+	arena._apply_enemy_hit(foe.position, Vector2.DOWN, 8, 25.0, false, foe)
+	foe.position = arena.player + Vector2(35, 0)
+	check(arena._start_attack(true) and arena.attack_has_embers, "Heavy attack consumes the successful parry for embers")
+	arena._advance_attack(0.35)
+	check(arena.burns.has(0) and arena.grass_fires.has(0), "The heavy impact burns the enemy and ignites nearby grass")
+	arena._ignite_grass(2)
+	check(not arena.grass_fires.has(2) and not arena._touches_grass_fire(arena.fire_water), "Water prevents grass on its edge from catching")
+	arena.player = arena.fire_grass[0]
+	var hp: int = arena.combat.hp
+	arena._step_fire(0.60)
+	check(arena.combat.hp == hp - 2 and arena.grass_fires.has(1), "Grass fire damages its creator and spreads to the dry neighbor")
+	foe.hp = 6
+	var other: Dictionary = arena.enemies[1]
+	other.position = foe.position + Vector2(30, 0)
+	var other_hp: int = other.hp
+	arena._apply_burn(0)
+	arena._apply_burn(0)
+	check(not arena.burns.has(0) and arena.fire_blasts.size() == 1 and other.hp == other_hp - 10, "Three stacks explode and damage enemies in range")
+	check(arena.combat.defeated.has(0) and arena.run_progress.drops.size() == 1, "An elemental kill grants exactly one experience drop")
+	for tick in 8:
+		arena._step_fire(0.60)
+	check(arena.grass_fires.is_empty(), "Grass fire expires without spreading indefinitely")
+
+func _test_elemental_builds(arena) -> void:
+	var upgrade = arena.Upgrade
+	var progress = arena.RunProgress
+	var choices := [upgrade.EMBER_HEAVY]
+	check(progress.offer(71, choices, true) == [upgrade.EMBER_PULSE, upgrade.EMBER_SPREAD], "A fire source unlocks the two burn paths")
+	var no_fire: Array = progress.offer(71, [upgrade.LIGHT_EDGE], true)
+	check(no_fire.has(upgrade.WATER_PULSE) and not no_fire.has(upgrade.EMBER_PULSE) and not no_fire.has(upgrade.EMBER_SPREAD), "Water introduces an element while dependent fire offers stay hidden")
+	choices.append(upgrade.EMBER_PULSE)
+	check(progress.offer(71, choices, true).has(upgrade.WATER_PULSE), "Water can join the fire build at level three")
+	check(not progress.offer(71, [upgrade.EMBER_HEAVY], true, progress.EMBER_VERSION).has(upgrade.EMBER_PULSE), "The earlier version retains its offer pool")
+
+	arena.restart()
+	arena.counter_style = true
+	arena.run_progress = progress.fresh()
+	arena.run_progress.choices = [upgrade.EMBER_HEAVY, upgrade.EMBER_PULSE, upgrade.WATER_PULSE]
+	arena.player = Vector2(290, 430)
+	arena.aim = Vector2.RIGHT
+	arena.combat.mana = 100
+	var foe: Dictionary = arena.enemies[0]
+	var other: Dictionary = arena.enemies[1]
+	foe.position = arena.player + Vector2(55, 0)
+	other.position = arena.player + Vector2(83, 0)
+	arena.fire_grass.assign([foe.position])
+	arena._ignite_grass(0)
+	arena._apply_burn(0)
+	check(arena.fire_water == Vector2.INF and arena._start_pulse(), "Both pulse effects work independently of a natural puddle")
+	check(arena.wet_enemies.has(0) and arena.wet_enemies.has(1) and arena.grass_fires.is_empty(), "Water wets both targets and extinguishes flames in the cone")
+	check(arena.burns[0].stacks == 2 and not arena.burns.has(1), "Ember pulse adds a charge only to burning enemies")
+	arena._step_fire(4.05)
+	check(arena.wet_enemies.is_empty(), "Wet status expires away from water")
+
+	arena.run_progress.choices = [upgrade.EMBER_HEAVY, upgrade.EMBER_SPREAD]
+	var other_hp: int = other.hp
+	for stack in 3:
+		arena._apply_burn(0)
+	check(other.hp == other_hp - 10 and arena.burns[1].stacks == 1, "Traveling ember spreads one stack to an unburned survivor in the blast")
+
+func _test_burn_blast_cooldown(arena) -> void:
+	arena.restart()
+	var foe: Dictionary = arena.enemies[0]
+	var initial_hp: int = foe.hp
+	for stack in 3:
+		arena._apply_burn(0)
+	check(foe.hp == initial_hp - 10 and arena.burns[0].stacks == 3, "The first blast preserves the three burn stacks")
+	arena._apply_burn(0)
+	check(foe.hp == initial_hp - 10 and arena.burns[0].stacks == 3, "Refresh cannot bypass the blast cooldown or exceed three stacks")
+	for tick in 19:
+		arena._step_fire(0.1)
+	var before: int = foe.hp
+	check(arena.fire_blasts.is_empty() and arena.burns[0].stacks == 3, "The burn stays active before the cooldown expires")
+	arena._step_fire(0.11)
+	check(arena.fire_blasts.size() == 1 and foe.hp <= before - 10 and arena.burns[0].stacks == 3, "An eligible burn blasts again after the cooldown without a new application")
+	for tick in 21:
+		arena._step_fire(0.1)
+	check(arena.fire_blasts.is_empty() and not arena.burns.has(0), "An expired burn cannot blast again")
+
+func _test_gale_cut(arena) -> void:
+	var upgrade = arena.Upgrade
+	var progress = arena.RunProgress
+	var build := [upgrade.EMBER_HEAVY, upgrade.EMBER_PULSE, upgrade.WATER_PULSE]
+	check(progress.offer(71, build, true).has(upgrade.GALE_CUT), "The fourth offer gives an established fire build a source of wind")
+	check(not progress.offer(71, build, true, progress.WATER_VERSION).has(upgrade.GALE_CUT), "Earlier expeditions retain their fourth offer")
+	check(not progress.offer(71, [upgrade.LIGHT_EDGE, upgrade.QUICK_STEP, upgrade.WATER_PULSE], true).has(upgrade.GALE_CUT), "A build without fire is not offered this combination")
+	arena.restart()
+	arena.counter_style = true
+	arena.run_progress = progress.fresh()
+	arena.run_progress.choices = build + [upgrade.GALE_CUT]
+	arena.player = Vector2(290, 430)
+	arena.attack_direction = Vector2.RIGHT
+	arena.attack_heavy = false
+	var origin: Dictionary = arena.enemies[0]
+	var wet_target: Dictionary = arena.enemies[1]
+	var dry_target := wet_target.duplicate(true)
+	arena.enemies.append(dry_target)
+	origin.position = arena.player + Vector2(108, 0)
+	wet_target.position = origin.position + Vector2(64, 0)
+	dry_target.position = origin.position + Vector2(20, -48)
+	arena.fire_water = wet_target.position
+	arena.wet_enemies[0] = 2.5
+	var initial := Vector3i(origin.hp, wet_target.hp, dry_target.hp)
+	arena._apply_burn(0)
+	arena.light_combo_step = 1
+	arena._resolve_attack()
+	check(arena.lightning_arcs.is_empty(), "The first light cannot release the gale")
+	arena.light_combo_step = 2
+	arena._resolve_attack()
+	check(arena.lightning_arcs.size() == 2 and origin.hp == initial.x - 8 and wet_target.hp == initial.y - 6 and dry_target.hp == initial.z, "The second light ignites a discharge beyond sword reach and jumps into water, skipping dry targets")
+	check(arena.wet_enemies[0] == 2.5 and arena.burns.has(0), "The discharge preserves wet timing and the existing burn")
+	arena._step_fire(0.3)
+	check(arena.lightning_arcs.is_empty() and is_equal_approx(arena.wet_enemies[0], 2.2), "Lightning feedback expires while wet time keeps counting normally")
+	arena._resolve_attack()
+	check(wet_target.hp == initial.y - 12 and arena.lightning_arcs.size() == 2, "A later gale can reuse the wet target while the state lasts")
+
+func _test_elemental_resistance(arena) -> void:
+	arena.restart()
+	var foe: Dictionary = arena.enemies[0]
+	foe.spec = foe.spec.duplicate()
+	foe.spec.elemental_resistances = {arena.ELEMENT_FIRE: 30}
+	var initial: int = foe.hp
+	arena._apply_burn(0)
+	arena._apply_burn(0)
+	arena._step_fire(0.66)
+	check(foe.hp == initial - 1, "A dry fire-resistant enemy reduces a two-stack burn tick")
+	arena.wet_enemies[0] = arena.WET_DURATION
+	arena._step_fire(0.65)
+	check(arena._elemental_resistance(0, arena.ELEMENT_FIRE) == 20 and foe.hp == initial - 3, "Wet lowers resistance and raises damage on the current burn")
+	check(arena._elemental_resistance(0, arena.ELEMENT_LIGHTNING) == 0, "Wet cannot lower a neutral resistance below zero")
+	arena._apply_burn(0)
+	check(foe.hp == initial - 11, "The wet fire-resistant enemy takes eight damage from the explosion")
+	arena._step_fire(arena.WET_DURATION)
+	check(arena._elemental_resistance(0, arena.ELEMENT_FIRE) == 30, "The original resistance returns when the enemy dries")
+	arena._apply_burn(0)
+	arena._apply_burn(0)
+	var before: int = foe.hp
+	arena._apply_burn(0)
+	check(foe.hp == before - 7, "The dry fire-resistant enemy takes seven damage from the explosion")
+
+func _test_ice_trial(arena) -> void:
+	var progress = arena.RunProgress
+	var upgrade = arena.Upgrade
+	check(progress.offer(17, [], true, progress.VERSION, true) == [upgrade.WATER_PULSE], "The ice trial fixes the first offer to water")
+	check(progress.offer(17, [upgrade.WATER_PULSE], true, progress.VERSION, true) == [upgrade.GALE_CUT], "The ice trial fixes the second offer to wind")
+	arena.restart()
+	arena.player = Vector2(290, 430)
+	arena.attack_direction = Vector2.RIGHT
+	var foe: Dictionary = arena.enemies[0]
+	foe.position = arena.player + Vector2(95, 0)
+	foe.phase = "tell"
+	foe.time = 0.8
+	arena.wet_enemies[0] = 4.0
+	arena._resolve_gale_cut(0.5)
+	check(not arena.wet_enemies.has(0) and arena._enemy_ice_rate(0) == 0.0, "Gale freezes a wet target and spends wet")
+	arena._step_enemies(0.1)
+	check(is_equal_approx(foe.time, 0.8), "Freeze halts an enemy windup")
+	arena._step_fire(1.1)
+	arena.wet_enemies[0] = 4.0
+	arena._resolve_gale_cut(0.5)
+	check(arena._enemy_ice_rate(0) == 1.0 and arena.wet_enemies.has(0), "The same target cannot be refrozen during its cooldown")
+	arena.restart()
+	arena.campaign_route = true
+	arena.zone = arena.Zones.RIDGE
+	arena.wet_enemies[0] = 4.0
+	arena._apply_ice(0)
+	check(is_equal_approx(arena._enemy_ice_rate(0), 0.55) and arena.chilled_enemies[0].time == 2.0, "A boss is slowed by ice instead of frozen")
+
+func _test_ice_shatter(arena) -> void:
+	arena.campaign_route = false
+	arena.zone = ""
+	arena.restart()
+	arena.run_progress = arena.RunProgress.fresh()
+	arena.run_progress.choices = [arena.Upgrade.GALE_CUT]
+	arena.player = Vector2(290, 430)
+	arena.attack_direction = Vector2.RIGHT
+	var foe: Dictionary = arena.enemies[0]
+	foe.hp = 100
+	foe.position = arena.player + Vector2(35, 0)
+	arena.wet_enemies[0] = 4.0
+	arena.light_combo_step = 2
+	arena._resolve_attack()
+	check(foe.hp == 100 - arena.COMBO_SECOND_DAMAGE and arena._enemy_ice_rate(0) == 0.0, "The freezing blow does not shatter its own ice")
+	arena._apply_burn(0)
+	arena._step_fire(0.66)
+	check(arena._enemy_ice_rate(0) == 0.0, "Periodic burn damage leaves the freeze active")
+	arena.attack_direction = Vector2.LEFT
+	arena.light_combo_step = 1
+	arena._resolve_attack()
+	check(arena._enemy_ice_rate(0) == 0.0, "A missed blow leaves the freeze active")
+	arena.attack_direction = Vector2.RIGHT
+	foe.position = arena.player + Vector2(35, 0)
+	var before: int = foe.hp
+	arena._resolve_attack()
+	check(foe.hp == before - roundi(arena.LIGHT_FIRST_DAMAGE * 1.3) and arena._enemy_ice_rate(0) == 1.0, "A direct hit receives the bonus and thaws the target")
+	check(arena.chilled_enemies.has(0), "Shattering leaves the reapplication delay active")
+	before = foe.hp
+	foe.position = arena.player + Vector2(35, 0)
+	arena._resolve_attack()
+	check(foe.hp == before - arena.LIGHT_FIRST_DAMAGE, "The next hit deals its ordinary damage after shattering")

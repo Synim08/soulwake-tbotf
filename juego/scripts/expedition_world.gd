@@ -9,24 +9,44 @@ var nearest := ""
 var timer := 0.0
 var factor := 1.0
 var offset := Vector2.ZERO
+var village_preview: Dictionary = {}
+var slope_test_visible := false
+var expedition: Node
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(576,384)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	Expedition.changed.connect(refresh)
+	if village_preview.is_empty():
+		expedition = get_node("/root/Expedition")
+		expedition.changed.connect(refresh)
 	refresh()
 
+func presentation() -> Dictionary:
+	return expedition.state if village_preview.is_empty() else village_preview
+
+func objects() -> Array:
+	var items := Maps.objects(presentation())
+	if not village_preview.is_empty():
+		var village_items: Array = items.filter(func(item: Dictionary) -> bool: return item.id == "depart") + [
+			{"id": "projects", "name": "Botica de campaña", "at": Vector2i(12, 4), "kind": "building"},
+		]
+		if slope_test_visible:
+			village_items.append({"id": "slope_test", "name": "Laderas · prueba", "at": Vector2i(10, 7), "kind": "exit"})
+		return village_items
+	return items
+
 func point() -> Vector2i:
-	var r: Dictionary = Expedition.state.active_run
+	var r: Dictionary = presentation().active_run
 	return village_point if r.is_empty() else Vector2i(r.x,r.y)
 
 func region() -> String:
-	return "village" if Expedition.state.active_run.is_empty() else Expedition.state.active_run.node
+	var run: Dictionary = presentation().active_run
+	return "village" if run.is_empty() else run.node
 
 func refresh() -> void:
 	nearest = ""
 	var caption := "WASD / flechas para caminar. Acércate a un objetivo."
-	for item in Maps.objects(Expedition.state):
+	for item in objects():
 		var p: Vector2i = item.at
 		if absi(p.x-point().x) + absi(p.y-point().y) <= 1:
 			nearest = item.id
@@ -37,11 +57,11 @@ func refresh() -> void:
 
 func step(d: Vector2i) -> void:
 	if not enabled: return
-	if Expedition.state.active_run.is_empty():
+	if presentation().active_run.is_empty():
 		if Maps.walkable("village",village_point+d): village_point += d
 		refresh()
 	else:
-		Expedition.move(d)
+		expedition.move(d)
 
 func activate() -> void:
 	if enabled and not nearest.is_empty(): interact.emit(nearest)
@@ -112,15 +132,16 @@ func _draw() -> void:
 	if node=="village":
 		for x in [4,11]:
 			var p:=Vector2(x*32,1*32)
-			var restored: bool = Expedition.state.campaign.patio if x==4 else (Expedition.state.campaign.botica or Expedition.state.campaign.arsenal)
+			var campaign: Dictionary = presentation().campaign
+			var restored: bool = campaign.patio if x==4 else (campaign.botica or campaign.arsenal)
 			draw_rect(Rect2(p+Vector2(0,26),Vector2(128,58)),Color("beb18b") if restored else Color("787e69"))
 			draw_colored_polygon(PackedVector2Array([p+Vector2(-10,30),p+Vector2(64,-4),p+Vector2(138,30)]),Color("a57556") if restored else Color("5a6759"))
 			for window_x in [18,90]:
 				draw_rect(Rect2(p+Vector2(window_x,45),Vector2(18,23)),Color("e5c585") if restored else Color("344943"))
 			if x==11:
-				if Expedition.state.campaign.botica: text("BOTICA",p+Vector2(32,25),Color("f7e2a8"),10)
-				if Expedition.state.campaign.arsenal: text("BANCO",p+Vector2(96,25),Color("f7e2a8"),10)
-	for item in Maps.objects(Expedition.state):
+				if campaign.botica: text("BOTICA",p+Vector2(32,25),Color("f7e2a8"),10)
+				if campaign.arsenal: text("BANCO",p+Vector2(96,25),Color("f7e2a8"),10)
+	for item in objects():
 		var p: Vector2 = Vector2(item.at)*32
 		match item.kind:
 			"enemy":
@@ -146,6 +167,7 @@ func _draw() -> void:
 				text(">" if item.kind=="exit" else "+",p+Vector2(16,16),Color("36463d"),16)
 		if nearest==item.id: draw_arc(p+Vector2(16,27),20,0,TAU,24,Color("ffe0a0"),2)
 		text(item.name,p+Vector2(16,-17 if node=="N6" and item.kind=="enemy" else -5),Color("f4e7bf"),11)
-	var cls: String = Expedition.state.campaign["class"] if Expedition.state.active_run.is_empty() else Expedition.state.active_run["class"]
+	var state := presentation()
+	var cls: String = state.campaign["class"] if state.active_run.is_empty() else state.active_run["class"]
 	person(Vector2(point())*32,{"guardian":Color("8bc7ad"),"assassin":Color("d8bb75"),"mage":Color("bba0ce")}.get(cls,Color.WHITE))
 	draw_set_transform(Vector2.ZERO)

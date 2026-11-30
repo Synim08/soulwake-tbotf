@@ -9,12 +9,15 @@ var state: Dictionary = {}
 var notice := ""
 var blocked := false
 var testing := false
+var legacy_enabled := false
 var dirty := false
 var elapsed := 0.0
 
 func _ready() -> void:
 	testing = OS.get_cmdline_user_args().has("--test-mode")
-	if testing:
+	legacy_enabled = OS.get_cmdline_user_args().has("--legacy-expedition") and not testing
+	if not legacy_enabled:
+		testing = true
 		state = Rules.fresh()
 		set_process(false)
 		return
@@ -84,7 +87,7 @@ func import_text(text: String) -> bool:
 	return true
 
 func _notification(what: int) -> void:
-	if testing or state.is_empty(): return
+	if not legacy_enabled or state.is_empty(): return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		flush()
 		get_tree().quit()

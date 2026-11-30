@@ -1,0 +1,62 @@
+extends RefCounted
+
+const Upgrade = preload("res://realtime/run_upgrade.gd")
+const THRESHOLDS := [4, 9, 15, 21, 26]
+const PICKUP_RADIUS := 44.0
+const GUARDIAN_XP := 3
+const LEGACY_VERSION := 1
+const EMBER_VERSION := 2
+const WATER_VERSION := 3
+const GALE_VERSION := 4
+const VERSION := 5
+
+static func fresh() -> Dictionary:
+	return {"v": VERSION, "xp": 0, "choices": [], "drops": []}
+
+static func next_threshold(choices: Array) -> int:
+	return THRESHOLDS[choices.size()] if choices.size() < THRESHOLDS.size() else 0
+
+static func has_offer(progress: Dictionary) -> bool:
+	if progress.is_empty():
+		return false
+	var threshold := next_threshold(progress.choices)
+	return threshold > 0 and int(progress.xp) >= threshold
+
+static func offer(seed_value: int, choices: Array, counter_style: bool = false, version: int = VERSION, ice_trial: bool = false) -> Array:
+	if ice_trial:
+		if choices.is_empty():
+			return [Upgrade.WATER_PULSE]
+		if choices.size() == 1:
+			return [Upgrade.GALE_CUT]
+	var remaining := Upgrade.LEVEL_NAMES.keys()
+	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT]:
+		remaining.erase(elemental)
+	var counter_pool := Upgrade.COUNTER_NAMES.keys() if counter_style else []
+	if version == LEGACY_VERSION:
+		counter_pool.erase(Upgrade.EMBER_HEAVY)
+	if counter_style:
+		remaining.erase(Upgrade.STEADY_GUARD)
+	for choice in choices:
+		remaining.erase(choice)
+		counter_pool.erase(choice)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value ^ (0x53debc * (choices.size() + 1))
+	if counter_style and version >= EMBER_VERSION and choices.is_empty():
+		return [Upgrade.EMBER_HEAVY, remaining[rng.randi_range(0, remaining.size() - 1)]]
+	if version >= WATER_VERSION:
+		var has_fire := choices.has(Upgrade.EMBER_HEAVY)
+		if choices.size() == 1 and has_fire:
+			return [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD]
+		if not choices.has(Upgrade.WATER_PULSE) and (choices.size() == 2 or (choices.size() == 1 and not has_fire)):
+			return [Upgrade.WATER_PULSE, remaining[rng.randi_range(0, remaining.size() - 1)]]
+	if version >= VERSION and choices.size() == 2 and choices.has(Upgrade.WATER_PULSE) and not choices.has(Upgrade.EMBER_HEAVY):
+		return [Upgrade.GALE_CUT, remaining[rng.randi_range(0, remaining.size() - 1)]]
+	if version >= GALE_VERSION and choices.size() == 3 and choices.has(Upgrade.EMBER_HEAVY):
+		return [Upgrade.GALE_CUT, remaining[rng.randi_range(0, remaining.size() - 1)]]
+	if not counter_pool.is_empty():
+		return [counter_pool[rng.randi_range(0, counter_pool.size() - 1)], remaining[rng.randi_range(0, remaining.size() - 1)]]
+	var first: String = remaining.pop_at(rng.randi_range(0, remaining.size() - 1))
+	return [first, remaining[rng.randi_range(0, remaining.size() - 1)]]
+
+static func grant(index: int, guardian_index: int) -> int:
+	return GUARDIAN_XP if index == guardian_index else 1
