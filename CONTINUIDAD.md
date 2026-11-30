@@ -13,7 +13,7 @@ Actualización del 30 de noviembre de 2026. Proyecto jugable **0.6.0-dev** en **
 
 ## 2. Primera sesión de prueba
 
-En el editor de Godot, añade los argumentos de usuario `-- --sendero-seed=1` e inicia **una expedición nueva** desde el pueblo. Llega al Paso por el recorrido normal. Repite con `-- --sendero-seed=0`. Para jugar estas variantes usa el arranque normal del editor. La opción `--test-mode` pertenece a las pruebas automáticas y desactiva por defecto varias novedades en la campaña.
+En el editor de Godot, añade los argumentos de usuario `-- --sendero-seed=1` e inicia **una expedición nueva** desde el pueblo. Llega al Paso por el recorrido normal. Repite con `-- --sendero-seed=0`. Para jugar estas variantes usa el arranque normal del editor. La opción `--test-mode` pertenece a las pruebas automáticas: aísla el guardado, pero la campaña usa la misma configuración que en partida (parejas de escupidores, prototipos y pruebas de hielo y tejedora). Una prueba que necesite la composición antigua la desactiva explícitamente.
 
 | Prueba | Qué hacer | Qué observar |
 | --- | --- | --- |

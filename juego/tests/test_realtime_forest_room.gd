@@ -36,7 +36,7 @@ func _check(condition: bool, message: String) -> bool:
 		push_error(message)
 	return condition
 
-func _open_campaign(generate_sendero: bool = true, rng_seed: int = 23047, counter: bool = false, ice_trial: bool = false, weaver_trial: bool = false, enemy_prototypes: bool = false, paired_spitters: bool = false) -> bool:
+func _open_campaign(generate_sendero: bool = true, rng_seed: int = 23047, counter: bool = false, ice_trial: bool = true, weaver_trial: bool = true, enemy_prototypes: bool = true, paired_spitters: bool = true) -> bool:
 	if is_instance_valid(campaign):
 		root.remove_child(campaign)
 		campaign.queue_free()
@@ -108,7 +108,9 @@ func _check_room_populations(route) -> void:
 				if index >= route._sendero_first_enemy():
 					var at: Vector2 = route.enemies[index].home
 					_check(not route._path_blocked(at, at, route.ENEMY_RADIUS), "El nuevo puesto queda libre en %s." % room)
-		_check(population == counts[room], "%s tiene la cantidad esperada de enemigos." % room)
+		# Las expediciones nuevas suman un segundo escupidor por sala con pareja y la garza en Ribera.
+		var expected: int = counts[room] + int(room in route.paired_spitter_rooms) + int(room == zones.RIVER and route.sendero_events.get("enemy_prototypes", false))
+		_check(population == expected, "%s tiene la cantidad esperada de enemigos (%d de %d)." % [room, population, expected])
 	route.zone = zones.ENTRY
 	route._configure_zone()
 
@@ -220,8 +222,15 @@ func _test_counter_departure() -> void:
 	campaign.route.restart()
 	await process_frame
 
+# Las pruebas de hielo y tejedora se ofrecen una vez por perfil; las salidas anteriores ya las gastaron.
+func _reset_trial(used_key: String) -> bool:
+	var state := store.read()
+	state.active_run = {}
+	state[used_key] = false
+	return _check(store.write(state), "Se prepara un perfil sin %s." % used_key)
+
 func _test_ice_departure() -> void:
-	if not _open_campaign(true, 5710, false, true):
+	if not _reset_trial("ice_trial_used") or not _open_campaign(true, 5710, false, true):
 		return
 	var route = campaign.route
 	_check(route.run_progress.get("ice_trial", false) and store.read().get("ice_trial_used", false), "La primera salida guarda la prueba de hielo y consume su activación.")
@@ -243,7 +252,7 @@ func _test_weaver_departure() -> void:
 	while (rng.randi_range(0, Store.MAX_LAYOUT_SEED) & 4) == 0:
 		seed_value += 1
 		rng.seed = seed_value
-	if not _open_campaign(true, seed_value, false, false, true):
+	if not _reset_trial("weaver_trial_used") or not _open_campaign(true, seed_value, false, false, true):
 		return
 	var route = campaign.route
 	var index: int = route._grove_guard_index() + 1
@@ -336,7 +345,7 @@ func _check_weaver(route) -> void:
 	var original: Dictionary = enemy.duplicate(true)
 	var original_player: Vector2 = route.player
 	var walls: Array[Rect2] = route.route_obstacles.duplicate()
-	_check(bool(enemy.spec.get("weaver", false)) == ((route.layout_seed & 4) == 0), "La tejedora reemplaza al saltador extra en las variantes previstas.")
+	_check(bool(enemy.spec.get("weaver", false)) == ((route.layout_seed & 4) == 0 or route.sendero_events.get("weaver_trial", false)), "La tejedora reemplaza al saltador extra en las variantes previstas.")
 	route.route_obstacles.clear()
 	var attackers := 0
 	for ally in route.enemies.size():
@@ -598,6 +607,9 @@ func _test_generated() -> void:
 	_check(route.enemies[guard_index + 1].alert, "El enemigo adicional entra en combate al atacar al escupidor.")
 	if not _defeat(guard_index - 1) or not _defeat(guard_index + 1):
 		return
+	var second_guard: int = route._second_spitter_index(route.Zones.GROVE)
+	if second_guard >= 0 and not _defeat(second_guard):
+		return
 	route._step_exploration(route.COMBAT_END_DELAY + 0.1)
 	_interact(cache)
 	_check(route.grove_cache_found and store.read().active_run.get("grove_cache_found", false), "El alijo concede y guarda el Filo de raíz.")
@@ -686,9 +698,9 @@ func _test_one_room_route() -> void:
 	saved.active_run.erase("entry_layout")
 	saved.active_run.erase("branch_layout")
 	saved.active_run.erase("sendero_rooms")
-	saved.active_run.enemy_health.resize(saved.active_run.enemy_health.size() - 13)
+	# Un guardado anterior al Paso no tenía su enemigo ni los añadidos del Sendero.
+	saved.active_run.enemy_health.resize(campaign.route._crossing_enemy())
 	saved.active_run.erase("forest_crossing")
-	saved.active_run.enemy_health.pop_back()
 	if not _check(store.write(saved) and _open_campaign(), "El guardado con un solo claro todavía se puede reanudar."):
 		return
 	var route = campaign.route
