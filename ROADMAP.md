@@ -102,7 +102,7 @@ En el saltador y el escupidor, una grieta sobre el enemigo indica que el pesado 
 
 ### Enemigos y composiciones del Sendero
 
-Diseño aprobado el 22 de noviembre de 2026. Las expediciones nuevas incluyen el prototipo de escarabajo con escupidor en el Paso del tronco caído y el dúo de garza con saltador en Ribera. Queda probar ambos encuentros en partida. La polilla queda diseñada para una fase posterior.
+Diseño aprobado el 22 de noviembre de 2026. Las expediciones nuevas incluyen el escarabajo con escupidores en el Paso del tronco caído y la garza con saltador en Ribera. La garza ya recibió una valoración positiva en partida. La siguiente prueba se centra en el fuego cruzado y la detección en el Paso. La polilla queda diseñada para una fase posterior.
 
 | Enemigo | Comportamiento | Respuestas de Caelan |
 | --- | --- | --- |
@@ -225,7 +225,7 @@ Aceptación: lista de comprobaciones con evidencia, limitaciones registradas y p
 
 ## Siguiente paso concreto
 
-Probar los [dos encuentros nuevos](#enemigos-y-composiciones-del-sendero). En el Paso del tronco caído, comprobar el pesado, el rodeo y la intercepción del escupitajo. En Ribera, comprobar la salida lateral y el parry del picotazo antes de ampliar la coordinación de los grupos.
+Jugar expediciones nuevas con las semillas 1 y 0 para comparar el Paso abierto y el estrecho. Comprobar si el tronco permite aislar un escupidor, si flanquear y parrear ofrecen entradas distintas y cómo se siente la detección a mayor distancia. Registrar el tiempo hasta la primera baja y la causa del daño recibido. A partir del resultado, decidir si conviene ensayar otra disposición y medir las rutas directas y opcionales de los dos pisos. [Guía para retomar la demo](CONTINUIDAD.md).
 
 ## Registro de entregas
 

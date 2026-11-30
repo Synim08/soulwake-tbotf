@@ -6,9 +6,11 @@
 
 Abre [juego/project.godot](juego/project.godot) en Godot 4.7.2 y pulsa **F5**. La primera expedición en tiempo real reutiliza el mapa del pueblo y conecta la salida, el combate, la extracción y el regreso al almacén. El combate integrado se desarrolla en `juego/realtime/`. [Controles y guardado](juego/LEEME.md).
 
+**Para retomar el desarrollo**, empieza por la [guía de continuidad de la demo](CONTINUIDAD.md). Incluye el recorrido de los dos pisos, las semillas de prueba del Paso del tronco caído, los acuerdos de combate y los siguientes hitos.
+
 ## Piloto por turnos 0.5.0-dev
 
-HUD de exploración conectada al piloto por turnos, con barras, pociones, mochila, objetivos, mapa, menú y retirada. [Jugar Windows 0.5](compilaciones/expediciones-0.5/windows/Aventura-del-Valle.exe) · [Informe y comprobaciones](AVANCE-005.md).
+HUD de exploración conectada al piloto por turnos, con barras, pociones, mochila, objetivos, mapa, menú y retirada. [Informe y comprobaciones](AVANCE-005.md).
 
 ## Prueba de combate en tiempo real
 
@@ -26,9 +28,7 @@ El piloto aplicó la decisión D09 de un roguelite 2D por turnos con expedicione
 
 ## Jugar y editar
 
-- Windows, entrega 0.5: [Aventura-del-Valle.exe](compilaciones/expediciones-0.5/windows/Aventura-del-Valle.exe).
-- Web, entrega 0.5: carpeta `compilaciones/expediciones-0.5/web/`, servida por HTTP.
-- Windows, muestra incremental histórica 0.2: [Aventura-del-Valle.exe](compilaciones/windows/Aventura-del-Valle.exe).
+- Las compilaciones históricas de Windows y web se conservan localmente en `compilaciones/`. En una copia de GitHub se juega desde Godot.
 - Proyecto editable: [project.godot](juego/project.godot).
 - Instrucciones, recorrido y reglas: [LEEME.md](juego/LEEME.md).
 - Informe histórico de la primera expedición por turnos: [AVANCE-003.md](AVANCE-003.md).
@@ -72,7 +72,7 @@ Las fases no tienen fechas prometidas. Se ejecutan por dependencias y resultados
 
 ## Próximo paso
 
-Jugar el ciclo 0.6 completo y ajustar el ritmo del sendero, la ventana de extracción y el combate contra el guardián con los resultados de esa prueba.
+Comparar los dos carriles del Paso del tronco caído en las semillas 1 y 0 con la detección ampliada. Después, cronometrar las rutas directas y opcionales de cada piso. [Protocolo y criterios de decisión](CONTINUIDAD.md#2-primera-sesión-de-prueba).
 
 ## Procedencia
 
@@ -87,4 +87,4 @@ Registrados en D10: Guerrero, Asesino y Mago con especializaciones desbloqueadas
 
 ## Laboratorio nativo de HUD
 
-Primera prueba independiente en Godot: [abrir proyecto](muestras/hud-godot/project.godot), [ejecutable Windows](muestras/hud-godot/export/windows/HUD-Necrovortice.exe), [informe](AVANCE-HUD-001.md) y [controles](muestras/hud-godot/LEEME.md). Usa datos de ejemplo y mantiene intacta la campaña 0.4.
+La primera prueba independiente en Godot usa datos de ejemplo. [Proyecto de la muestra](muestras/hud-godot/project.godot) · [Informe](AVANCE-HUD-001.md) · [Controles](muestras/hud-godot/LEEME.md).
