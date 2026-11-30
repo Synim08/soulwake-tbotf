@@ -950,6 +950,20 @@ func _test_paired_spitters() -> void:
 	route.player.x += 2
 	route._step_detection(shooter, route.DETECTION_TIME)
 	_check(route.enemies[shooter].alert, "A 269 unidades el enemigo ya detecta a Caelan.")
+	_check_slope_pair(route)
+
+# Las Laderas también reciben un segundo escupidor junto al Centinela en las expediciones nuevas.
+func _check_slope_pair(route) -> void:
+	route.zone = route.Zones.SLOPE
+	route._configure_zone()
+	route._place_second_spitter()
+	var spitter: int = route._slope_first_enemy()
+	var second: int = route._second_spitter_index(route.Zones.SLOPE)
+	if not _check(second >= 0 and route._is_spitter(spitter) and route._is_stone_sentinel(spitter + 1), "Las Laderas guardan su escupidor, el Centinela y la pareja."):
+		return
+	var home: Vector2 = route.enemies[second].home
+	_check(route._enemy_in_zone(second) and route._is_spitter(second), "El segundo escupidor pertenece a las Laderas.")
+	_check(not route._path_blocked(home, home, route.ENEMY_RADIUS) and home.distance_to(route.enemies[spitter].home) >= 56.0, "El segundo escupidor de las Laderas ocupa un puesto libre y distinto.")
 
 func _run() -> void:
 	if not OS.get_cmdline_user_args().has("--test-mode"):
