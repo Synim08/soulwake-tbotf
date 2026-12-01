@@ -2919,7 +2919,7 @@ func _draw_fire_trial() -> void:
 		for offset in [Vector2(-11, 5), Vector2(-2, -6), Vector2(9, 6)]:
 			var tip: Vector2 = at + offset + Vector2(0, -11 if lit else -7)
 			lienzo.draw_line(at + offset, tip, Color("#ffd17a") if lit else Color("#9cac62"), 3.0, false)
-	if fire_water != Vector2.INF:
+	if fire_water != Vector2.INF and lienzo == self:  # en 3D es una mancha de acuarela (vista_3d.gd)
 		lienzo.draw_circle(fire_water, WATER_RADIUS, Color("#458b9eaa"))
 		lienzo.draw_arc(fire_water, WATER_RADIUS, 0.0, TAU, 32, Color("#8ac9cb"), 2.0)
 	if not gale_flash.is_empty():

@@ -35,6 +35,8 @@ var clave_sala := ""
 var caelan: AnimatedSprite3D
 var cuerpos := {}  # índice de enemigo -> Sprite3D
 var sombras := {}  # índice de enemigo -> sombra de contacto justo bajo su posición en las reglas
+var vivos := {}  # índice de enemigo -> si estaba en pie el cuadro anterior (para ver cuándo cae)
+var tonos := {}  # índice de enemigo -> su color sin el destello del golpe
 const ALTURA_PUNTERIA := 0.35  # el ratón apunta a la altura del cuerpo, no al suelo (m)
 const IMAN_PUNTERIA := 34.0  # píxeles de pantalla: si el ratón está sobre un enemigo, se apunta a él
 var disparos: Array[MeshInstance3D] = []
@@ -268,6 +270,13 @@ func _construir_sala() -> void:
 	_memoria_de_la_guerra(_huecos_para_memoria(plan, solidos))
 	if _es_maqueta():
 		_acentos_de_vida(solidos)
+	if arena.fire_water != Vector2.INF:  # el charco del Claro, en aguada azul
+		var charco: ShaderMaterial = _mancha(arena.fire_water, arena.WATER_RADIUS * 2.0 / 0.92, 7.0).material_override
+		charco.set_shader_parameter("aguada", Color("#4f8fa6"))
+		charco.set_shader_parameter("pigmento", Color("#2c5677"))
+	for index in arena.enemies.size():  # donde ya cayó alguien, el jardín sigue ahí
+		if arena.combat.defeated.has(index) and arena._enemy_in_zone(index):
+			_florecer(arena.enemies[index].position, index, false)
 
 
 func _sala_del_sendero(plan: Dictionary) -> Array[Rect2]:
@@ -494,6 +503,9 @@ func _enemigos() -> void:
 			sombras[index] = _sombra_de_contacto()
 			peanas[index] = _peana()
 		var cuerpo: Sprite3D = cuerpos[index]
+		if vivos.get(index, false) and not vivo and arena.combat.defeated.has(index) and arena._enemy_in_zone(index):
+			_caer(cuerpo, index)
+		vivos[index] = vivo
 		cuerpo.visible = vivo
 		sombras[index].visible = vivo
 		var es_slime: bool = _tipo_dibujado(index).is_empty() and not arena._is_stone_sentinel(index)
@@ -512,6 +524,142 @@ func _enemigos() -> void:
 		else:
 			_slime(cuerpo, index, enemigo)
 		_borde_de_papel(cuerpo, cuerpo.texture, cuerpo.modulate)
+		if float(enemigo.get("hit_flash", 0.0)) <= 0.0:
+			tonos[index] = cuerpo.modulate
+
+
+# --- Muerte que florece (D35): el recortable cae, el suelo se tiñe y brota vida ---
+const VORTICE := Color("#53CFC0")
+
+
+func _caer(cuerpo: Sprite3D, index: int) -> void:
+	## El recortable cae de espaldas sobre su bisagra, queda plano y se hunde en la mancha.
+	var en: Vector2 = arena.enemies[index].position
+	var bisagra := Node3D.new()
+	var alto := cuerpo.texture.get_height() * cuerpo.pixel_size * cuerpo.scale.y
+	var suelo := _suelo_en(en)
+	bisagra.position = a_3d(en, maxf(suelo, cuerpo.position.y - alto / 2.0))  # si muere en el aire, cae desde allí
+	sala.add_child(bisagra)
+	var figura := cuerpo.duplicate() as Sprite3D
+	figura.visible = true
+	figura.position = Vector3(0, cuerpo.position.y - bisagra.position.y, 0)
+	if figura.material_override:
+		figura.material_override = figura.material_override.duplicate()
+	bisagra.add_child(figura)
+	var tono: Color = tonos.get(index, Color.WHITE)
+	var pintar := func(c: Color) -> void:
+		figura.modulate = c
+		if figura.material_override is ShaderMaterial:
+			(figura.material_override as ShaderMaterial).set_shader_parameter("tinte", c)
+	var t := bisagra.create_tween()
+	t.tween_method(pintar, Color(2.2, 2.2, 2.2), tono, 0.18)
+	t.parallel().tween_property(bisagra, "rotation_degrees:x", -86.0, 0.34).set_delay(0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(bisagra, "rotation_degrees:z", randf_range(-14.0, 14.0), 0.34).set_delay(0.06)
+	t.parallel().tween_property(bisagra, "position:y", suelo, 0.34).set_delay(0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_interval(0.22)
+	t.tween_property(bisagra, "scale", Vector3(0.05, 1.0, 0.05), 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	t.tween_callback(bisagra.queue_free)
+	_florecer(en, index, true)
+
+
+func _mancha(en: Vector2, diametro_px: float, semilla: float) -> MeshInstance3D:
+	## Una mancha de acuarela tendida sobre el suelo (mancha_acuarela.gdshader).
+	var plano := PlaneMesh.new()
+	plano.size = Vector2.ONE * diametro_px * K
+	var m := ShaderMaterial.new()
+	m.shader = load("res://realtime/mancha_acuarela.gdshader")
+	m.set_shader_parameter("semilla", semilla)
+	var mancha := _malla(plano, m, a_3d(en, _suelo_en(en) + 0.012))
+	mancha.rotation.y = fmod(semilla, TAU)
+	mancha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mancha
+
+
+func _suelo_en(p: Vector2) -> float:
+	return 0.0 if terreno.is_empty() else Terreno.altura_en(terreno, p)
+
+
+func _florecer(en: Vector2, index: int, animado: bool) -> void:
+	## Mancha de acuarela, motas del Vórtice que suben y flores que brotan donde cayó.
+	var azar := RandomNumberGenerator.new()
+	azar.seed = hash("%s|%s|%d" % [arena.zone, arena.layout_seed, index])  # el mismo jardín al volver
+	var grande := 1.5 if arena.campaign_route and index == arena.BOSS_INDEX else 1.0
+	var mancha := _mancha(en, 80.0 * grande, azar.randf_range(0.0, 50.0))
+	var m: ShaderMaterial = mancha.material_override
+	m.set_shader_parameter("progreso", 0.0 if animado else 1.0)
+	var luz := OmniLight3D.new()
+	luz.light_color = VORTICE
+	luz.light_energy = 0.45
+	luz.omni_range = 1.4 * grande
+	luz.position = a_3d(en, _suelo_en(en) + 0.4)
+	sala.add_child(luz)
+	var flores: Array[Sprite3D] = []
+	for k in azar.randi_range(5, 7) + (3 if grande > 1.0 else 0):
+		var giro := azar.randf_range(0.0, TAU)
+		var lejos := azar.randf_range(4.0, 30.0) * grande
+		var flor: String = ["flor_vortice_jardin", "flor_magenta_jardin", "flor_lila_jardin", "flor_vortice_jardin"][k % 4]
+		var s := _sprite_suelto(flor, en + Vector2(cos(giro), sin(giro) * 0.6) * lejos)
+		s.modulate = Color(1.9, 1.9, 1.9) if flor == "flor_vortice_jardin" else Color(1.25, 1.25, 1.25)
+		s.position.y += _suelo_en(en)
+		flores.append(s)
+	if not animado:
+		return
+	var t := mancha.create_tween()
+	t.tween_method(func(v: float) -> void: m.set_shader_parameter("progreso", v), 0.0, 1.0, 0.9).set_delay(0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var destello := luz.create_tween()
+	luz.light_energy = 0.0
+	destello.tween_property(luz, "light_energy", 1.3, 0.35).set_delay(0.4)
+	destello.tween_property(luz, "light_energy", 0.45, 1.2)
+	for k in flores.size():
+		var s := flores[k]
+		var alto := s.position.y
+		s.scale = Vector3(1.0, 0.0, 1.0)
+		s.position.y = _suelo_en(en)
+		var brote := s.create_tween()  # cada flor se despliega desde el suelo, una tras otra
+		brote.tween_interval(0.75 + k * 0.09)
+		brote.tween_property(s, "scale:y", 1.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		brote.parallel().tween_property(s, "position:y", alto, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_motas(a_3d(en, _suelo_en(en) + 0.2), grande)
+
+
+func _motas(en: Vector3, grande: float) -> void:
+	## Una sola bocanada de motas turquesa que sube y se apaga.
+	var p := GPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.55
+	p.amount = int(22 * grande)
+	p.lifetime = 1.9
+	p.position = en
+	var q := QuadMesh.new()
+	q.size = Vector2(0.07, 0.07)
+	var mq := StandardMaterial3D.new()
+	mq.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mq.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mq.vertex_color_use_as_albedo = true
+	mq.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mq.albedo_color = Color(VORTICE.r * 1.6, VORTICE.g * 1.6, VORTICE.b * 1.6)
+	q.material = mq
+	p.draw_pass_1 = q
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.35 * grande
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 35
+	pm.initial_velocity_min = 0.6
+	pm.initial_velocity_max = 1.3
+	pm.gravity = Vector3(0, -0.15, 0)
+	pm.damping_min = 0.4
+	pm.damping_max = 0.8
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	p.process_material = pm
+	p.finished.connect(p.queue_free)
+	sala.add_child(p)
+	p.restart()
 
 
 func _sombra_de_contacto() -> MeshInstance3D:
