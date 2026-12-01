@@ -91,3 +91,27 @@ Pendiente: objetos de cada sala en 3D (campamento, mojones, tronco caído; ahora
 - **Espada 3D.** La vista lee lo que ya calcula `caelan_sprite.gd` (`sword_grip`, `sword_direction`, `sword_length`, `sword_heavy`). La mano queda sobre el sprite de Caelan y el filo apunta en el plano del suelo, así que al girar el golpe la hoja pasa por delante o por detrás de él con la profundidad real. Mismos colores que el 2D: hoja, filo claro, guarda y empuñadura.
 - **Estela con volumen.** `arena.gd` expone `sword_sample()` (mano, dirección y largo en un instante del golpe) y `sword_trail_window()` (tramo visible y grosor). La estela 2D los usa igual que antes, sin cambios visibles. La 3D construye con ellos una superficie que barre en horizontal a la altura de la mano, con brillo en el filo. En 3D la estela plana del suelo ya no se dibuja.
 - Capturas `5-ligero-3d.png` y `6-pesado-3d.png` en `capturas/vista-3d/`. Las 17 pruebas pasan.
+
+## Estado: paso 4, primera parte (30 de noviembre de 2026)
+
+El usuario validó jugando los pasos 0–3 y se registró **D35**: el diorama 3D sustituye a D28.
+
+Las cuatro salas con plano del Sendero (Claro, Arboleda, Paso del tronco caído y Claro de los mojones) se construyen ahora desde ese plano, en `vista_3d.gd`:
+
+- **Muros del plano → bosque.** Los que quedan delante de la sala son matorral bajo. Las franjas estrechas también reciben árboles.
+- **Coberturas según su tipo, como en el arte 2D:** tronco caído (cilindro tumbado con brotes encima), tocón en la Arboleda y piedras repartidas a lo largo de la cobertura; en los Mojones, con la runa del Vórtice.
+- **Mojones de paso** en cada salida, con su color de destino.
+- **Objetos de los eventos:** campamento con una hoguera tibia e isla de raíces en el Claro; mojón y nicho en los Mojones, que se iluminan al abrirse; atajo del tronco y alijo en la Arboleda, que cambian al romperse o recogerse. En 3D ya no se pintan planos en el suelo (`lienzo == self` en `arena.gd`).
+- **Memoria de la Gran Guerra (D35):** en cada sala, restos oxidados sobre ceniza con flores lila y, a menudo, una tumba de la que sube el Vórtice con flores turquesa. Son decoración sin colisión, junto al borde del bosque y lejos de obstáculos y salidas.
+- El suelo pintado en 2D se aclara en 3D para que el bosque sea de día.
+
+Capturas `7-paso-tronco.png`, `8-arboleda.png` y `9-mojones.png`. Las 17 pruebas pasan.
+
+Pendiente del paso 4: Entrada, Ribera, Linde, Ruinas y Umbral (otros generadores de plano).
+
+### Corrección: «hitbox raras» de los slimes en 3D
+
+El usuario notó que algunos slimes, como el saltador del Paso del tronco caído, parecían tener la zona de golpe desplazada. Las reglas no cambian entre 2D y 3D; el problema era de lectura visual:
+
+- **Sombras.** Los enemigos proyectaban la sombra del sol, inclinada; la de un slime en el aire caía hasta un metro al lado de su posición real. Ahora no proyectan sombra del sol y llevan una **sombra de contacto justo bajo su posición en las reglas**, que encoge al saltar, igual que en 2D.
+- **Puntería.** El ratón apuntaba al suelo bajo el cursor, que está por detrás del cuerpo que se ve, sobre todo si el slime salta. Ahora apunta a la altura de un cuerpo (0,35 m) y, si el cursor está sobre un enemigo, **apunta a ese enemigo** (`vista.ground_point()`). `capture_vista_3d.gd` comprueba ambas cosas.

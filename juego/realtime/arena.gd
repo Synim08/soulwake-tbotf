@@ -4281,8 +4281,8 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 					EntryLayout.draw_ground(canvas, entry_layout)
 			Zones.FOREST, Zones.CROSSING, Zones.GROVE, Zones.STONES:
 				ForestArt.draw_room(canvas, _forest_plan(), _forest_next_zone().is_empty(), zone)
-				if zone == Zones.FOREST and not sendero_events.is_empty():
-					ForestArt.draw_root_island(canvas)
+				if zone == Zones.FOREST and not sendero_events.is_empty() and canvas == route_ground:
+					ForestArt.draw_root_island(canvas) # en 3D, raíces con volumen
 			Zones.RIVER:
 				if not branch_layout.is_empty():
 					BranchLayout.draw_river(canvas, branch_layout.river)
@@ -4386,9 +4386,9 @@ func _draw_ground_marks_back() -> void:
 					at + Vector2(0, 8), at + Vector2(-5, 0)]), Color("#a6efc4"))
 	if zone in ["", Zones.ENTRY] and lienzo == self: # en 3D el tronco es un obstáculo con volumen
 		_draw_trunk()
-	if _has_grove_shortcut():
+	if _has_grove_shortcut() and lienzo == self: # en 3D son objetos con volumen (vista_3d.gd)
 		ForestArt.draw_grove_details(lienzo, _trunk_bounds(), ForestRoom.grove_cache(_forest_plan()), grove_trunk_broken, grove_cache_found)
-	if not sendero_events.is_empty():
+	if not sendero_events.is_empty() and lienzo == self: # en 3D son objetos con volumen
 		if zone == Zones.FOREST:
 			ForestArt.draw_camp(lienzo, SenderoEvents.CAMP)
 		elif zone == Zones.STONES:

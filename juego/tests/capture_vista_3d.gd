@@ -30,9 +30,15 @@ func _run() -> void:
 	await _foto(salida + "1-entrada-3d.png", 1.5)
 	# el ratón apunta al suelo 3D: ida y vuelta entre arena y pantalla
 	for punto in [Vector2(300, 250), Vector2(900, 480), route.player]:
-		var vuelta: Vector2 = route.vista.ground_point(route.vista.camara.unproject_position(route.vista.a_3d(punto)))
+		var vuelta: Vector2 = route.vista.plane_point(route.vista.camara.unproject_position(route.vista.a_3d(punto, route.vista.ALTURA_PUNTERIA)), route.vista.ALTURA_PUNTERIA)
 		assert(vuelta.distance_to(punto) < 1.0, "ground_point no invierte la proyección: %s -> %s" % [punto, vuelta])
-	print("ratón sobre el suelo 3D: ida y vuelta correcta")
+	# el imán: con el cursor sobre el cuerpo de un enemigo, el golpe va a su posición en las reglas
+	for index in route.enemies.size():
+		if route._enemy_available(index) and route.vista.cuerpos.has(index):
+			var sobre: Vector2 = route.vista.camara.unproject_position(route.vista.cuerpos[index].global_position)
+			assert(route.vista.ground_point(sobre) == route.enemies[index].position, "El imán no apunta al enemigo %d" % index)
+			break
+	print("ratón sobre el suelo 3D: ida y vuelta e imán correctos")
 	route.zone = route.Zones.FOREST  # como en las pruebas: entrar directamente en el Claro
 	route._configure_zone()
 	route.player = Vector2(420, 360)
@@ -46,6 +52,13 @@ func _run() -> void:
 		route._start_attack(golpe[1])
 		await _foto(salida + golpe[0], golpe[2])
 		await create_timer(0.8).timeout
+	for sala in [["7-paso-tronco.png", route.Zones.CROSSING], ["8-arboleda.png", route.Zones.GROVE], ["9-mojones.png", route.Zones.STONES]]:
+		route.zone = sala[1]
+		route._configure_zone()
+		route.player = route.Zones.ARRIVAL
+		await _foto(salida + sala[0], 1.4)
+	route.zone = route.Zones.FOREST
+	route._configure_zone()
 	route.set_vista_3d(false)
 	await _foto(salida + "4-claro-2d.png", 0.3)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(store.path()))
@@ -54,6 +67,9 @@ func _run() -> void:
 
 func _foto(ruta: String, espera: float) -> void:
 	await create_timer(espera).timeout
+	if campaign.route and campaign.route.paused:  # la ventana pierde el foco y el juego se pausa solo
+		campaign.route._toggle_pause()
+		await create_timer(0.3).timeout
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(ruta)
 	print("captura: ", ruta)

@@ -18,6 +18,9 @@ var sala: Node3D
 var clave_sala := ""
 var caelan: AnimatedSprite3D
 var cuerpos := {}  # índice de enemigo -> Sprite3D
+var sombras := {}  # índice de enemigo -> sombra de contacto justo bajo su posición en las reglas
+const ALTURA_PUNTERIA := 0.35  # el ratón apunta a la altura del cuerpo, no al suelo (m)
+const IMAN_PUNTERIA := 34.0  # píxeles de pantalla: si el ratón está sobre un enemigo, se apunta a él
 var disparos: Array[MeshInstance3D] = []
 var rng := RandomNumberGenerator.new()
 var marcas: Node2D  # avisos, salidas y anillos: el mismo dibujo 2D, proyectado sobre el suelo
@@ -104,6 +107,8 @@ func _plano_de_arena(vp: SubViewport, altura: float, sin_luz: bool) -> void:
 	m.roughness = 1.0
 	if sin_luz:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	else:
+		m.albedo_color = Color(1.3, 1.3, 1.22)  # el suelo 2D se pintó para un bosque sombrío; de día, más claro
 	var mi := MeshInstance3D.new()
 	mi.mesh = plano
 	mi.material_override = m
@@ -158,10 +163,18 @@ func _entorno() -> void:
 	add_child(sol)
 
 
-# --- Sala: se reconstruye al cambiar de zona o de obstáculos ---
+# --- Sala: se reconstruye al cambiar de zona, de obstáculos o de estado de sus objetos ---
+func _plan_sendero() -> Dictionary:
+	if arena.zone in arena.Zones.SENDERO_ROOMS and arena._has_procedural_layout():
+		return arena._forest_plan()
+	return {}
+
+
 func _construir_sala() -> void:
 	var solidos: Array[Rect2] = arena._solid_terrain()
-	var clave := "%s|%s|%s" % [arena.zone, arena.layout_seed, solidos]
+	var eventos: Dictionary = arena.sendero_events
+	var clave := "%s|%s|%s|%s|%s|%s|%s" % [arena.zone, arena.layout_seed, solidos, eventos.get("mojon_open", false),
+		eventos.get("niche_used", false), arena.grove_trunk_broken, arena.grove_cache_found]
 	if clave == clave_sala:
 		return
 	clave_sala = clave
@@ -171,21 +184,67 @@ func _construir_sala() -> void:
 		sala.queue_free()
 	sala = Node3D.new()
 	add_child(sala)
-	rng.seed = hash(clave)
-	var hierba := _triplanar("hierba", Vector3.ONE * 0.5)
-	var roca := _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25))
+	rng.seed = hash("%s|%s" % [arena.zone, arena.layout_seed])  # la decoración no cambia al abrir un mojón
 	var suelo := PlaneMesh.new()
 	suelo.size = Vector2(70, 50)
-	_malla(suelo, hierba, Vector3.ZERO)
+	_malla(suelo, _triplanar("hierba", Vector3.ONE * 0.5), Vector3.ZERO)
+	var plan := _plan_sendero()
+	var hechos: Array[Rect2] = []
+	if not plan.is_empty():
+		hechos = _sala_del_sendero(plan)
 	for r in solidos:
+		if r in hechos:
+			continue
 		if minf(r.size.x, r.size.y) > 60.0:
-			_masa_de_bosque(r)  # las masas grandes del Sendero son bosque, no piedra
+			_masa_de_bosque(r)  # las masas grandes son bosque, no piedra
 		else:  # los obstáculos pequeños, rocas 3D del mismo tamaño que en las reglas
-			var caja := BoxMesh.new()
-			caja.size = Vector3(r.size.x * K, ALTO_ROCA, r.size.y * K)
-			_malla(caja, roca, a_3d(r.get_center(), ALTO_ROCA / 2.0))
+			_rocas(r)
 	_bosque_alrededor()
 	_matas(solidos)
+	if not plan.is_empty():
+		_memoria_de_la_guerra(plan, solidos)
+
+
+func _sala_del_sendero(plan: Dictionary) -> Array[Rect2]:
+	## Las salas del Sendero se construyen desde su plano: bosque, coberturas, mojones de paso
+	## y los objetos de sus eventos. Devuelve los obstáculos que ya tienen cuerpo 3D.
+	var hechos: Array[Rect2] = []
+	var coberturas: Array[Rect2] = []
+	for c: Array in plan.covers:
+		coberturas.append(Rect2(c[0], c[1], c[2], c[3]))
+	for w: Array in plan.walls:
+		var r := Rect2(w[0], w[1], w[2], w[3])
+		if r in coberturas:
+			continue
+		_masa_de_bosque(r)
+		hechos.append(r)
+	for r in coberturas:
+		if r.size.x >= r.size.y * 2.2 and arena.zone != arena.Zones.STONES:
+			_tronco_caido(r)
+		elif arena.zone == arena.Zones.GROVE:
+			_tocon(r)
+		else:
+			_rocas(r, arena.zone == arena.Zones.STONES)
+		hechos.append(r)
+	_mojones_de_paso(Vector2(120, 390), Color("#a78a66"))
+	var bifurca: bool = arena._forest_next_zone().is_empty()
+	_mojones_de_paso(Vector2(plan.river[0], plan.river[1]), Color("#77b9a8") if bifurca else Color("#cfa576"))
+	if bifurca:
+		_mojones_de_paso(Vector2(plan.edge[0], plan.edge[1]), Color("#cfa576"))
+	var eventos: Dictionary = arena.sendero_events
+	if not eventos.is_empty():
+		if arena.zone == arena.Zones.FOREST:
+			_campamento(arena.SenderoEvents.CAMP)
+			_isla_de_raices(Vector2(556, 322))
+		elif arena.zone == arena.Zones.STONES:
+			_mojon_y_nicho(arena.SenderoEvents.MOJON, arena.SenderoEvents.NICHE, eventos.get("mojon_open", false), eventos.get("niche_used", false))
+	if arena._has_grove_shortcut():
+		var atajo: Rect2 = arena._trunk_bounds()
+		if not arena.grove_trunk_broken:
+			_tronco_caido(atajo)
+		hechos.append(atajo)
+		_alijo(arena.ForestRoom.grove_cache(plan), arena.grove_cache_found)
+	return hechos
 
 
 func _triplanar(nombre: String, escala: Vector3) -> StandardMaterial3D:
@@ -217,18 +276,16 @@ func _masa_de_bosque(r: Rect2) -> void:
 	var base := PlaneMesh.new()  # sotobosque más oscuro bajo los árboles
 	base.size = Vector2(r.size.x, r.size.y) * K
 	_malla(base, oscuro, a_3d(r.get_center(), 0.01))
-	var paso := 80.0
-	var y := r.position.y + paso * 0.5
-	while y < r.end.y:
-		var x := r.position.x + paso * 0.5 + rng.randf_range(-15, 15)
-		while x < r.end.x:
-			var p := Vector2(x, y + rng.randf_range(-15, 15))
+	var filas := maxi(1, roundi(r.size.y / 80.0))
+	var columnas := maxi(1, roundi(r.size.x / 80.0))
+	for fila in filas:
+		for columna in columnas:
+			var p := r.position + Vector2((columna + 0.5) * r.size.x / columnas, (fila + 0.5) * r.size.y / filas)
+			p += Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12))
 			if delante:
 				_copas(p, 0.35, 1, 0.6)
 			else:
 				_arbol(p)
-			x += paso
-		y += paso
 
 
 func _arbol(p: Vector2) -> void:
@@ -316,13 +373,29 @@ func _seguir(peso: float) -> void:
 
 
 func ground_point(pantalla: Vector2) -> Vector2:
-	## Punto de la arena (en sus píxeles 2D) bajo una posición de pantalla.
+	## Punto de la arena (en sus píxeles 2D) al que apunta el ratón. Si está sobre el cuerpo de un
+	## enemigo, se apunta a ese enemigo; si no, al punto a la altura de un cuerpo bajo el cursor.
+	var mejor := IMAN_PUNTERIA
+	var objetivo := Vector2.INF
+	for index in arena.enemies.size():
+		if not arena._enemy_available(index) or not cuerpos.has(index):
+			continue
+		var en := camara.unproject_position(cuerpos[index].global_position)
+		if en.distance_to(pantalla) < mejor:
+			mejor = en.distance_to(pantalla)
+			objetivo = arena.enemies[index].position
+	if objetivo != Vector2.INF:
+		return objetivo
+	return plane_point(pantalla, ALTURA_PUNTERIA)
+
+
+func plane_point(pantalla: Vector2, altura: float) -> Vector2:
 	var origen := camara.project_ray_origin(pantalla)
 	var rayo := camara.project_ray_normal(pantalla)
 	if absf(rayo.y) < 0.0001:
 		return arena.player
-	var suelo := origen + rayo * (-origen.y / rayo.y)
-	return Vector2(suelo.x / K + CENTRO.x, suelo.z / K + CENTRO.y)
+	var punto := origen + rayo * ((altura - origen.y) / rayo.y)
+	return Vector2(punto.x / K + CENTRO.x, punto.z / K + CENTRO.y)
 
 
 func _caelan() -> void:
@@ -343,17 +416,57 @@ func _enemigos() -> void:
 		if not cuerpos.has(index):
 			var s := Sprite3D.new()
 			_como_pixel_art(s)
+			# Sin sombra del sol: con el sol inclinado, la de un slime en el aire caía hasta
+			# un metro al lado de su posición real y engañaba al calcular el golpe.
+			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(s)
 			cuerpos[index] = s
+			sombras[index] = _sombra_de_contacto()
 		var cuerpo: Sprite3D = cuerpos[index]
 		cuerpo.visible = vivo
+		sombras[index].visible = vivo
 		var enemigo: Dictionary = arena.enemies[index]
 		if not vivo:
 			continue
+		_colocar_sombra(sombras[index], index, enemigo)
 		if arena._is_stone_sentinel(index):
 			_centinela(cuerpo, enemigo)
 		else:
 			_slime(cuerpo, index, enemigo)
+
+
+func _sombra_de_contacto() -> MeshInstance3D:
+	var disco := CylinderMesh.new()
+	disco.top_radius = 0.5
+	disco.bottom_radius = 0.5
+	disco.height = 0.01
+	disco.radial_segments = 20
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.03, 0.08, 0.06, 0.45)
+	var mi := MeshInstance3D.new()
+	mi.mesh = disco
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _colocar_sombra(sombra: MeshInstance3D, index: int, enemigo: Dictionary) -> void:
+	## Como en 2D: justo bajo la posición de las reglas, y más pequeña cuanto más alto salta.
+	var ancho := 41.0
+	var alto := 0.0
+	if arena._is_stone_sentinel(index):
+		ancho = 70.0
+	else:
+		var pose: Dictionary = arena._slime_visual_pose(enemigo)
+		ancho = float(pose.width)
+		alto = float(pose.elevation)
+	var encoge := 1.0 - 0.24 * clampf(alto / 43.0, 0.0, 1.0)
+	var radio := ancho * 0.55 * K * encoge
+	sombra.scale = Vector3(radio / 0.5, 1.0, radio / 0.5 * 0.8)
+	sombra.position = a_3d(enemigo.position, 0.02)
 
 
 func _slime(s: Sprite3D, index: int, enemigo: Dictionary) -> void:
@@ -470,10 +583,11 @@ func _cinta(a: Vector3, b: Vector3, ancho_px: float, color: Color) -> void:
 	_cuadrilatero(a - lado, a + lado, b - lado, b + lado, color, color)
 
 
+var vertices_arma: Array = []  # [posición, color]; la superficie solo se crea si hay algo que dibujar
+
+
 func _cuadrilatero(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3, ca: Color, cb: Color) -> void:
-	for v in [[a0, ca], [a1, ca], [b0, cb], [a1, ca], [b1, cb], [b0, cb]]:
-		arma.surface_set_color(v[1])
-		arma.surface_add_vertex(v[0])
+	vertices_arma.append_array([[a0, ca], [a1, ca], [b0, cb], [a1, ca], [b1, cb], [b0, cb]])
 
 
 func _arma() -> void:
@@ -482,7 +596,7 @@ func _arma() -> void:
 	var atacando: bool = arena.combat.status == "active" and arena.attack_time > 0.0 and arena.combat.guard_break <= 0.0
 	if float(vista.sword_length) <= 0.0 and not atacando:
 		return
-	arma.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	vertices_arma.clear()
 	if float(vista.sword_length) > 0.0:
 		var mano := _mano(vista.sword_grip)
 		var dir: Vector2 = vista.sword_direction
@@ -495,6 +609,12 @@ func _arma() -> void:
 		_cinta(mano, cruz, 2.5, Color("43302a"))
 	if atacando:
 		_estela()
+	if vertices_arma.is_empty():
+		return
+	arma.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for v in vertices_arma:
+		arma.surface_set_color(v[1])
+		arma.surface_add_vertex(v[0])
 	arma.surface_end()
 
 
@@ -527,3 +647,245 @@ func _estela() -> void:
 			_cuadrilatero(anterior[0], anterior[1], dentro, fuera, anterior[2], calido)
 			_cinta(anterior[3], borde, maxf(1.2, float(ventana.thick) * 0.35 * f), brillo)
 		anterior = [dentro, fuera, calido, borde]
+
+
+# --- Objetos del Sendero ---
+func _material(color: Color, emision := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 1.0
+	if emision > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = emision
+	return m
+
+
+func _caja_mesh(tam: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = tam
+	return b
+
+
+func _rocas(r: Rect2, runa := false) -> void:
+	## Varias piedras bajas que llenan el rectángulo de la regla.
+	var roca := _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25))
+	var largo := maxf(r.size.x, r.size.y)
+	var ancho := minf(r.size.x, r.size.y)
+	var cuantas := maxi(1, roundi(largo / maxf(ancho, 34.0)))  # piedras repartidas a lo largo de la cobertura
+	for k in cuantas:
+		var f := (k + 0.5) / cuantas
+		var p := r.position + (Vector2(r.size.x * f, r.size.y * 0.5) if r.size.x >= r.size.y else Vector2(r.size.x * 0.5, r.size.y * f))
+		var lado := clampf(maxf(ancho, largo / cuantas) * K * rng.randf_range(0.95, 1.15), 0.4, 1.6)
+		var piedra := SphereMesh.new()
+		piedra.radius = lado * 0.6
+		piedra.height = lado * 0.95
+		piedra.radial_segments = 7
+		piedra.rings = 3
+		_malla(piedra, roca, a_3d(p, lado * 0.3)).rotation_degrees = Vector3(0, rng.randf() * 360.0, 0)
+	if runa:  # los Mojones: piedras marcadas con el Vórtice
+		_malla(_caja_mesh(Vector3(0.08, 0.04, 0.3)), _material(Color("#91c2a7"), 1.5), a_3d(r.get_center(), 0.62))
+		_malla(_caja_mesh(Vector3(0.3, 0.04, 0.08)), _material(Color("#699a82"), 1.5), a_3d(r.get_center(), 0.62))
+
+
+func _tronco_caido(r: Rect2) -> void:
+	var t := CylinderMesh.new()
+	var horizontal := r.size.x >= r.size.y
+	var radio := minf(r.size.x, r.size.y) * K * 0.5
+	t.top_radius = radio
+	t.bottom_radius = radio * 1.08
+	t.height = maxf(r.size.x, r.size.y) * K
+	t.radial_segments = 9
+	var tronco := _malla(t, _triplanar("corteza", Vector3.ONE * 0.5), a_3d(r.get_center(), radio * 0.85))
+	tronco.rotation_degrees = Vector3(0, 0, 90) if horizontal else Vector3(90, 0, 0)
+	for k in 3:  # brotes sobre el tronco: la vida que crece en lo caído
+		var brote := Sprite3D.new()
+		brote.texture = _tex("mata")
+		brote.pixel_size = 0.032
+		_como_pixel_art(brote)
+		var f := (k + 0.5) / 3.0
+		var en := r.position + (Vector2(r.size.x * f, r.size.y * 0.5) if horizontal else Vector2(r.size.x * 0.5, r.size.y * f))
+		brote.position = a_3d(en, radio * 1.7 + 0.2)
+		sala.add_child(brote)
+
+
+func _tocon(r: Rect2) -> void:
+	var t := CylinderMesh.new()
+	t.top_radius = minf(r.size.x, r.size.y) * K * 0.45
+	t.bottom_radius = t.top_radius * 1.25
+	t.height = 0.55
+	t.radial_segments = 9
+	_malla(t, _triplanar("corteza", Vector3.ONE * 0.5), a_3d(r.get_center(), 0.27))
+	var corte := CylinderMesh.new()
+	corte.top_radius = t.top_radius * 0.9
+	corte.bottom_radius = corte.top_radius
+	corte.height = 0.02
+	_malla(corte, _material(Color("#927253")), a_3d(r.get_center(), 0.56))
+
+
+func _mojones_de_paso(p: Vector2, acento: Color) -> void:
+	## Las dos piedras que marcan una salida, con su color en una banda que brilla un poco.
+	for lado in [-32.0, 32.0]:
+		var en := p + Vector2(lado, 0)
+		_malla(_caja_mesh(Vector3(0.24, 0.5, 0.2)), _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25)), a_3d(en, 0.25))
+		_malla(_caja_mesh(Vector3(0.26, 0.07, 0.22)), _material(acento, 0.6), a_3d(en, 0.36))
+
+
+func _campamento(p: Vector2) -> void:
+	var tienda := PrismMesh.new()
+	tienda.size = Vector3(1.25, 0.85, 1.0)
+	_malla(tienda, _material(Color("#846749")), a_3d(p + Vector2(-3, -6), 0.42))
+	var entrada := PrismMesh.new()
+	entrada.size = Vector3(0.5, 0.5, 0.02)
+	_malla(entrada, _material(Color("#312e2b")), a_3d(p + Vector2(0, 14), 0.25))
+	_malla(_caja_mesh(Vector3(0.32, 0.26, 0.28)), _material(Color("#76563a")), a_3d(p + Vector2(28, 4), 0.13))
+	var brasa := OmniLight3D.new()  # restos de una hoguera, todavía tibios
+	brasa.light_color = Color("#ffb35a")
+	brasa.light_energy = 0.8
+	brasa.omni_range = 2.0
+	brasa.position = a_3d(p + Vector2(40, 34), 0.2)
+	sala.add_child(brasa)
+	_malla(_caja_mesh(Vector3(0.2, 0.05, 0.2)), _material(Color("#ff8a3a"), 2.0), a_3d(p + Vector2(40, 34), 0.03))
+
+
+func _isla_de_raices(base: Vector2) -> void:
+	var corteza := _triplanar("corteza", Vector3.ONE * 0.5)
+	for raiz: Vector2 in [Vector2(-58, 31), Vector2(58, -11), Vector2(26, 44)]:
+		var r := CylinderMesh.new()
+		r.top_radius = 0.07
+		r.bottom_radius = 0.18
+		r.height = raiz.length() * K
+		r.radial_segments = 6
+		var mi := _malla(r, corteza, a_3d(base + raiz * 0.5, 0.1))
+		# el cilindro va en Y: se tumba y se orienta hacia la punta de la raíz
+		mi.basis = Basis(Vector3.UP, -raiz.angle()) * Basis(Vector3.FORWARD, PI / 2.0)
+	var t := CylinderMesh.new()
+	t.top_radius = 0.35
+	t.bottom_radius = 0.48
+	t.height = 0.6
+	t.radial_segments = 8
+	_malla(t, corteza, a_3d(base, 0.3))
+
+
+func _mojon_y_nicho(runa: Vector2, nicho: Vector2, abierto: bool, usado: bool) -> void:
+	var roca := _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25))
+	var brillo := Color("#9be1c4") if abierto else Color("#548d7e")
+	_malla(_caja_mesh(Vector3(0.62, 0.9, 0.42)), roca, a_3d(runa, 0.45))
+	_malla(_caja_mesh(Vector3(0.1, 0.34, 0.02)), _material(brillo, 2.5 if abierto else 0.5), a_3d(runa + Vector2(0, 9), 0.55))
+	_malla(_caja_mesh(Vector3(0.3, 0.1, 0.02)), _material(brillo, 2.5 if abierto else 0.5), a_3d(runa + Vector2(0, 9), 0.6))
+	_malla(_caja_mesh(Vector3(0.72, 0.6, 0.5)), roca, a_3d(nicho, 0.3))
+	_malla(_caja_mesh(Vector3(0.46, 0.34, 0.04)), _material(Color("#1d332d") if abierto else Color("#53645d")), a_3d(nicho + Vector2(0, 11), 0.3))
+	if abierto:
+		var luz := OmniLight3D.new()
+		luz.light_color = brillo
+		luz.light_energy = 1.2
+		luz.omni_range = 2.5
+		luz.position = a_3d(runa + Vector2(0, 20), 0.8)
+		sala.add_child(luz)
+		if not usado:
+			_malla(_caja_mesh(Vector3(0.18, 0.18, 0.18)), _material(brillo, 3.0), a_3d(nicho + Vector2(0, 11), 0.3))
+
+
+func _alijo(p: Vector2, recogido: bool) -> void:
+	_malla(_caja_mesh(Vector3(0.7, 0.45, 0.55)), _material(Color("#65503c")), a_3d(p, 0.22))
+	if not recogido:
+		_malla(_caja_mesh(Vector3(0.72, 0.08, 0.57)), _material(Color("#927253")), a_3d(p, 0.48))
+		_malla(_caja_mesh(Vector3(0.14, 0.18, 0.02)), _material(Color("#c4a16a"), 0.6), a_3d(p + Vector2(0, 12), 0.3))
+
+
+# --- La memoria de la Gran Guerra: restos oxidados y tumbas de las que sube el Vórtice ---
+func _memoria_de_la_guerra(plan: Dictionary, solidos: Array[Rect2]) -> void:
+	## Pura decoración, sin colisión: junto al borde del bosque, lejos de obstáculos
+	## y salidas, para no confundirse con algo que bloquee el paso.
+	var prohibido: Array[Vector2] = [Vector2(120, 390), Vector2(plan.river[0], plan.river[1]),
+		Vector2(plan.edge[0], plan.edge[1]), arena.SenderoEvents.CAMP, Vector2(556, 322)]
+	var libres: Array[Vector2] = []
+	for f: Array in plan.floors:
+		var r := Rect2(f[0], f[1], f[2], f[3])
+		if r.size.x < 90 or r.size.y < 70:
+			continue
+		var p := r.position + Vector2(rng.randf_range(30, r.size.x - 30), 12)  # pegado al bosque, fuera del paso
+		var choca := solidos.any(func(s: Rect2) -> bool: return s.grow(26).has_point(p))
+		var cerca := prohibido.any(func(q: Vector2) -> bool: return q.distance_to(p) < 110)
+		if not choca and not cerca:
+			libres.append(p)
+	if libres.is_empty():
+		return
+	var a := rng.randi_range(0, libres.size() - 1)
+	_restos(libres[a])
+	if libres.size() > 1 and rng.randf() < 0.7:
+		_tumba(libres[(a + rng.randi_range(1, libres.size() - 1)) % libres.size()])
+
+
+func _sprite_suelto(nombre: String, en: Vector2, alto := -1.0) -> Sprite3D:
+	var s := Sprite3D.new()
+	s.texture = _tex(nombre)
+	s.pixel_size = 0.032
+	_como_pixel_art(s)
+	s.position = a_3d(en, s.texture.get_height() * 0.016 if alto < 0.0 else alto)
+	sala.add_child(s)
+	return s
+
+
+func _restos(p: Vector2) -> void:
+	var ceniza := CylinderMesh.new()
+	ceniza.top_radius = 0.75
+	ceniza.bottom_radius = 0.75
+	ceniza.height = 0.01
+	var m := _material(Color(0.25, 0.24, 0.23, 0.7))
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_malla(ceniza, m, a_3d(p, 0.012))
+	for d in [["estandarte", Vector2(-20, -14)], ["espada_a", Vector2(-4, 2)], ["espada_b", Vector2(16, 6)], ["casco", Vector2(8, 18)]]:
+		_sprite_suelto(d[0], p + d[1])
+	for k in 8:  # solo flores lila crecen junto a los caídos
+		var a := rng.randf() * TAU
+		_sprite_suelto("flor_lila", p + Vector2(cos(a), sin(a) * 0.7) * rng.randf_range(26, 44))
+
+
+func _tumba(p: Vector2) -> void:
+	var roca := _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25))
+	for k in 3:
+		var tam := Vector3(0.9 - k * 0.22, 0.32, 0.6 - k * 0.15)
+		_malla(_caja_mesh(tam), roca, a_3d(p, 0.16 + k * 0.3)).rotation_degrees = Vector3(0, rng.randf_range(-10, 10), 0)
+	_malla(_caja_mesh(Vector3(0.1, 0.16, 0.02)), _material(Color("#53CFC0"), 3.0), a_3d(p + Vector2(0, 12), 0.5))
+	var luz := OmniLight3D.new()
+	luz.light_color = Color("#53CFC0")
+	luz.light_energy = 1.0
+	luz.omni_range = 2.8
+	luz.position = a_3d(p + Vector2(0, 24), 0.8)
+	sala.add_child(luz)
+	var p3 := GPUParticles3D.new()  # el Vórtice sube de la tumba como vida, no como amenaza
+	p3.amount = 24
+	p3.lifetime = 4.0
+	p3.preprocess = 4.0
+	p3.position = a_3d(p, 0.5)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.06, 0.06)
+	var mq := StandardMaterial3D.new()
+	mq.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mq.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mq.vertex_color_use_as_albedo = true
+	mq.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mq.albedo_color = Color(1.6, 3.2, 3.0)
+	q.material = mq
+	p3.draw_pass_1 = q
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.5
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 15
+	pm.initial_velocity_min = 0.25
+	pm.initial_velocity_max = 0.55
+	pm.gravity = Vector3(0, 0.05, 0)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.3, Color(1, 1, 1, 1))
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	p3.process_material = pm
+	sala.add_child(p3)
+	for k in 6:
+		var a := TAU * k / 6.0
+		_sprite_suelto("flor_vortice", p + Vector2(cos(a), sin(a) * 0.7) * 34.0)
