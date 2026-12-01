@@ -100,15 +100,19 @@ func _plano_de_arena(vp: SubViewport, altura: float, sin_luz: bool) -> void:
 	## Un plano que cubre la arena exactamente: cada píxel 2D cae sobre su punto del suelo 3D.
 	var plano := PlaneMesh.new()
 	plano.size = Vector2(1152, 768) * K
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = vp.get_texture()
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if sin_luz else BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	m.roughness = 1.0
+	var m: Material
 	if sin_luz:
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	else:
-		m.albedo_color = Color(1.3, 1.3, 1.22)  # el suelo 2D se pintó para un bosque sombrío; de día, más claro
+		var marcas_m := StandardMaterial3D.new()
+		marcas_m.albedo_texture = vp.get_texture()
+		marcas_m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		marcas_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		marcas_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m = marcas_m
+	else:  # el suelo: solo los caminos, con la misma paleta en todas las salas
+		var camino := ShaderMaterial.new()
+		camino.shader = load("res://realtime/camino_3d.gdshader")
+		camino.set_shader_parameter("suelo_2d", vp.get_texture())
+		m = camino
 	var mi := MeshInstance3D.new()
 	mi.mesh = plano
 	mi.material_override = m
@@ -279,12 +283,6 @@ func _masa_de_bosque(r: Rect2) -> void:
 	## Árboles dentro del obstáculo. Los que quedan delante de la sala (abajo en pantalla)
 	## son matorral bajo para no tapar el combate.
 	var delante := r.get_center().y > CENTRO.y + 60.0
-	var oscuro := StandardMaterial3D.new()
-	oscuro.albedo_color = Color("#2d4a2c")
-	oscuro.roughness = 1.0
-	var base := PlaneMesh.new()  # sotobosque más oscuro bajo los árboles
-	base.size = Vector2(r.size.x, r.size.y) * K
-	_malla(base, oscuro, a_3d(r.get_center(), 0.01))
 	var filas := maxi(1, roundi(r.size.y / 80.0))
 	var columnas := maxi(1, roundi(r.size.x / 80.0))
 	for fila in filas:
@@ -438,8 +436,11 @@ func _enemigos() -> void:
 		if not vivo:
 			continue
 		_colocar_sombra(sombras[index], index, enemigo)
+		var tipo := _tipo_dibujado(index)
 		if arena._is_stone_sentinel(index):
 			_centinela(cuerpo, enemigo)
+		elif not tipo.is_empty():
+			_cuerpo_dibujado(cuerpo, index, enemigo, tipo)
 		else:
 			_slime(cuerpo, index, enemigo)
 
@@ -466,8 +467,11 @@ func _colocar_sombra(sombra: MeshInstance3D, index: int, enemigo: Dictionary) ->
 	## Como en 2D: justo bajo la posición de las reglas, y más pequeña cuanto más alto salta.
 	var ancho := 41.0
 	var alto := 0.0
+	var tipo := _tipo_dibujado(index)
 	if arena._is_stone_sentinel(index):
 		ancho = 70.0
+	elif not tipo.is_empty():
+		ancho = 110.0 if tipo == "ram" else 40.0
 	else:
 		var pose: Dictionary = arena._slime_visual_pose(enemigo)
 		ancho = float(pose.width)
@@ -544,12 +548,23 @@ func _dibujar_textos() -> void:
 			continue
 		var enemigo: Dictionary = arena.enemies[index]
 		var piedra: bool = arena._is_stone_sentinel(index)
-		var cima := 110.0 if piedra else 40.0 + float(arena._slime_visual_pose(enemigo).elevation)
-		if enemigo.get("alert", false) and enemigo.has("spec"):
+		var tipo := _tipo_dibujado(index)
+		var cima: float = 110.0 if piedra else (ALTURA_DIBUJO.get(tipo, 0.0) if not tipo.is_empty() else 40.0 + float(arena._slime_visual_pose(enemigo).elevation))
+		var vida_max := 0.0
+		match tipo:  # como en 2D: estos enemigos siempre muestran su barra
+			"ram": vida_max = arena.Zones.RAM_HP
+			"watch": vida_max = arena.Zones.LOOKOUT_WATCH_HP
+			"prototype", "weaver": vida_max = float(enemigo.spec.hp)
+			_: vida_max = float(enemigo.spec.hp) if enemigo.get("alert", false) and enemigo.has("spec") else 0.0
+		if vida_max > 0.0:
 			var barra := Rect2(_en_pantalla(enemigo.position, cima) + Vector2(-22, -4), Vector2(44, 5))
 			textos.draw_rect(barra.grow(1), Color("282421"))
-			textos.draw_rect(Rect2(barra.position, Vector2(barra.size.x * float(enemigo.hp) / float(enemigo.spec.hp), barra.size.y)), Color("e7b27b"))
+			textos.draw_rect(Rect2(barra.position, Vector2(barra.size.x * float(enemigo.hp) / vida_max, barra.size.y)), Color("e7b27b"))
 		var titulo := ""
+		if tipo == "ram":
+			titulo = "Carnero · aturdido" if enemigo.phase == "ram_stagger" else "Carnero del risco"
+		elif tipo == "watch":
+			titulo = "Vigía · en recuperación" if enemigo.phase == "recover" else "Vigía del risco"
 		if arena._is_spitter(index):
 			titulo = "Slime escupidor"
 		elif arena.campaign_route and index == arena.BOSS_INDEX and not piedra:
@@ -981,3 +996,58 @@ func _sillares(r: Rect2) -> void:
 			var en := r.position + Vector2((c + 0.5) * r.size.x / columnas, (f + 0.5) * r.size.y / filas)
 			var tam := Vector3(r.size.x / columnas * K * 0.95, alto, r.size.y / filas * K * 0.95)
 			_malla(_caja_mesh(tam), roca, a_3d(en, alto / 2.0)).rotation_degrees = Vector3(0, rng.randf_range(-6, 6), 0)
+
+
+# --- Enemigos con dibujo propio: su mismo dibujo 2D, pintado en la textura de un sprite ---
+const LIENZO_CUERPO := Vector2i(256, 192)
+const PIE_EN_LIENZO := Vector2(128, 160)  # dónde caen los pies dentro de esa textura
+## Los cuerpos vistos desde arriba (escarabajo, tejedora) se levantan para que no queden medio enterrados.
+const LEVANTE := {"prototype": 15.0, "weaver": 14.0}
+const ALTURA_DIBUJO := {"ram": 80.0, "watch": 58.0, "prototype": 62.0, "weaver": 36.0}
+var dibujos := {}  # índice de enemigo -> Node2D que lo pinta dentro de su SubViewport
+
+
+func _tipo_dibujado(index: int) -> String:
+	## Mismo orden de elección que _draw() en arena.gd.
+	if arena._is_stone_sentinel(index):
+		return ""
+	if arena.zone == arena.Zones.RIDGE:
+		return "ram"
+	if arena._is_lookout_watch(index):
+		return "watch"
+	var spec: Dictionary = arena.enemies[index].spec
+	if spec.has("prototype"):
+		return "prototype"
+	if spec.get("weaver", false):
+		return "weaver"
+	return ""
+
+
+func _cuerpo_dibujado(s: Sprite3D, index: int, enemigo: Dictionary, tipo: String) -> void:
+	if not dibujos.has(index):
+		var nodo := Node2D.new()
+		nodo.draw.connect(func() -> void:
+			var actual: Dictionary = arena.enemies[index]
+			arena.lienzo = nodo
+			match _tipo_dibujado(index):
+				"ram": arena._draw_ram(actual)
+				"watch": arena._draw_lookout_watch(actual)
+				"prototype": arena._draw_enemy_prototype(actual)
+				"weaver": arena._draw_weaver(actual)
+			arena.lienzo = arena)
+		var vp := SubViewport.new()
+		vp.size = LIENZO_CUERPO
+		vp.transparent_bg = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		nodo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		vp.add_child(nodo)
+		add_child(vp)
+		dibujos[index] = nodo
+	var nodo: Node2D = dibujos[index]
+	s.texture = (nodo.get_parent() as SubViewport).get_texture()
+	nodo.position = PIE_EN_LIENZO - Vector2(0, LEVANTE.get(tipo, 0.0)) - Vector2(enemigo.position)
+	nodo.queue_redraw()
+	s.pixel_size = K
+	s.scale = Vector3.ONE
+	s.position = a_3d(enemigo.position, (PIE_EN_LIENZO.y - LIENZO_CUERPO.y / 2.0) * K)
+	s.modulate = Color(2.2, 2.2, 2.2) if float(enemigo.get("hit_flash", 0.0)) > 0.0 else Color.WHITE

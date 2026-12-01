@@ -123,3 +123,23 @@ El usuario notó que algunos slimes, como el saltador del Paso del tronco caído
 
 - **Sombras.** Los enemigos proyectaban la sombra del sol, inclinada; la de un slime en el aire caía hasta un metro al lado de su posición real. Ahora no proyectan sombra del sol y llevan una **sombra de contacto justo bajo su posición en las reglas**, que encoge al saltar, igual que en 2D.
 - **Puntería.** El ratón apuntaba al suelo bajo el cursor, que está por detrás del cuerpo que se ve, sobre todo si el slime salta. Ahora apunta a la altura de un cuerpo (0,35 m) y, si el cursor está sobre un enemigo, **apunta a ese enemigo** (`vista.ground_point()`). `capture_vista_3d.gd` comprueba ambas cosas.
+
+## Estado: paso 5 hecho (1 de diciembre de 2026)
+
+El escarabajo, la garza, la tejedora, el vigía y el carnero ya no salen con forma de slime. En lugar de redibujarlos, la vista 3D **pinta su mismo dibujo 2D** (`_draw_enemy_prototype`, `_draw_weaver`, `_draw_lookout_watch`, `_draw_ram`) dentro de la textura de un sprite que mira a la cámara, cuadro a cuadro. Así conservan sus poses, sus giros y el destello al recibir un golpe, y cualquier cambio en su dibujo 2D aparece también en 3D.
+
+En `arena.gd`:
+
+- Los avisos de embestida, picotazo y telaraña salen de esas funciones a `_draw_prototype_warning()` y `_draw_weaver_warning()`, dentro de las marcas de suelo, para que en 3D se proyecten sobre el suelo y no queden pegados al sprite.
+- Con la vista 3D activa, esas funciones no pintan su sombra, su nombre ni su barra de vida: la vista pone la sombra de contacto y la capa de textos (nombres «Carnero del risco» / «Vigía del risco» y barras).
+- En 2D se ven igual que antes.
+
+Capturas `14-mirador.png` y `15-explanada.png` (carnero) y `10-ribera.png` (garza). El vigía solo aparece en las expediciones de subida, así que no sale en las capturas automáticas. Las 17 pruebas pasan.
+
+### Corrección: un solo estilo de suelo en todas las salas
+
+El usuario notó que las salas no compartían estilo: las del Sendero con plano mostraban el suelo pintado en 2D (verde apagado, sombras del bosque y rocas pintadas), mientras las demás mostraban la hierba 3D con un camino fino.
+
+Ahora el suelo 3D de todas las salas pasa por `camino_3d.gdshader`: del dibujo 2D de la sala solo conserva los **caminos de tierra**, recoloreados con una única paleta de día, y descarta hierba, sombras y rocas pintadas. Debajo queda siempre la misma hierba 3D. También se quitó la mancha oscura de sotobosque bajo los árboles, que solo tenían las salas con plano. La vista 2D no cambia.
+
+Sigue habiendo una diferencia de diseño, no de estilo: en las salas con plano el camino ocupa el pasillo entero, y en las demás es un sendero estrecho.

@@ -3310,38 +3310,50 @@ func _step_heron(index: int, delta: float, attack_busy: bool) -> void:
 			if enemy.time <= 0.0:
 				enemy.phase = "chase"
 
+func _draw_prototype_warning(enemy: Dictionary) -> void:
+	if enemy.phase in ["beetle_tell", "heron_tell", "heron_strike"]:
+		var at: Vector2 = Vector2(enemy.position).round()
+		var facing: Vector2 = enemy.facing
+		var length := BEETLE_HEADBUTT_RANGE if enemy.spec.prototype == &"beetle" else HERON_POKE_RANGE
+		if enemy.phase == "heron_strike":
+			length = HERON_POKE_RANGE - 76.0
+		lienzo.draw_line(at, at + facing * length, Color(0.96, 0.42, 0.24, 0.50), 7.0)
+		lienzo.draw_line(at, at + facing * length, Color("#ffc68a"), 2.0)
+
+func _draw_weaver_warning(enemy: Dictionary) -> void:
+	var at: Vector2 = Vector2(enemy.position).round()
+	if enemy.phase == "weave":
+		lienzo.draw_dashed_line(enemy.web_from, enemy.web_to, Color("9dbd83"), 2.0, 8.0)
+	elif enemy.phase == "weaver_tug":
+		lienzo.draw_line(at, at + Vector2(enemy.shot_direction) * WEAVER_TUG_RANGE, Color(1.0, 0.55, 0.28, 0.7), 3.0)
+
 func _draw_enemy_prototype(enemy: Dictionary) -> void:
 	var at: Vector2 = Vector2(enemy.position).round()
 	var facing: Vector2 = enemy.facing
 	var is_beetle: bool = enemy.spec.prototype == &"beetle"
-	if enemy.phase in ["beetle_tell", "heron_tell", "heron_strike"]:
-		var length := BEETLE_HEADBUTT_RANGE if is_beetle else HERON_POKE_RANGE
-		if enemy.phase == "heron_strike":
-			length = HERON_POKE_RANGE - 76.0
-		draw_line(at, at + facing * length, Color(0.96, 0.42, 0.24, 0.50), 7.0)
-		draw_line(at, at + facing * length, Color("#ffc68a"), 2.0)
-	draw_circle(at, 14.0, Color("#292820"))
+	lienzo.draw_circle(at, 14.0, Color("#292820"))
 	if is_beetle:
 		var plate_width := 15.0 if enemy.phase == "beetle_guard" else 9.0
 		var shoulder := facing.orthogonal() * plate_width
-		draw_circle(at - facing * 5.0, 16.0, Color("#553d2b"))
+		lienzo.draw_circle(at - facing * 5.0, 16.0, Color("#553d2b"))
 		for side in [-1, 1]:
 			var plate: Vector2 = at + shoulder * side
-			draw_line(plate - facing * 14.0, plate + facing * 10.0, Color("#9b7045"), 9.0)
-			draw_line(plate - facing * 12.0, plate + facing * 8.0, Color("#c18d55"), 3.0)
-		draw_circle(at + facing * 13.0, 6.0, Color("#4f9a78"))
+			lienzo.draw_line(plate - facing * 14.0, plate + facing * 10.0, Color("#9b7045"), 9.0)
+			lienzo.draw_line(plate - facing * 12.0, plate + facing * 8.0, Color("#c18d55"), 3.0)
+		lienzo.draw_circle(at + facing * 13.0, 6.0, Color("#4f9a78"))
 	else:
 		var tucked: bool = enemy.phase in ["heron_tell", "recover"]
 		var neck := at + Vector2(0, -31 if tucked else -48) + facing * 9.0
-		draw_line(at + Vector2(-5, -17), at + Vector2(-7, 0), Color("#665249"), 3.0)
-		draw_line(at + Vector2(5, -17), at + Vector2(7, 0), Color("#665249"), 3.0)
-		draw_circle(at + Vector2(0, -21), 13.0, Color("#829994"))
-		draw_line(at + Vector2(0, -21), neck, Color("#c5d0bb"), 7.0)
-		draw_circle(neck, 6.0, Color("#b8cbbb"))
-		draw_line(neck + facing * 3.0, neck + facing * 19.0, Color("#d4a65f"), 3.0)
+		lienzo.draw_line(at + Vector2(-5, -17), at + Vector2(-7, 0), Color("#665249"), 3.0)
+		lienzo.draw_line(at + Vector2(5, -17), at + Vector2(7, 0), Color("#665249"), 3.0)
+		lienzo.draw_circle(at + Vector2(0, -21), 13.0, Color("#829994"))
+		lienzo.draw_line(at + Vector2(0, -21), neck, Color("#c5d0bb"), 7.0)
+		lienzo.draw_circle(neck, 6.0, Color("#b8cbbb"))
+		lienzo.draw_line(neck + facing * 3.0, neck + facing * 19.0, Color("#d4a65f"), 3.0)
 	var bar_top := -38.0 if is_beetle else -62.0
-	draw_rect(Rect2(at + Vector2(-16, bar_top), Vector2(32, 4)), Color("#261f18"))
-	draw_rect(Rect2(at + Vector2(-16, bar_top), Vector2(32 * float(enemy.hp) / float(enemy.spec.hp), 4)), Color("#e7b27b"))
+	if vista_3d: return
+	lienzo.draw_rect(Rect2(at + Vector2(-16, bar_top), Vector2(32, 4)), Color("#261f18"))
+	lienzo.draw_rect(Rect2(at + Vector2(-16, bar_top), Vector2(32 * float(enemy.hp) / float(enemy.spec.hp), 4)), Color("#e7b27b"))
 
 func _step_weaver(index: int, delta: float, attack_busy: bool) -> void:
 	var enemy := enemies[index]
@@ -3516,20 +3528,17 @@ func _draw_weaver_threads() -> void:
 
 func _draw_weaver(enemy: Dictionary) -> void:
 	var at: Vector2 = Vector2(enemy.position).round()
-	if enemy.phase == "weave":
-		draw_dashed_line(enemy.web_from, enemy.web_to, Color("9dbd83"), 2.0, 8.0)
-	elif enemy.phase == "weaver_tug":
-		draw_line(at, at + Vector2(enemy.shot_direction) * WEAVER_TUG_RANGE, Color(1.0, 0.55, 0.28, 0.7), 3.0)
-	draw_circle(at, 13.0, Color("27271c"))
+	lienzo.draw_circle(at, 13.0, Color("27271c"))
 	for side in [-1, 1]:
 		for row in [-8, 0, 8]:
 			var knee := at + Vector2(side * 17, row - 6)
-			draw_line(at + Vector2(side * 6, row), knee, Color("6f5137"), 4.0)
-			draw_line(knee, knee + Vector2(side * 6, 8), Color("9a7450"), 3.0)
-	draw_rect(Rect2(at + Vector2(-10, -21), Vector2(20, 26)), Color("694831"))
-	draw_rect(Rect2(at + Vector2(-5, -17), Vector2(10, 16)), Color("4ba58a"))
-	draw_rect(Rect2(at + Vector2(-16, -36), Vector2(32, 4)), Color("261f18"))
-	draw_rect(Rect2(at + Vector2(-16, -36), Vector2(32 * float(enemy.hp) / float(enemy.spec.hp), 4)), Color("e7b27b"))
+			lienzo.draw_line(at + Vector2(side * 6, row), knee, Color("6f5137"), 4.0)
+			lienzo.draw_line(knee, knee + Vector2(side * 6, 8), Color("9a7450"), 3.0)
+	lienzo.draw_rect(Rect2(at + Vector2(-10, -21), Vector2(20, 26)), Color("694831"))
+	lienzo.draw_rect(Rect2(at + Vector2(-5, -17), Vector2(10, 16)), Color("4ba58a"))
+	if vista_3d: return
+	lienzo.draw_rect(Rect2(at + Vector2(-16, -36), Vector2(32, 4)), Color("261f18"))
+	lienzo.draw_rect(Rect2(at + Vector2(-16, -36), Vector2(32 * float(enemy.hp) / float(enemy.spec.hp), 4)), Color("e7b27b"))
 
 func _plan_slime_strafe(enemy: Dictionary) -> void:
 	var at: Vector2 = enemy.position
@@ -4422,6 +4431,10 @@ func _draw_ground_marks_back() -> void:
 			_draw_spit_warning(enemy)
 		if enemy.phase == "stone_tell":
 			_draw_stone_warning(enemy)
+		if enemy.spec.has("prototype"):
+			_draw_prototype_warning(enemy)
+		elif enemy.spec.get("weaver", false):
+			_draw_weaver_warning(enemy)
 		if enemy.phase in ["tell", "air"]:
 			var radius := _landing_radius(index)
 			var warning_progress: float = 1.0 - enemy.time / enemy.duration if enemy.phase == "tell" else 1.0
@@ -5148,58 +5161,62 @@ func _draw_ram(enemy: Dictionary) -> void:
 	var hurt: bool = enemy.phase == "ram_stagger"
 	var charging: bool = enemy.phase in ["ram_tell", "ram_charge"]
 	var head_drop := 3 if hurt or charging else 0
-	draw_set_transform(base + Vector2(0, 3), 0, Vector2(1, 0.25))
-	draw_circle(Vector2.ZERO, 56, Color(0.05, 0.08, 0.10, 0.55))
-	draw_set_transform(base, 0, Vector2(-4 if Vector2(enemy.facing).x > 0 else 4, 4))
+	if not vista_3d:
+		lienzo.draw_set_transform(base + Vector2(0, 3), 0, Vector2(1, 0.25))
+		lienzo.draw_circle(Vector2.ZERO, 56, Color(0.05, 0.08, 0.10, 0.55))
+	lienzo.draw_set_transform(base, 0, Vector2(-4 if Vector2(enemy.facing).x > 0 else 4, 4))
 	var ink := Color("212931")
 	var fur := Color("97a19d") if enemy.hit_flash > 0.0 else Color("65747d")
 	var light := Color("889791")
-	draw_rect(Rect2(-5, -6, 4, 6), ink)
-	draw_rect(Rect2(6, -7, 5, 7), ink)
-	draw_rect(Rect2(-4, -5, 2, 4), light)
-	draw_rect(Rect2(7, -5, 3, 4), Color("57666d"))
-	draw_colored_polygon(PackedVector2Array([Vector2(-8,-14), Vector2(-1,-17), Vector2(8,-16), Vector2(12,-12), Vector2(11,-5), Vector2(5,-4), Vector2(-7,-6)]), ink)
-	draw_colored_polygon(PackedVector2Array([Vector2(-7,-13), Vector2(-1,-16), Vector2(7,-15), Vector2(10,-12), Vector2(9,-7), Vector2(4,-6), Vector2(-6,-8)]), fur)
-	draw_rect(Rect2(-2, -15, 9, 2), light)
-	draw_rect(Rect2(5, -12, 2, 2), Color("a0a577"))
+	lienzo.draw_rect(Rect2(-5, -6, 4, 6), ink)
+	lienzo.draw_rect(Rect2(6, -7, 5, 7), ink)
+	lienzo.draw_rect(Rect2(-4, -5, 2, 4), light)
+	lienzo.draw_rect(Rect2(7, -5, 3, 4), Color("57666d"))
+	lienzo.draw_colored_polygon(PackedVector2Array([Vector2(-8,-14), Vector2(-1,-17), Vector2(8,-16), Vector2(12,-12), Vector2(11,-5), Vector2(5,-4), Vector2(-7,-6)]), ink)
+	lienzo.draw_colored_polygon(PackedVector2Array([Vector2(-7,-13), Vector2(-1,-16), Vector2(7,-15), Vector2(10,-12), Vector2(9,-7), Vector2(4,-6), Vector2(-6,-8)]), fur)
+	lienzo.draw_rect(Rect2(-2, -15, 9, 2), light)
+	lienzo.draw_rect(Rect2(5, -12, 2, 2), Color("a0a577"))
 	var head := Vector2(-8, -11 + head_drop)
-	draw_rect(Rect2(head + Vector2(-5,-2), Vector2(8,7)), Color("353f48"))
-	draw_rect(Rect2(head + Vector2(-5,1), Vector2(4,3)), Color("606872"))
-	draw_rect(Rect2(head + Vector2(-4,0), Vector2(2,1)), Color("95d9c4"))
+	lienzo.draw_rect(Rect2(head + Vector2(-5,-2), Vector2(8,7)), Color("353f48"))
+	lienzo.draw_rect(Rect2(head + Vector2(-5,1), Vector2(4,3)), Color("606872"))
+	lienzo.draw_rect(Rect2(head + Vector2(-4,0), Vector2(2,1)), Color("95d9c4"))
 	var horn := head + Vector2(0,-4)
-	draw_colored_polygon(PackedVector2Array([horn + Vector2(-5,-4), horn + Vector2(0,-7), horn + Vector2(5,-5), horn + Vector2(6,0), horn + Vector2(2,3), horn + Vector2(-2,2), horn + Vector2(-3,-1), horn + Vector2(0,-2), horn + Vector2(1,0), horn + Vector2(3,-1), horn + Vector2(2,-4), horn + Vector2(-3,-3)]), Color("aa9c7c"))
-	draw_rect(Rect2(horn + Vector2(3,-4), Vector2(1,3)), Color("62d5ba") if hurt else Color("619180"))
+	lienzo.draw_colored_polygon(PackedVector2Array([horn + Vector2(-5,-4), horn + Vector2(0,-7), horn + Vector2(5,-5), horn + Vector2(6,0), horn + Vector2(2,3), horn + Vector2(-2,2), horn + Vector2(-3,-1), horn + Vector2(0,-2), horn + Vector2(1,0), horn + Vector2(3,-1), horn + Vector2(2,-4), horn + Vector2(-3,-3)]), Color("aa9c7c"))
+	lienzo.draw_rect(Rect2(horn + Vector2(3,-4), Vector2(1,3)), Color("62d5ba") if hurt else Color("619180"))
 	if hurt:
-		draw_rect(Rect2(horn + Vector2(5,-3), Vector2(1,3)), Color("aeefda"))
-	draw_set_transform(Vector2.ZERO)
+		lienzo.draw_rect(Rect2(horn + Vector2(5,-3), Vector2(1,3)), Color("aeefda"))
+	lienzo.draw_set_transform(Vector2.ZERO)
+	if vista_3d: return
 	var label_at := base + Vector2(-96, -104)
 	var caption := "Carnero · aturdido" if hurt else "Carnero del risco"
-	draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 192, 16, 4, ink)
-	draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 192, 16, Color("9eebd0") if hurt else Color("f2cc9a"))
-	draw_rect(Rect2(base + Vector2(-49, 13), Vector2(98, 5)), Color("252123"))
-	draw_rect(Rect2(base + Vector2(-49, 13), Vector2(98 * float(enemy.hp) / Zones.RAM_HP, 5)), Color("dfa378"))
+	lienzo.draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 192, 16, 4, ink)
+	lienzo.draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 192, 16, Color("9eebd0") if hurt else Color("f2cc9a"))
+	lienzo.draw_rect(Rect2(base + Vector2(-49, 13), Vector2(98, 5)), Color("252123"))
+	lienzo.draw_rect(Rect2(base + Vector2(-49, 13), Vector2(98 * float(enemy.hp) / Zones.RAM_HP, 5)), Color("dfa378"))
 
 func _draw_lookout_watch(enemy: Dictionary) -> void:
 	var at: Vector2 = enemy.position.round()
-	draw_set_transform(at + Vector2(0, 2), 0.0, Vector2(1.0, 0.32))
-	draw_circle(Vector2.ZERO, 20, Color(0.05, 0.09, 0.11, 0.55))
-	draw_set_transform(at)
+	if not vista_3d:
+		lienzo.draw_set_transform(at + Vector2(0, 2), 0.0, Vector2(1.0, 0.32))
+		lienzo.draw_circle(Vector2.ZERO, 20, Color(0.05, 0.09, 0.11, 0.55))
+	lienzo.draw_set_transform(at)
 	var cloak := Color("89919c") if enemy.hit_flash > 0.0 else Color("4d5768")
-	draw_colored_polygon(PackedVector2Array([Vector2(-8,-35), Vector2(5,-36), Vector2(14,-20), Vector2(18,-5), Vector2(7,0), Vector2(-15,-4), Vector2(-15,-15)]), Color("232b39"))
-	draw_colored_polygon(PackedVector2Array([Vector2(-7,-28), Vector2(7,-28), Vector2(14,-9), Vector2(6,-3), Vector2(-12,-7), Vector2(-11,-15)]), cloak)
-	draw_rect(Rect2(-6, -30, 12, 8), Color("819397"))
-	draw_rect(Rect2(-4, -27, 7, 2), Color("9bdfc3"))
-	draw_rect(Rect2(-14, -18, 8, 6), Color("aa956f"))
+	lienzo.draw_colored_polygon(PackedVector2Array([Vector2(-8,-35), Vector2(5,-36), Vector2(14,-20), Vector2(18,-5), Vector2(7,0), Vector2(-15,-4), Vector2(-15,-15)]), Color("232b39"))
+	lienzo.draw_colored_polygon(PackedVector2Array([Vector2(-7,-28), Vector2(7,-28), Vector2(14,-9), Vector2(6,-3), Vector2(-12,-7), Vector2(-11,-15)]), cloak)
+	lienzo.draw_rect(Rect2(-6, -30, 12, 8), Color("819397"))
+	lienzo.draw_rect(Rect2(-4, -27, 7, 2), Color("9bdfc3"))
+	lienzo.draw_rect(Rect2(-14, -18, 8, 6), Color("aa956f"))
 	var preparing: bool = enemy.phase == "spit_tell"
-	draw_rect(Rect2(7, -53 if preparing else -49, 3, 39 if preparing else 35), Color("766955"))
-	draw_rect(Rect2(5, -55 if preparing else -51, 7, 8), Color("d4f4b1") if preparing else Color("94c6b2"))
-	draw_set_transform(Vector2.ZERO)
+	lienzo.draw_rect(Rect2(7, -53 if preparing else -49, 3, 39 if preparing else 35), Color("766955"))
+	lienzo.draw_rect(Rect2(5, -55 if preparing else -51, 7, 8), Color("d4f4b1") if preparing else Color("94c6b2"))
+	lienzo.draw_set_transform(Vector2.ZERO)
+	if vista_3d: return
 	var label_at := at + Vector2(-78, -61)
 	var caption := "Vigía · en recuperación" if enemy.phase == "recover" else "Vigía del risco"
-	draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, 4, Color("17221d"))
-	draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, Color("f2cc9a"))
-	draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34, 4)), Color("252123"))
-	draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34 * float(enemy.hp) / Zones.LOOKOUT_WATCH_HP, 4)), Color("dfa378"))
+	lienzo.draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, 4, Color("17221d"))
+	lienzo.draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, Color("f2cc9a"))
+	lienzo.draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34, 4)), Color("252123"))
+	lienzo.draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34 * float(enemy.hp) / Zones.LOOKOUT_WATCH_HP, 4)), Color("dfa378"))
 
 func _draw_stone_warning(enemy: Dictionary) -> void:
 	var origin: Vector2 = enemy.position

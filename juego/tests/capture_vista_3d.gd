@@ -52,10 +52,14 @@ func _run() -> void:
 		route._start_attack(golpe[1])
 		await _foto(salida + golpe[0], golpe[2])
 		await create_timer(0.8).timeout
-	for sala in [["7-paso-tronco.png", route.Zones.CROSSING], ["8-arboleda.png", route.Zones.GROVE], ["9-mojones.png", route.Zones.STONES], ["10-ribera.png", route.Zones.RIVER], ["11-linde.png", route.Zones.EDGE], ["12-ruinas.png", route.Zones.TRIAL], ["13-umbral.png", route.Zones.THRESHOLD]]:
+	for sala in [["7-paso-tronco.png", route.Zones.CROSSING], ["8-arboleda.png", route.Zones.GROVE], ["9-mojones.png", route.Zones.STONES], ["10-ribera.png", route.Zones.RIVER], ["11-linde.png", route.Zones.EDGE], ["12-ruinas.png", route.Zones.TRIAL], ["13-umbral.png", route.Zones.THRESHOLD], ["14-mirador.png", route.Zones.LOOKOUT], ["15-explanada.png", route.Zones.RIDGE]]:
 		route.zone = sala[1]
 		route._configure_zone()
 		route.player = route.Zones.ARRIVAL
+		for index in route.enemies.size():  # en salas con un único enemigo, acercarse para verlo
+			if route._enemy_in_zone(index) and sala[1] in [route.Zones.LOOKOUT, route.Zones.RIDGE, route.Zones.RIVER]:
+				route.player = route.enemies[index].position + Vector2(-150, 30)
+				break
 		await _foto(salida + sala[0], 1.4)
 	route.zone = route.Zones.FOREST
 	route._configure_zone()
