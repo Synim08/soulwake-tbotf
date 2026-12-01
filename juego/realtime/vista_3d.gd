@@ -9,9 +9,20 @@ const CAELAN_CENTRO := 32.33  # el cuadro de Caelan está centrado 32,33 px por 
 const D := "res://realtime/assets/diorama/"
 const Terreno = preload("res://realtime/terreno_3d.gd")
 ## Salas con el terreno nuevo (montículo de bosque y senderos calculados), en prueba antes de extenderlo.
-const SALAS_TERRENO := ["crossing", "edge"]
+const SALAS_TERRENO := ["entry", "forest", "grove", "crossing", "stones", "river", "edge", "trial", "threshold"]  # todo el bosque
 var terreno := {}  # datos de terreno_3d.gd de la sala actual; vacío si la sala usa el suelo anterior
 var plano_caminos: MeshInstance3D  # los caminos 2D proyectados; se ocultan con el terreno nuevo
+## Teatro de papel (D35, en prueba): las salas con terreno nuevo son una maqueta sobre su base.
+const PAPEL := Color("#d9cbb0")  # hueso
+const CARTON := Color("#8a6a48")
+const MESA := -0.45  # altura de la mesa sobre la que descansa la base (m)
+var entorno: Environment
+var cielo_de_dia: Sky
+var atributos: CameraAttributesPractical
+var peana_caelan: MeshInstance3D
+var peanas := {}  # índice de enemigo -> peana de cartulina
+var tinta: MeshInstance3D  # contorno de tinta en pantalla, solo en la maqueta
+var sol: DirectionalLight3D
 ## Cámara que sigue a Caelan, como en la muestra del diorama. Con perspectiva, ver la sala
 ## entera obliga a alejarla tanto que los personajes quedan diminutos; así se ve ~80 % del ancho.
 const CAMARA_DESDE := Vector3(0, 19.0, 16.5)
@@ -47,6 +58,7 @@ func _ready() -> void:
 	camara = Camera3D.new()
 	camara.fov = 30.0
 	var attr := CameraAttributesPractical.new()
+	atributos = attr
 	attr.dof_blur_far_enabled = true
 	attr.dof_blur_far_distance = 30.0
 	attr.dof_blur_far_transition = 8.0
@@ -57,10 +69,23 @@ func _ready() -> void:
 	camara.attributes = attr
 	add_child(camara)
 	camara.make_current()
+	tinta = MeshInstance3D.new()
+	var cuadro := QuadMesh.new()
+	cuadro.size = Vector2(2, 2)
+	tinta.mesh = cuadro
+	tinta.extra_cull_margin = 16384.0  # el cuadro cubre la pantalla: que nunca se descarte
+	var mt := ShaderMaterial.new()
+	mt.shader = load("res://realtime/tinta_pantalla.gdshader")
+	mt.render_priority = 127  # después del agua y las partículas
+	tinta.material_override = mt
+	tinta.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tinta.visible = false
+	camara.add_child(tinta)
 	_seguir(1.0)
 	caelan = AnimatedSprite3D.new()
 	_como_pixel_art(caelan)
 	add_child(caelan)
+	peana_caelan = _peana()
 	arma = ImmediateMesh.new()
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -147,6 +172,7 @@ func _entorno() -> void:
 	var sky := Sky.new()
 	sky.sky_material = cielo
 	var env := Environment.new()
+	entorno = env
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -163,12 +189,15 @@ func _entorno() -> void:
 	env.adjustment_contrast = 1.07
 	var we := WorldEnvironment.new()
 	we.environment = env
+	cielo_de_dia = env.sky
 	add_child(we)
-	var sol := DirectionalLight3D.new()
+	sol = DirectionalLight3D.new()
 	sol.rotation_degrees = Vector3(-55, 28, 0)
 	sol.light_color = Color("#fff0d6")
 	sol.light_energy = 1.45
 	sol.shadow_enabled = true
+	sol.shadow_bias = 0.08
+	sol.shadow_normal_bias = 2.5  # las piezas planas de pie, casi rasantes al sol, se sombreaban a sí mismas y titilaban
 	sol.directional_shadow_max_distance = 60.0
 	add_child(sol)
 
@@ -198,6 +227,9 @@ func _construir_sala() -> void:
 	var plan := _plan_sendero()
 	terreno = _terreno(plan, solidos) if arena.zone in SALAS_TERRENO else {}
 	plano_caminos.visible = terreno.is_empty()
+	_ambiente_de_maqueta(_es_maqueta())
+	if _es_maqueta():
+		_base_de_la_maqueta()
 	if terreno.is_empty():
 		var suelo := PlaneMesh.new()
 		suelo.size = Vector2(70, 50)
@@ -227,8 +259,10 @@ func _construir_sala() -> void:
 		_matas(solidos)
 	else:
 		_bosque_del_terreno()
-		_matas(solidos, func(p: Vector2) -> bool: return Terreno.altura_en(terreno, p) < 0.02)
+		_matas(solidos, func(p: Vector2) -> bool: return Terreno.altura_en(terreno, p) < 0.02, true)
 	_memoria_de_la_guerra(_huecos_para_memoria(plan, solidos))
+	if _es_maqueta():
+		_acentos_de_vida(solidos)
 
 
 func _sala_del_sendero(plan: Dictionary) -> Array[Rect2]:
@@ -344,9 +378,9 @@ func _bosque_alrededor() -> void:
 		_arbol(p)
 
 
-func _matas(solidos: Array[Rect2], permitido := Callable()) -> void:
+func _matas(solidos: Array[Rect2], permitido := Callable(), de_papel := false) -> void:
 	for nombre in ["mata", "flor_blanca", "flor_amarilla"]:
-		var tex := _tex(nombre)
+		var tex := _tex("mata_bosque" if de_papel and nombre == "mata" else nombre)  # sin margen de papel: a ese tamaño solo sería ruido
 		var q := QuadMesh.new()
 		q.size = Vector2(tex.get_width(), tex.get_height()) * 0.032
 		q.center_offset = Vector3(0, q.size.y / 2, 0)
@@ -354,15 +388,17 @@ func _matas(solidos: Array[Rect2], permitido := Callable()) -> void:
 		m.albedo_texture = tex
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-		m.billboard_keep_scale = true
+		if not de_papel:  # las piezas de papel están de pie y fijas, como en un teatrillo
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+			m.billboard_keep_scale = true
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.roughness = 1.0
 		q.material = m
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = q
 		var puestos: Array[Vector3] = []
-		for i in (260 if nombre == "mata" else 60):
+		for i in roundi((260 if nombre == "mata" else 60) * (0.45 if de_papel else 1.0)):
 			var p := Vector2(rng.randf_range(20, 1130), rng.randf_range(70, 600))
 			if permitido.is_valid() and not permitido.call(p):
 				continue
@@ -431,8 +467,12 @@ func _caelan() -> void:
 		caelan.animation = origen.animation
 	caelan.frame = origen.frame
 	caelan.modulate = origen.modulate
+	var cuadro := origen.sprite_frames.get_frame_texture(origen.animation, origen.frame)
+	_borde_de_papel(caelan, cuadro.atlas if cuadro is AtlasTexture else cuadro, origen.modulate)
 	caelan.pixel_size = K * origen.scale.x
 	caelan.position = a_3d(arena.player, CAELAN_CENTRO * K)
+	peana_caelan.visible = _es_maqueta()
+	peana_caelan.position = a_3d(arena.player, 0.015)
 
 
 func _enemigos() -> void:
@@ -447,13 +487,18 @@ func _enemigos() -> void:
 			add_child(s)
 			cuerpos[index] = s
 			sombras[index] = _sombra_de_contacto()
+			peanas[index] = _peana()
 		var cuerpo: Sprite3D = cuerpos[index]
 		cuerpo.visible = vivo
 		sombras[index].visible = vivo
+		var es_slime: bool = _tipo_dibujado(index).is_empty() and not arena._is_stone_sentinel(index)
+		peanas[index].visible = vivo and _es_maqueta() and not es_slime  # al slime la peana le daba pie de seta
 		var enemigo: Dictionary = arena.enemies[index]
 		if not vivo:
 			continue
 		_colocar_sombra(sombras[index], index, enemigo)
+		peanas[index].position = a_3d(enemigo.position, 0.015)
+		peanas[index].scale = Vector3.ONE * (2.4 if arena.zone == arena.Zones.RIDGE else 1.15)
 		var tipo := _tipo_dibujado(index)
 		if arena._is_stone_sentinel(index):
 			_centinela(cuerpo, enemigo)
@@ -461,6 +506,7 @@ func _enemigos() -> void:
 			_cuerpo_dibujado(cuerpo, index, enemigo, tipo)
 		else:
 			_slime(cuerpo, index, enemigo)
+		_borde_de_papel(cuerpo, cuerpo.texture, cuerpo.modulate)
 
 
 func _sombra_de_contacto() -> MeshInstance3D:
@@ -711,6 +757,9 @@ func _caja_mesh(tam: Vector3) -> BoxMesh:
 
 func _rocas(r: Rect2, runa := false) -> void:
 	## Varias piedras bajas que llenan el rectángulo de la regla.
+	if _es_maqueta():
+		_rocas_de_papel(r)
+		return
 	var roca := _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25))
 	var largo := maxf(r.size.x, r.size.y)
 	var ancho := minf(r.size.x, r.size.y)
@@ -771,6 +820,8 @@ func _mojones_de_paso(p: Vector2, acento: Color) -> void:
 		var en := p + Vector2(lado, 0)
 		_malla(_caja_mesh(Vector3(0.24, 0.5, 0.2)), _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25)), a_3d(en, 0.25))
 		_malla(_caja_mesh(Vector3(0.26, 0.07, 0.22)), _material(acento, 0.6), a_3d(en, 0.36))
+	if _es_maqueta():  # un farol ámbar en cada salida: calor en la penumbra y ayuda a encontrarla
+		_farol(p + Vector2(32, -6))
 
 
 func _campamento(p: Vector2) -> void:
@@ -860,7 +911,7 @@ func _memoria_de_la_guerra(libres: Array[Vector2]) -> void:
 		return
 	var a := rng.randi_range(0, libres.size() - 1)
 	_restos(libres[a])
-	if libres.size() > 1 and rng.randf() < 0.7:
+	if libres.size() > 1 and (_es_maqueta() or rng.randf() < 0.7):  # en la maqueta, siempre un brillo del Vórtice
 		_tumba(libres[(a + rng.randi_range(1, libres.size() - 1)) % libres.size()])
 
 
@@ -1079,10 +1130,16 @@ func _puertas(plan: Dictionary) -> Array[Vector2]:
 		puertas.append(Vector2(plan.river[0], plan.river[1]))
 		if arena._forest_next_zone().is_empty():
 			puertas.append(Vector2(plan.edge[0], plan.edge[1]))
-	else:
+	elif arena.zone != arena.Zones.ENTRY:  # la Entrada sale por su propia puerta
 		puertas.append(arena.Zones.NEXT_GATE)
-		if arena.zone == arena.Zones.EDGE and arena.trial_enabled:
+		if arena.zone in [arena.Zones.EDGE, arena.Zones.RIVER] and arena.trial_enabled:
 			puertas.append(arena._ruins_gate())
+	if arena.zone == arena.Zones.ENTRY:
+		puertas.append(arena._entry_gate())
+	if arena.zone in [arena.Zones.ENTRY, arena.Zones.THRESHOLD]:  # las salas con extracción la marcan en el suelo
+		puertas.append(arena._exit_position())
+	if arena.zone == arena.Zones.THRESHOLD and arena.ascent_enabled:
+		puertas.append(arena.Zones.ASCENT_GATE)
 	return puertas
 
 
@@ -1132,9 +1189,9 @@ func _bosque_del_terreno() -> void:
 			# un árbol alto taparía el suelo llano que queda detrás (más arriba en pantalla): ahí solo matorral
 			var delante: bool = p.y > arena.FIELD.end.y - 20.0 or _tapa_suelo(p)
 			if d >= 3 and d <= 9 and not delante and rng.randf() < 0.55:
-				_arbol(p, suelo)
+				_recortable("arbol_%d_papel" % rng.randi_range(0, 2), p, suelo, rng.randf_range(0.9, 1.15))
 			elif d >= 1 and d <= 3 and rng.randf() < (0.7 if delante else 0.35):
-				_copas(p, suelo + 0.3, 1, 0.55)  # sotobosque en el borde
+				_recortable("copa_%d_papel" % rng.randi_range(0, 2), p, suelo, 0.5)  # sotobosque en el borde
 
 
 func _tapa_suelo(p: Vector2) -> bool:
@@ -1144,3 +1201,225 @@ func _tapa_suelo(p: Vector2) -> bool:
 		if c.y >= 0 and c.x >= 0 and c.x < Terreno.COLUMNAS and abierto[c.y * Terreno.COLUMNAS + c.x] == 1:
 			return true
 	return false
+
+
+# --- Teatro de papel ---
+func _es_maqueta() -> bool:
+	return not terreno.is_empty()
+
+
+func _ambiente_de_maqueta(activo: bool) -> void:
+	## Una maqueta en un taller en penumbra, iluminada por un foco cálido: fondo oscuro, sombras
+	## profundas y color intenso donde da la luz (oscuro pero vibrante, como pide el estilo).
+	entorno.background_mode = Environment.BG_COLOR if activo else Environment.BG_SKY
+	entorno.background_color = Color("#1b1613")
+	entorno.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if activo else Environment.AMBIENT_SOURCE_SKY
+	entorno.ambient_light_color = Color("#8d9bbd")  # la penumbra del taller, fría: las sombras tiran a azul
+	entorno.ambient_light_energy = 0.42 if activo else 0.62
+	entorno.tonemap_exposure = 1.0
+	entorno.volumetric_fog_enabled = not activo
+	entorno.adjustment_saturation = 1.05
+	entorno.adjustment_contrast = 1.07  # el tono lo da la paleta, no el ajuste de imagen
+	entorno.glow_intensity = 0.8 if activo else 0.5
+	sol.light_color = Color("#ffe2b8") if activo else Color("#fff0d6")  # la luz, cálida
+	sol.light_energy = 1.45
+	atributos.dof_blur_amount = 0.11 if activo else 0.06
+	tinta.visible = activo
+
+
+func _papel_material(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 1.0
+	return m
+
+
+func _recortable(nombre: String, pie: Vector2, suelo := 0.0, escala := 1.0, con_grosor := true) -> Sprite3D:
+	## Una pieza de cartulina de pie: la ilustración delante, el grosor del cartón detrás
+	## (asoma por arriba al mirar desde la cámara) y una pestaña que la sostiene.
+	var s := Sprite3D.new()
+	s.texture = _tex(nombre)
+	s.pixel_size = 0.032 * escala
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS  # sin mipmaps, lo lejano titila al moverse
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	s.shaded = true
+	s.double_sided = true
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var alto := s.texture.get_height() * s.pixel_size
+	# Cada pieza a una profundidad algo distinta: las de la misma fila quedaban en el mismo plano y,
+	# al solaparse, parpadeaban al mover la cámara (se peleaban por la profundidad).
+	s.position = a_3d(pie, suelo + alto / 2.0) + Vector3(rng.randf_range(-0.05, 0.05), 0, rng.randf_range(-0.14, 0.14))
+	sala.add_child(s)
+	if con_grosor:
+		var grosor := s.duplicate() as Sprite3D
+		grosor.modulate = CARTON
+		grosor.position += Vector3(0, 0.018, -0.06)
+		grosor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sala.add_child(grosor)
+	if not con_grosor:  # las piezas bajas (rocas) se apoyan solas: sin grosor ni pestaña
+		return s
+	var pestana := _caja_mesh(Vector3(0.05, alto * 0.35, 0.3 * escala))
+	_malla(pestana, _papel_material(CARTON), a_3d(pie, suelo + alto * 0.17) + Vector3(0, 0, -0.18 * escala)).rotation_degrees = Vector3(-20, 0, 0)
+	return s
+
+
+func _rocas_de_papel(r: Rect2) -> void:
+	## Una roca por obstáculo, del tamaño de su rectángulo; solo los muy alargados llevan varias en fila.
+	## (Dos rocas una detrás de otra se leían como una sola pieza con dos capas.)
+	var largo := maxf(r.size.x, r.size.y)
+	var ancho := minf(r.size.x, r.size.y)
+	var cuantas := 1 if largo < ancho * 1.8 else roundi(largo / ancho)
+	for k in cuantas:
+		var f := (k + 0.5) / cuantas
+		var p := r.position + (Vector2(r.size.x * f, r.size.y * 0.8) if r.size.x >= r.size.y else Vector2(r.size.x * 0.5, r.size.y * f))
+		var escala := clampf((largo / cuantas if r.size.x >= r.size.y else r.size.x) / 46.0, 0.7, 2.2)
+		_recortable("roca_%d_papel" % rng.randi_range(0, 2), p, 0.0, escala, false).modulate = Color(0.62, 0.62, 0.66)  # el sol de frente la aclaraba
+
+func _peana() -> MeshInstance3D:
+	## La base de cartulina sobre la que está de pie cada figura.
+	var disco := CylinderMesh.new()
+	disco.top_radius = 0.2
+	disco.bottom_radius = 0.21
+	disco.height = 0.03
+	disco.radial_segments = 18
+	var mi := MeshInstance3D.new()
+	mi.mesh = disco
+	mi.material_override = _papel_material(Color("#b59a74"))
+	mi.visible = false
+	add_child(mi)
+	return mi
+
+
+func _base_de_la_maqueta() -> void:
+	## El canto de la plancha (capas de cartón) hasta la mesa, y la mesa de madera debajo.
+	var canto := MeshInstance3D.new()
+	canto.mesh = Terreno.canto(terreno, K, CENTRO, MESA)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _tex("canto")
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.texture_repeat = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 1.0
+	canto.material_override = m
+	sala.add_child(canto)
+	var mesa := PlaneMesh.new()
+	mesa.size = Vector2(120, 90)
+	_malla(mesa, _papel_material(Color("#3a2a1f")), Vector3(0, MESA, 0))
+
+
+func _borde_de_papel(s: SpriteBase3D, textura: Texture2D, tinte: Color) -> void:
+	## En la maqueta, cada figura lleva el margen de cartulina de un recortable (figura_papel.gdshader).
+	## El destello del golpe va como tinte del material, porque el material propio ignora «modulate».
+	if not _es_maqueta():
+		s.material_override = null
+		return
+	if not s.material_override is ShaderMaterial:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://realtime/figura_papel.gdshader")
+		s.material_override = m
+	var m: ShaderMaterial = s.material_override
+	m.set_shader_parameter("textura", textura)
+	m.set_shader_parameter("tinte", tinte)
+
+
+# --- Acentos de vida (D35): lo único vibrante sobre la base fría del bosque ---
+const AMBAR := Color("#F2A541")
+const MAGENTA := Color("#E0559A")
+
+
+func _acentos_de_vida(solidos: Array[Rect2]) -> void:
+	_macizos_de_flores(solidos)
+	_luciernagas()
+
+
+func _macizos_de_flores(solidos: Array[Rect2]) -> void:
+	## Macizos junto al borde del bosque (donde el llano toca el montículo), lejos del camino.
+	var abierto: PackedByteArray = terreno.abierto
+	var caminos: Image = terreno.caminos
+	var bordes: Array[Vector2] = []
+	for y in range(1, Terreno.FILAS - 1):
+		for x in range(1, Terreno.COLUMNAS - 1):
+			if abierto[y * Terreno.COLUMNAS + x] == 0:
+				continue
+			var junto := abierto[(y - 1) * Terreno.COLUMNAS + x] == 0 or abierto[(y + 1) * Terreno.COLUMNAS + x] == 0 				or abierto[y * Terreno.COLUMNAS + x - 1] == 0 or abierto[y * Terreno.COLUMNAS + x + 1] == 0
+			var p := Terreno.centro(Vector2i(x, y))
+			if not junto or not arena.FIELD.has_point(p) or solidos.any(func(r: Rect2) -> bool: return r.grow(20).has_point(p)):
+				continue
+			var cp := Vector2i(p / Terreno.CAMINO_ESCALA)
+			if cp.x < caminos.get_width() and cp.y < caminos.get_height() and caminos.get_pixel(cp.x, cp.y).r > 0.1:
+				continue
+			bordes.append(p)
+	bordes.shuffle()
+	var puestos: Array[Vector2] = []
+	for p in bordes:
+		if puestos.size() >= 7:
+			break
+		if puestos.all(func(q: Vector2) -> bool: return q.distance_to(p) > 160):
+			puestos.append(p)
+	for i in puestos.size():
+		var flor: String = ["flor_magenta_papel", "flor_magenta_papel", "flor_lila_papel", "flor_vortice_papel"][i % 4]
+		for k in rng.randi_range(6, 10):
+			var en: Vector2 = puestos[i] + Vector2(rng.randf_range(-26, 26), rng.randf_range(-12, 12))
+			var s := _sprite_suelto(flor, en)
+			s.modulate = Color(1.9, 1.9, 1.9) if flor == "flor_vortice_papel" else Color(1.25, 1.25, 1.25)  # el Vórtice brilla
+		if flor == "flor_magenta_papel":
+			var luz := OmniLight3D.new()
+			luz.light_color = MAGENTA
+			luz.light_energy = 0.5
+			luz.omni_range = 1.6
+			luz.position = a_3d(puestos[i], 0.4)
+			sala.add_child(luz)
+
+
+func _farol(p: Vector2) -> void:
+	var palo := CylinderMesh.new()
+	palo.top_radius = 0.025
+	palo.bottom_radius = 0.03
+	palo.height = 0.9
+	_malla(palo, _material(Color("#3a2a28")), a_3d(p, 0.45))
+	_malla(_caja_mesh(Vector3(0.16, 0.18, 0.16)), _material(AMBAR, 3.0), a_3d(p, 0.95))
+	var luz := OmniLight3D.new()
+	luz.light_color = AMBAR
+	luz.light_energy = 1.4
+	luz.omni_range = 3.0
+	luz.shadow_enabled = false
+	luz.position = a_3d(p + Vector2(0, 6), 1.0)
+	sala.add_child(luz)
+
+
+func _luciernagas() -> void:
+	## Puntos ámbar que flotan despacio sobre el bosque del montículo, sin tapar el suelo jugable.
+	var p := GPUParticles3D.new()
+	p.amount = 40
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.visibility_aabb = AABB(Vector3(-40, -2, -30), Vector3(80, 10, 60))
+	var q := QuadMesh.new()
+	q.size = Vector2(0.06, 0.06)
+	var mq := StandardMaterial3D.new()
+	mq.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mq.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mq.vertex_color_use_as_albedo = true
+	mq.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mq.albedo_color = Color(AMBAR.r * 3.0, AMBAR.g * 3.0, AMBAR.b * 3.0)
+	q.material = mq
+	p.draw_pass_1 = q
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(15, 0.8, 1.2)
+	pm.gravity = Vector3(0.02, 0.03, 0)
+	pm.initial_velocity_min = 0.05
+	pm.initial_velocity_max = 0.2
+	pm.spread = 180
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.5, Color(1, 1, 1, 1))
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	p.process_material = pm
+	for borde in [arena.FIELD.position.y - 40.0, arena.FIELD.end.y + 30.0]:  # sobre el bosque de atrás y el de delante
+		var copia := p.duplicate() as GPUParticles3D
+		copia.position = a_3d(Vector2(576, borde), 1.6)
+		sala.add_child(copia)

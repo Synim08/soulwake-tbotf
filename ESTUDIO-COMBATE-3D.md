@@ -154,3 +154,65 @@ Para que todas las salas parezcan del mismo mundo, el terreno ya no se reinterpr
 - **Una sola hierba** (`terreno_3d.gdshader`) con manchas suaves, trébol, senderos de borde deshilachado y guijarros, en la rejilla de 32 px por metro.
 
 Solo se aplica a `SALAS_TERRENO = ["crossing", "edge"]` en `vista_3d.gd`, para comparar antes de extenderlo. Las demás salas siguen con el suelo anterior. Las 17 pruebas pasan.
+
+## Teatro de papel (prueba en Paso del tronco caído y Linde)
+
+El usuario propuso que toda la estética sea una maqueta y eligió el estilo **teatro de papel**: las figuras planas en pixel art son piezas de cartulina recortadas, lo que convierte la limitación de los sprites en parte del estilo. En las salas de `SALAS_TERRENO`:
+
+- **La sala es una maqueta sobre su base.** La plancha del terreno termina justo debajo de la arena y muestra su **canto de cartón** (capas de cartulina y cartón corrugado, `canto.png`) hasta una **mesa de madera**. Luz de estudio: fondo neutro, sin cielo ni bruma, y algo más de desenfoque de maqueta.
+- **Recortables.** Árboles, sotobosque y rocas son piezas de cartulina de pie (sin girar hacia la cámara), con el **margen de papel** que deja la tijera, el grosor del cartón asomando por detrás y una pestaña que las sostiene. `tools/recortables.py` genera las piezas (`*_papel.png`) a partir de los sprites del diorama.
+- **Peanas.** Caelan y los enemigos están de pie sobre una peana de cartulina, bajo su posición real en las reglas.
+- La hierba suelta no lleva margen de papel (a ese tamaño solo era ruido) y hay menos.
+
+Las 17 pruebas pasan. El resto de salas sigue con el diorama anterior hasta que se apruebe.
+
+### Ajustes tras la primera prueba del teatro de papel
+
+- **Parpadeo de los árboles del fondo.** Los recortables usaban filtro *nearest* sin mipmaps, que titila en lo lejano al moverse la cámara. Ahora sus texturas se importan con mipmaps (`*_papel.png.import`) y se muestran con `NEAREST_WITH_MIPMAPS`. El grosor del cartón está más separado de la pieza para que no compitan por la profundidad.
+- **Rocas.** Más oscuras, sin grosor ni pestaña (una roca baja se apoya sola) y una sola por obstáculo salvo los muy alargados: dos rocas una detrás de otra se leían como una pieza con dos capas.
+- **Slimes sin peana**: vista desde arriba parecía el pie de una seta. Las figuras de pie (centinela, vigía, carnero, garza, escarabajo, tejedora y Caelan) la conservan.
+- **Borde de papel en Caelan y los enemigos** con `figura_papel.gdshader`: el margen de cartulina se dibuja alrededor del cuadro actual. Como Sprite3D no pasa su textura a un material propio, `vista_3d.gd` la asigna en cada cuadro (`_borde_de_papel`), junto con el destello del golpe.
+
+## Tinta sobre papel (prueba en Paso del tronco caído y Linde)
+
+El usuario propuso mezclar el teatro de papel con un estilo de tinta. Se toma la idea general de un mundo ilustrado a plumilla y coloreado con acuarela, no el arte ni las mecánicas de ningún juego concreto. La tinta une el pixel art y el papel: las piezas pasan a ser cartulina ilustrada a mano.
+
+- **Contorno de tinta** de dos píxeles entre la ilustración y el margen de papel, con alguna interrupción y algún engrosamiento, como trazado a mano: en los recortables lo genera `tools/recortables.py`; en Caelan y los enemigos, `figura_papel.gdshader`.
+- **Suelo de acuarela** (`terreno_3d.gdshader`): dos pasadas de verde que no cubren del todo y dejan asomar el papel, pigmento acumulado en los bordes de cada mancha, grano del papel y senderos con el borde más oscuro. Conserva un poco de la hierba pixelada como trazo.
+
+Pendiente si convence: tramado de plumilla en las sombras y el Vórtice como tinta que florece (muertes que salpican y brotan).
+
+### Ajustes de la tinta: contorno en pantalla y una maqueta más oscura
+
+- **El contorno de tinta no se notaba**: dibujado en las texturas, los mipmaps lo borraban a distancia. Ahora `tinta_pantalla.gdshader` lo calcula en pantalla allí donde la profundidad salta (silueta de cada pieza, figura, roca o del canto), con el mismo grosor de cerca y de lejos. Un cuadro pegado a la cámara lo aplica solo en las salas de maqueta.
+- **Demasiado claro para la idea del estilo** («oscuro pero vibrante»): la maqueta está ahora en un taller en penumbra con un foco cálido. Fondo casi negro, luz ambiente fría y baja, exposición algo menor, más contraste y una acuarela de verdes profundos con el papel más apagado. El color intenso queda donde da la luz.
+
+### Paleta de D35 aplicada a la maqueta
+
+El problema del tono no era el brillo sino los colores: todo era el mismo verde lima saturado, sin jerarquía. Se aplica la paleta definida al principio (petróleo, pizarra, hueso, ciruela y acentos de vida), primero comparada sobre capturas con `tools/paleta_comparar.py` (`capturas/vista-3d/paleta-comparacion.png`) y después en el juego:
+
+- **Recortables** (`tools/recortables.py`, que reutiliza la misma función): copas, matorral y rocas pasan a verdes fríos de petróleo y pizarra, con copas algo más claras que el matorral para que no se fundan. Hierba suelta propia (`mata_bosque.png`). Flores y restos de la guerra conservan su color: son acentos y memoria.
+- **Papel color hueso** y **tinta sepia que tira a ciruela** en recortables, figuras y contorno en pantalla.
+- **Acuarela del suelo** en musgo frío y petróleo; la textura de hierba queda solo como trazo, sin su verde. Caminos en tierra apagada. Canto de la base en cartón oscuro.
+- **Luz normal** otra vez (exposición y contraste por defecto): el tono lo da la paleta. Se mantienen la luz cálida y la penumbra fría, para que las sombras tiren a azul.
+- Caelan y los enemigos conservan sus colores para destacar sobre el bosque.
+
+### Acentos de vida sobre la base fría
+
+Con el bosque en la paleta fría, lo vibrante queda reservado a la vida (D35):
+
+- **Tumba del Vórtice** siempre presente en las salas de maqueta, con su brillo turquesa y sus flores.
+- **Macizos de flores** junto al borde del bosque, lejos del camino: magenta (nueva `flor_magenta_papel.png`, con luz propia), lila y flores del Vórtice que brillan.
+- **Farol ámbar** en cada salida: calor en la penumbra y ayuda para encontrarla.
+- **Luciérnagas ámbar** flotando sobre el bosque de atrás y de delante, sin tapar el suelo jugable.
+
+`tools/recortables.py` ya no pone contorno de tinta a las piezas diminutas (flores y hierba): con dos píxeles de línea quedaban enteras de tinta.
+
+### Todo el bosque en el estilo nuevo
+
+`SALAS_TERRENO` incluye ya todas las salas del Sendero (Entrada, Claro, Arboleda, Paso del tronco caído, Mojones, Ribera, Linde, Ruinas y Umbral). Las Laderas siguen con el diorama anterior hasta el paso 6.
+
+- **Puertas por sala** para el terreno: la Entrada usa su propia puerta y su extracción; el Umbral, su extracción y la subida a las Laderas cuando está abierta; la Ribera y la Linde, la puerta de las Ruinas si están activas.
+- **Camino que parecía transitable en la Arboleda.** Con el suelo anterior, el bosque de delante era solo matorral bajo sobre hierba, así que un muro de las reglas parecía un camino libre. Con el terreno nuevo, todo muro es montículo de bosque y se ve como tal.
+- **Parpadeo de los árboles.** Las piezas de la misma fila quedaban exactamente en el mismo plano y se peleaban por la profundidad al moverse la cámara; ahora cada una lleva una pequeña separación en profundidad. Además, el sol tiene más margen de sombra para que las piezas planas, casi rasantes a la luz, no se sombreen a sí mismas.
+- **El contorno de tinta borraba lo transparente** (el agua de la Ribera, las luciérnagas), porque copiaba la imagen antes de dibujarlo. Ahora dibuja solo la línea, encima de todo.

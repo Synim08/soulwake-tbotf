@@ -6,9 +6,9 @@ extends RefCounted
 ## así que las reglas 2D no cambian.
 
 const CELDA := 12.0  # píxeles de arena por celda
-const ORIGEN := Vector2(-240, -156)  # la rejilla cubre la arena y un margen para el horizonte
-const COLUMNAS := 136
-const FILAS := 90
+const ORIGEN := Vector2(-204, -96)  # la rejilla es la plancha de la maqueta: la arena y un margen
+const COLUMNAS := 130
+const FILAS := 58  # el canto de delante queda justo bajo la arena, a la vista
 const ALTURA_MAX := 1.1  # m
 const SUBIDA := 5.0  # celdas que tarda el montículo en llegar a su altura
 const CAMINO_ESCALA := 4  # píxeles de arena por píxel de la textura de caminos
@@ -201,5 +201,34 @@ static func malla(datos: Dictionary, k: float, centro_arena: Vector2) -> ArrayMe
 			var d: Vector3 = vertice.call(x + 1, y + 1)
 			for v in [a, b, c, b, d, c]:
 				st.add_vertex(v)
+	st.generate_normals()
+	return st.commit()
+
+
+static func canto(datos: Dictionary, k: float, centro_arena: Vector2, mesa: float) -> ArrayMesh:
+	## Las cuatro caras del borde de la plancha, desde el terreno hasta la mesa.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var en := func(x: int, y: int, abajo: bool) -> Vector3:
+		var p := ORIGEN + Vector2(x, y) * CELDA
+		return Vector3((p.x - centro_arena.x) * k, mesa if abajo else altura_en(datos, p), (p.y - centro_arena.y) * k)
+	var borde: Array[Vector2i] = []
+	for x in COLUMNAS: borde.append(Vector2i(x, 0))
+	for y in FILAS: borde.append(Vector2i(COLUMNAS, y))
+	for x in range(COLUMNAS, 0, -1): borde.append(Vector2i(x, FILAS))
+	for y in range(FILAS, 0, -1): borde.append(Vector2i(0, y))
+	borde.append(Vector2i(0, 0))
+	for i in borde.size() - 1:
+		var a: Vector2i = borde[i]
+		var b: Vector2i = borde[i + 1]
+		var a0: Vector3 = en.call(a.x, a.y, false)
+		var b0: Vector3 = en.call(b.x, b.y, false)
+		var a1: Vector3 = en.call(a.x, a.y, true)
+		var b1: Vector3 = en.call(b.x, b.y, true)
+		var u := float(i) * CELDA * k  # la textura del corte corre a lo largo del borde, 1 repetición por metro
+		var uvs := {a0: Vector2(u, 0), b0: Vector2(u + CELDA * k, 0), a1: Vector2(u, 1), b1: Vector2(u + CELDA * k, 1)}
+		for v in [a0, b0, a1, b0, b1, a1]:
+			st.set_uv(uvs[v])
+			st.add_vertex(v)
 	st.generate_normals()
 	return st.commit()
