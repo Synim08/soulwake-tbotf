@@ -329,3 +329,14 @@ Afectados:
 - **D11:** la regla de «sin huida en combate» deja de aplicarse. En tiempo real se puede salir de la persecución.
 
 Pendiente: revisar la plantilla de especializaciones de D10 (Guardián/Duelista/Piromante) frente a las especializaciones del Guerrero en tiempo real, como Contraataque. Revisar también qué partes del piloto por turnos se retiran del proyecto.
+
+
+## D34 — prueba de vista diorama 3D sobre el combate
+
+Fecha: 2026-11-30. Estado: **en prueba** en la rama `prueba/estilo-25d`; no sustituye todavía a D28.
+
+El usuario quiere un estilo 2.5D que muestre la belleza de la muerte dando paso a la vida. Tras compartir el worldbuilding de Project Ascension, la dirección es: Necrovórtice vital y luminoso, bosque claro y agradable con el toque sombrío de la Gran Guerra. Se compararon dos muestras pulidas del Claro: diorama 3D con sprites pixel art (`muestras/claro-hd2d`) y su equivalente en 2D (`muestras/claro-2d`). El usuario eligió **seguir con el 3D** y pidió conservar las muestras 2D como alternativa.
+
+Se acordó también que la exportación web deja de ser requisito: se puede usar Forward+.
+
+Alcance de la prueba, según [ESTUDIO-COMBATE-3D.md](ESTUDIO-COMBATE-3D.md): las reglas de `arena.gd` siguen en 2D y una vista 3D las representa. Pasos 0–1: Forward+ y el Claro en 3D con Caelan y slimes, con un interruptor 2D/3D. Si el usuario lo aprueba jugando, D28 se sustituirá por una decisión definitiva.

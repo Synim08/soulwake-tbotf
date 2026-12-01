@@ -6,6 +6,8 @@ Proyecto editable para **Godot 4.7.2**, GDScript y renderizador Compatibility.
 
 Abre `project.godot` en Godot y pulsa **F5**. Puedes salir desde el botón del pueblo o acercarte al cartel y pulsar **E**.
 
+**Vista diorama 3D (prueba, D34).** Las expediciones se ven en 3D: escenario 3D con Caelan y los enemigos en pixel art. Pulsa **F3** para cambiar entre la vista 3D y la 2D; las reglas son las mismas. La cámara 3D sigue a Caelan; los avisos, salidas y textos son los mismos del 2D. El ratón apunta sobre el suelo 3D. Detalles en [ESTUDIO-COMBATE-3D.md](../ESTUDIO-COMBATE-3D.md).
+
 En el pueblo, abre la **Botica de campaña** desde su botón o acercándote al edificio. Reconstruirla cuesta **3 maderas del almacén** y habilita dos kits para la próxima salida. La poción **concentrada** tiene dos cargas que curan un **35 % de la vida máxima** cada una y la **fraccionada**, tres cargas del **20 %**. La curación se redondea al PV más cercano. Las cargas se recuperan acertando golpes, hasta el máximo del kit. La elección se conserva entre salidas y al reanudar. Las expediciones iniciadas antes de la Botica conservan el kit concentrado y las cargas que tenían.
 
 1. Vence al primer grupo de slimes para llevar **1 madera en riesgo** y elegir una mejora temporal. En una expedición nueva son tres y sus posiciones varían por semilla. Puedes rodear el tronco de la Entrada o romperlo con un golpe pesado.
