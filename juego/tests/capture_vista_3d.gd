@@ -52,7 +52,7 @@ func _run() -> void:
 		route._start_attack(golpe[1])
 		await _foto(salida + golpe[0], golpe[2])
 		await create_timer(0.8).timeout
-	for sala in [["7-paso-tronco.png", route.Zones.CROSSING], ["8-arboleda.png", route.Zones.GROVE], ["9-mojones.png", route.Zones.STONES]]:
+	for sala in [["7-paso-tronco.png", route.Zones.CROSSING], ["8-arboleda.png", route.Zones.GROVE], ["9-mojones.png", route.Zones.STONES], ["10-ribera.png", route.Zones.RIVER], ["11-linde.png", route.Zones.EDGE], ["12-ruinas.png", route.Zones.TRIAL], ["13-umbral.png", route.Zones.THRESHOLD]]:
 		route.zone = sala[1]
 		route._configure_zone()
 		route.player = route.Zones.ARRIVAL

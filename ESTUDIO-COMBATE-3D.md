@@ -107,7 +107,15 @@ Las cuatro salas con plano del Sendero (Claro, Arboleda, Paso del tronco caído 
 
 Capturas `7-paso-tronco.png`, `8-arboleda.png` y `9-mojones.png`. Las 17 pruebas pasan.
 
-Pendiente del paso 4: Entrada, Ribera, Linde, Ruinas y Umbral (otros generadores de plano).
+**Segunda parte (1 de diciembre de 2026): el resto del Sendero.**
+
+- Fuera de las salas con plano, los obstáculos son **bancos de roca** (Entrada, Linde, coberturas de escupidor) y ya no se confunden con bosque por su tamaño.
+- **Entrada:** el tronco que se rompe es un tronco caído 3D y desaparece al romperlo.
+- **Ribera:** el cauce de las reglas es **agua** con piedras en la orilla; el paso es un puente de tablas o un vado de losas según la variante, y la fuente que cura tiene pila, agua y luz.
+- **Ruinas:** las coberturas son **bloques tallados** derrumbados, de alturas distintas.
+- **Umbral** y el resto: restos de la guerra y tumbas del Vórtice a lo largo del borde superior del campo, lejos de obstáculos y salidas.
+
+Capturas `10-ribera.png` a `13-umbral.png`. Las 17 pruebas pasan. Con esto el paso 4 queda hecho para todo el Sendero; las Laderas van con el paso 6.
 
 ### Corrección: «hitbox raras» de los slimes en 3D
 

@@ -192,17 +192,26 @@ func _construir_sala() -> void:
 	var hechos: Array[Rect2] = []
 	if not plan.is_empty():
 		hechos = _sala_del_sendero(plan)
+	elif arena.zone == arena.Zones.RIVER and not arena.branch_layout.is_empty():
+		hechos = _ribera(arena.branch_layout.river)
+	var tronco: Rect2 = arena._trunk_bounds() if arena._trunk_present() else Rect2()
 	for r in solidos:
 		if r in hechos:
 			continue
-		if minf(r.size.x, r.size.y) > 60.0:
+		if r == tronco:
+			_tronco_caido(r)  # el tronco que se rompe en la Entrada
+		elif plan.is_empty():  # fuera de las salas con plano, los obstáculos son bancos de roca
+			if arena.zone == arena.Zones.TRIAL:
+				_sillares(r)
+			else:
+				_rocas(r)
+		elif minf(r.size.x, r.size.y) > 60.0:
 			_masa_de_bosque(r)  # las masas grandes son bosque, no piedra
-		else:  # los obstáculos pequeños, rocas 3D del mismo tamaño que en las reglas
+		else:
 			_rocas(r)
 	_bosque_alrededor()
 	_matas(solidos)
-	if not plan.is_empty():
-		_memoria_de_la_guerra(plan, solidos)
+	_memoria_de_la_guerra(_huecos_para_memoria(plan, solidos))
 
 
 func _sala_del_sendero(plan: Dictionary) -> Array[Rect2]:
@@ -794,21 +803,26 @@ func _alijo(p: Vector2, recogido: bool) -> void:
 
 
 # --- La memoria de la Gran Guerra: restos oxidados y tumbas de las que sube el Vórtice ---
-func _memoria_de_la_guerra(plan: Dictionary, solidos: Array[Rect2]) -> void:
-	## Pura decoración, sin colisión: junto al borde del bosque, lejos de obstáculos
+func _huecos_para_memoria(plan: Dictionary, solidos: Array[Rect2]) -> Array[Vector2]:
+	## Sitios para decoración sin colisión: junto al borde del bosque, lejos de obstáculos
 	## y salidas, para no confundirse con algo que bloquee el paso.
-	var prohibido: Array[Vector2] = [Vector2(120, 390), Vector2(plan.river[0], plan.river[1]),
-		Vector2(plan.edge[0], plan.edge[1]), arena.SenderoEvents.CAMP, Vector2(556, 322)]
-	var libres: Array[Vector2] = []
-	for f: Array in plan.floors:
-		var r := Rect2(f[0], f[1], f[2], f[3])
-		if r.size.x < 90 or r.size.y < 70:
-			continue
-		var p := r.position + Vector2(rng.randf_range(30, r.size.x - 30), 12)  # pegado al bosque, fuera del paso
-		var choca := solidos.any(func(s: Rect2) -> bool: return s.grow(26).has_point(p))
-		var cerca := prohibido.any(func(q: Vector2) -> bool: return q.distance_to(p) < 110)
-		if not choca and not cerca:
-			libres.append(p)
+	var prohibido: Array[Vector2] = [arena.Zones.ARRIVAL, arena.Zones.NEXT_GATE, arena.SenderoEvents.CAMP, Vector2(556, 322)]
+	var candidatos: Array[Vector2] = []
+	if plan.is_empty():  # salas sin plano: a lo largo del borde superior del campo
+		for x in range(160, 1000, 120):
+			candidatos.append(Vector2(x + rng.randf_range(-30, 30), 104))
+	else:
+		prohibido.append_array([Vector2(plan.river[0], plan.river[1]), Vector2(plan.edge[0], plan.edge[1])])
+		for f: Array in plan.floors:
+			var r := Rect2(f[0], f[1], f[2], f[3])
+			if r.size.x >= 90 and r.size.y >= 70:
+				candidatos.append(r.position + Vector2(rng.randf_range(30, r.size.x - 30), 12))
+	return candidatos.filter(func(p: Vector2) -> bool:
+		return not solidos.any(func(s: Rect2) -> bool: return s.grow(26).has_point(p)) 			and not prohibido.any(func(q: Vector2) -> bool: return q.distance_to(p) < 110))
+
+
+func _memoria_de_la_guerra(libres: Array[Vector2]) -> void:
+	## Restos oxidados y, a menudo, una tumba de la que sube el Vórtice (D35).
 	if libres.is_empty():
 		return
 	var a := rng.randi_range(0, libres.size() - 1)
@@ -889,3 +903,81 @@ func _tumba(p: Vector2) -> void:
 	for k in 6:
 		var a := TAU * k / 6.0
 		_sprite_suelto("flor_vortice", p + Vector2(cos(a), sin(a) * 0.7) * 34.0)
+
+
+# --- Ribera, Ruinas ---
+func _ribera(parametros: Array) -> Array[Rect2]:
+	## Los muros de la Ribera son el cauce: agua, no roca. El paso cambia según la variante.
+	var cauce: Array[Rect2] = arena.BranchLayout.river_walls(parametros)
+	var agua := StandardMaterial3D.new()
+	agua.albedo_color = Color(0.22, 0.5, 0.55, 0.8)
+	agua.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	agua.roughness = 0.08
+	agua.metallic_specular = 0.9
+	for r in cauce:
+		var plano := PlaneMesh.new()
+		plano.size = Vector2(r.size.x, r.size.y) * K
+		_malla(plano, agua, a_3d(r.get_center(), 0.03))
+		for lado in [r.position.x, r.end.x]:  # piedras de la orilla
+			for k in maxi(1, roundi(r.size.y / 40.0)):
+				var y := r.position.y + (k + 0.5) * r.size.y / maxi(1, roundi(r.size.y / 40.0))
+				var piedra := SphereMesh.new()
+				piedra.radius = 0.14
+				piedra.height = 0.16
+				piedra.radial_segments = 6
+				piedra.rings = 3
+				_malla(piedra, _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25)), a_3d(Vector2(lado + rng.randf_range(-4, 4), y), 0.04))
+	var paso: Rect2 = arena.BranchLayout.river_gap(parametros)
+	match int(parametros[0]):
+		0:  # puente de tablas
+			var madera := _material(Color("#94724e"))
+			for k in roundi(paso.grow(8).size.y / 14.0):
+				var y := paso.grow(8).position.y + 7 + k * 14
+				_malla(_caja_mesh(Vector3((paso.size.x + 20) * K, 0.07, 0.28)), madera, a_3d(Vector2(paso.get_center().x, y), 0.12))
+			for lado in [paso.position.x - 10, paso.end.x + 10]:
+				_malla(_caja_mesh(Vector3(0.06, 0.08, paso.grow(8).size.y * K)), _material(Color("#4d3d2c")), a_3d(Vector2(lado, paso.get_center().y), 0.22))
+		1:  # vado: piedras planas para cruzar
+			for k in 4:
+				var p := Vector2(paso.get_center().x + rng.randf_range(-10, 10), paso.position.y + (k + 0.5) * paso.size.y / 4.0)
+				var losa := CylinderMesh.new()
+				losa.top_radius = 0.26
+				losa.bottom_radius = 0.3
+				losa.height = 0.1
+				losa.radial_segments = 7
+				_malla(losa, _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25)), a_3d(p, 0.06))
+	_fuente(arena.BranchLayout.spring(parametros))
+	return cauce
+
+
+func _fuente(p: Vector2) -> void:
+	## La fuente que cura: un brote del Vórtice vital, con su luz.
+	var pila := CylinderMesh.new()
+	pila.top_radius = 0.48
+	pila.bottom_radius = 0.55
+	pila.height = 0.3
+	pila.radial_segments = 10
+	_malla(pila, _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25)), a_3d(p, 0.15))
+	var agua := CylinderMesh.new()
+	agua.top_radius = 0.38
+	agua.bottom_radius = 0.38
+	agua.height = 0.02
+	_malla(agua, _material(Color("#81bbad"), 0.45), a_3d(p, 0.31))
+	var luz := OmniLight3D.new()
+	luz.light_color = Color("#81bbad")
+	luz.light_energy = 0.9
+	luz.omni_range = 2.4
+	luz.position = a_3d(p, 0.8)
+	sala.add_child(luz)
+
+
+func _sillares(r: Rect2) -> void:
+	## Ruinas del sendero: bloques tallados derrumbados, de alturas distintas.
+	var roca := _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25))
+	var columnas := maxi(1, roundi(r.size.x / 34.0))
+	var filas := maxi(1, roundi(r.size.y / 34.0))
+	for c in columnas:
+		for f in filas:
+			var alto := rng.randf_range(0.35, 1.1)
+			var en := r.position + Vector2((c + 0.5) * r.size.x / columnas, (f + 0.5) * r.size.y / filas)
+			var tam := Vector3(r.size.x / columnas * K * 0.95, alto, r.size.y / filas * K * 0.95)
+			_malla(_caja_mesh(tam), roca, a_3d(en, alto / 2.0)).rotation_degrees = Vector3(0, rng.randf_range(-6, 6), 0)
