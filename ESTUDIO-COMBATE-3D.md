@@ -143,3 +143,14 @@ El usuario notó que las salas no compartían estilo: las del Sendero con plano 
 Ahora el suelo 3D de todas las salas pasa por `camino_3d.gdshader`: del dibujo 2D de la sala solo conserva los **caminos de tierra**, recoloreados con una única paleta de día, y descarta hierba, sombras y rocas pintadas. Debajo queda siempre la misma hierba 3D. También se quitó la mancha oscura de sotobosque bajo los árboles, que solo tenían las salas con plano. La vista 2D no cambia.
 
 Sigue habiendo una diferencia de diseño, no de estilo: en las salas con plano el camino ocupa el pasillo entero, y en las demás es un sendero estrecho.
+
+## Terreno común para todas las salas (prueba en Paso del tronco caído y Linde)
+
+Para que todas las salas parezcan del mismo mundo, el terreno ya no se reinterpreta desde el dibujo 2D de cada generador. `realtime/terreno_3d.gd` lo construye siempre igual a partir de lo que todas las salas comparten: dónde se puede caminar (`FIELD` menos los muros de la sala) y sus puertas (llegada y salidas).
+
+- **Montículo de bosque con borde orgánico** alrededor de la zona caminable, que sigue plana a altura 0 (las reglas no cambian). Cada puerta abre un hueco hacia fuera de la sala.
+- **Árboles sobre el montículo**; donde un árbol alto taparía el suelo jugable que queda detrás, solo matorral bajo.
+- **Senderos calculados** (A* por el centro del suelo libre, suavizados) de la llegada a cada salida.
+- **Una sola hierba** (`terreno_3d.gdshader`) con manchas suaves, trébol, senderos de borde deshilachado y guijarros, en la rejilla de 32 px por metro.
+
+Solo se aplica a `SALAS_TERRENO = ["crossing", "edge"]` en `vista_3d.gd`, para comparar antes de extenderlo. Las demás salas siguen con el suelo anterior. Las 17 pruebas pasan.

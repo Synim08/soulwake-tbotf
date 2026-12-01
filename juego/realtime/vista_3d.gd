@@ -7,6 +7,11 @@ const CENTRO := Vector2(576, 328)  # centro de FIELD en arena.gd
 const ALTO_ROCA := 0.9
 const CAELAN_CENTRO := 32.33  # el cuadro de Caelan está centrado 32,33 px por encima del pie
 const D := "res://realtime/assets/diorama/"
+const Terreno = preload("res://realtime/terreno_3d.gd")
+## Salas con el terreno nuevo (montículo de bosque y senderos calculados), en prueba antes de extenderlo.
+const SALAS_TERRENO := ["crossing", "edge"]
+var terreno := {}  # datos de terreno_3d.gd de la sala actual; vacío si la sala usa el suelo anterior
+var plano_caminos: MeshInstance3D  # los caminos 2D proyectados; se ocultan con el terreno nuevo
 ## Cámara que sigue a Caelan, como en la muestra del diorama. Con perspectiva, ver la sala
 ## entera obliga a alejarla tanto que los personajes quedan diminutos; así se ve ~80 % del ancho.
 const CAMARA_DESDE := Vector3(0, 19.0, 16.5)
@@ -77,7 +82,7 @@ func _ready() -> void:
 	var suelo := Node2D.new()
 	suelo.draw.connect(func() -> void: arena._draw_route_ground_on(suelo))
 	vp_suelo = _subvista(suelo, SubViewport.UPDATE_ONCE)
-	_plano_de_arena(vp_suelo, 0.005, false)
+	plano_caminos = _plano_de_arena(vp_suelo, 0.005, false)
 	var capa := CanvasLayer.new()
 	add_child(capa)
 	textos = Node2D.new()
@@ -96,7 +101,7 @@ func _subvista(lienzo: Node2D, modo: SubViewport.UpdateMode) -> SubViewport:
 	return vp
 
 
-func _plano_de_arena(vp: SubViewport, altura: float, sin_luz: bool) -> void:
+func _plano_de_arena(vp: SubViewport, altura: float, sin_luz: bool) -> MeshInstance3D:
 	## Un plano que cubre la arena exactamente: cada píxel 2D cae sobre su punto del suelo 3D.
 	var plano := PlaneMesh.new()
 	plano.size = Vector2(1152, 768) * K
@@ -119,6 +124,7 @@ func _plano_de_arena(vp: SubViewport, altura: float, sin_luz: bool) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = a_3d(Vector2(576, 384), altura)
 	add_child(mi)
+	return mi
 
 
 func _tex(nombre: String) -> Texture2D:
@@ -189,10 +195,13 @@ func _construir_sala() -> void:
 	sala = Node3D.new()
 	add_child(sala)
 	rng.seed = hash("%s|%s" % [arena.zone, arena.layout_seed])  # la decoración no cambia al abrir un mojón
-	var suelo := PlaneMesh.new()
-	suelo.size = Vector2(70, 50)
-	_malla(suelo, _triplanar("hierba", Vector3.ONE * 0.5), Vector3.ZERO)
 	var plan := _plan_sendero()
+	terreno = _terreno(plan, solidos) if arena.zone in SALAS_TERRENO else {}
+	plano_caminos.visible = terreno.is_empty()
+	if terreno.is_empty():
+		var suelo := PlaneMesh.new()
+		suelo.size = Vector2(70, 50)
+		_malla(suelo, _triplanar("hierba", Vector3.ONE * 0.5), Vector3.ZERO)
 	var hechos: Array[Rect2] = []
 	if not plan.is_empty():
 		hechos = _sala_del_sendero(plan)
@@ -213,8 +222,12 @@ func _construir_sala() -> void:
 			_masa_de_bosque(r)  # las masas grandes son bosque, no piedra
 		else:
 			_rocas(r)
-	_bosque_alrededor()
-	_matas(solidos)
+	if terreno.is_empty():
+		_bosque_alrededor()
+		_matas(solidos)
+	else:
+		_bosque_del_terreno()
+		_matas(solidos, func(p: Vector2) -> bool: return Terreno.altura_en(terreno, p) < 0.02)
 	_memoria_de_la_guerra(_huecos_para_memoria(plan, solidos))
 
 
@@ -228,6 +241,9 @@ func _sala_del_sendero(plan: Dictionary) -> Array[Rect2]:
 	for w: Array in plan.walls:
 		var r := Rect2(w[0], w[1], w[2], w[3])
 		if r in coberturas:
+			continue
+		if not terreno.is_empty():
+			hechos.append(r)
 			continue
 		_masa_de_bosque(r)
 		hechos.append(r)
@@ -295,14 +311,14 @@ func _masa_de_bosque(r: Rect2) -> void:
 				_arbol(p)
 
 
-func _arbol(p: Vector2) -> void:
+func _arbol(p: Vector2, suelo := 0.0) -> void:
 	var tronco := CylinderMesh.new()
 	tronco.top_radius = 0.2
 	tronco.bottom_radius = 0.32
 	tronco.height = 3.0
 	tronco.radial_segments = 7
-	_malla(tronco, _triplanar("corteza", Vector3.ONE * 0.5), a_3d(p, 1.5))
-	_copas(p, 3.0, 3, 1.0)
+	_malla(tronco, _triplanar("corteza", Vector3.ONE * 0.5), a_3d(p, suelo + 1.5))
+	_copas(p, suelo + 3.0, 3, 1.0)
 
 
 func _copas(p: Vector2, altura: float, cuantas: int, escala: float) -> void:
@@ -328,7 +344,7 @@ func _bosque_alrededor() -> void:
 		_arbol(p)
 
 
-func _matas(solidos: Array[Rect2]) -> void:
+func _matas(solidos: Array[Rect2], permitido := Callable()) -> void:
 	for nombre in ["mata", "flor_blanca", "flor_amarilla"]:
 		var tex := _tex(nombre)
 		var q := QuadMesh.new()
@@ -348,6 +364,8 @@ func _matas(solidos: Array[Rect2]) -> void:
 		var puestos: Array[Vector3] = []
 		for i in (260 if nombre == "mata" else 60):
 			var p := Vector2(rng.randf_range(20, 1130), rng.randf_range(70, 600))
+			if permitido.is_valid() and not permitido.call(p):
+				continue
 			if not solidos.any(func(r: Rect2) -> bool: return r.grow(8).has_point(p)):
 				puestos.append(a_3d(p))
 		mm.instance_count = puestos.size()
@@ -1051,3 +1069,78 @@ func _cuerpo_dibujado(s: Sprite3D, index: int, enemigo: Dictionary, tipo: String
 	s.scale = Vector3.ONE
 	s.position = a_3d(enemigo.position, (PIE_EN_LIENZO.y - LIENZO_CUERPO.y / 2.0) * K)
 	s.modulate = Color(2.2, 2.2, 2.2) if float(enemigo.get("hit_flash", 0.0)) > 0.0 else Color.WHITE
+
+
+# --- Terreno nuevo: igual para todas las salas ---
+func _puertas(plan: Dictionary) -> Array[Vector2]:
+	## La llegada primero; después, cada salida que la sala muestra.
+	var puertas: Array[Vector2] = [arena.Zones.ARRIVAL]
+	if not plan.is_empty():
+		puertas.append(Vector2(plan.river[0], plan.river[1]))
+		if arena._forest_next_zone().is_empty():
+			puertas.append(Vector2(plan.edge[0], plan.edge[1]))
+	else:
+		puertas.append(arena.Zones.NEXT_GATE)
+		if arena.zone == arena.Zones.EDGE and arena.trial_enabled:
+			puertas.append(arena._ruins_gate())
+	return puertas
+
+
+func _terreno(plan: Dictionary, solidos: Array[Rect2]) -> Dictionary:
+	var muros: Array[Rect2] = []
+	var obstaculos: Array[Rect2] = []
+	var coberturas: Array = plan.get("covers", [])
+	for r in solidos:
+		var es_muro := false
+		for w: Array in plan.get("walls", []):
+			if Rect2(w[0], w[1], w[2], w[3]) == r and not coberturas.has(w):
+				es_muro = true
+		if es_muro:
+			muros.append(r)
+		else:
+			obstaculos.append(r)
+	var datos := Terreno.construir(arena.FIELD, muros, obstaculos, _puertas(plan), hash(clave_sala))
+	var mi := MeshInstance3D.new()
+	mi.mesh = Terreno.malla(datos, K, CENTRO)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://realtime/terreno_3d.gdshader")
+	m.set_shader_parameter("hierba", _tex("hierba"))
+	m.set_shader_parameter("caminos", ImageTexture.create_from_image(datos.caminos))
+	var ruido := NoiseTexture2D.new()
+	ruido.seamless = true
+	ruido.noise = FastNoiseLite.new()
+	m.set_shader_parameter("ruido", ruido)
+	m.set_shader_parameter("k", K)
+	m.set_shader_parameter("centro", CENTRO)
+	mi.material_override = m
+	sala.add_child(mi)
+	return datos
+
+
+func _bosque_del_terreno() -> void:
+	## Árboles sobre el montículo, más densos cuanto más lejos del suelo llano; matorral bajo en el
+	## borde de delante para no tapar el combate.
+	var distancia: PackedInt32Array = terreno.distancia
+	for y in range(0, Terreno.FILAS, 3):
+		for x in range(0, Terreno.COLUMNAS, 3):
+			var c := Vector2i(x + rng.randi_range(0, 2), y + rng.randi_range(0, 2))
+			if c.x >= Terreno.COLUMNAS or c.y >= Terreno.FILAS:
+				continue
+			var d: int = distancia[c.y * Terreno.COLUMNAS + c.x]
+			var p := Terreno.centro(c)
+			var suelo := Terreno.altura_en(terreno, p)
+			# un árbol alto taparía el suelo llano que queda detrás (más arriba en pantalla): ahí solo matorral
+			var delante: bool = p.y > arena.FIELD.end.y - 20.0 or _tapa_suelo(p)
+			if d >= 3 and d <= 9 and not delante and rng.randf() < 0.55:
+				_arbol(p, suelo)
+			elif d >= 1 and d <= 3 and rng.randf() < (0.7 if delante else 0.35):
+				_copas(p, suelo + 0.3, 1, 0.55)  # sotobosque en el borde
+
+
+func _tapa_suelo(p: Vector2) -> bool:
+	var abierto: PackedByteArray = terreno.abierto
+	for paso in range(1, 14):
+		var c := Terreno.celda(p - Vector2(0, paso * Terreno.CELDA))
+		if c.y >= 0 and c.x >= 0 and c.x < Terreno.COLUMNAS and abierto[c.y * Terreno.COLUMNAS + c.x] == 1:
+			return true
+	return false
