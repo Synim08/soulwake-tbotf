@@ -6,7 +6,8 @@ render_mode cull_disabled;
 uniform sampler2D textura : source_color, filter_nearest;
 uniform vec4 papel : source_color = vec4(0.851, 0.796, 0.690, 1.0);  // hueso
 uniform float margen = 2.6;  // en píxeles de la textura
-uniform vec4 tinte = vec4(1.0);  // el destello al recibir un golpe
+uniform vec4 tinte = vec4(1.0);
+uniform float negativo = 0.0;  // el destello al recibir un golpe: la figura en negativo, papel dentro y tinta fuera
 uniform vec4 tinta : source_color = vec4(0.165, 0.110, 0.133, 1.0);  // sepia hacia ciruela
 
 void fragment() {
@@ -17,7 +18,7 @@ void fragment() {
 		vec2 uno = 2.0 / vec2(textureSize(textura, 0));  // dos píxeles: uno solo no se ve desde la cámara
 		float borde = min(min(texture(textura, UV + vec2(uno.x, 0.0)).a, texture(textura, UV - vec2(uno.x, 0.0)).a),
 			min(texture(textura, UV + vec2(0.0, uno.y)).a, texture(textura, UV - vec2(0.0, uno.y)).a));
-		ALBEDO = borde < 0.5 ? tinta.rgb : t.rgb * tinte.rgb;
+		ALBEDO = borde < 0.5 ? tinta.rgb : mix(t.rgb * tinte.rgb, papel.rgb * 1.1, negativo);
 	} else {
 		float cerca = 0.0;
 		for (int i = 0; i < 8; i++) {
@@ -27,7 +28,7 @@ void fragment() {
 		if (cerca < 0.5) {
 			discard;
 		}
-		ALBEDO = papel.rgb;
+		ALBEDO = mix(papel.rgb, tinta.rgb, negativo);
 	}
 	ROUGHNESS = 1.0;
 }

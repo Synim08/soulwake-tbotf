@@ -2166,6 +2166,9 @@ func _pulse_reaches(origin: Vector2, point: Vector2) -> bool:
 	var offset := point - origin
 	return offset.length() <= PULSE_REACH and aim.dot(offset.normalized()) >= 0.5 and not _path_blocked(origin, point)
 
+func pulse_color() -> Color:
+	return Color("91d8fa") if _level_upgrade(Upgrade.WATER_PULSE) else Color("ff9b58") if _level_upgrade(Upgrade.EMBER_PULSE) else Color(0.42, 0.94, 0.90)
+
 func _pulse_origin() -> Vector2:
 	return player if remote_pulse_origin == Vector2.INF else remote_pulse_origin
 
@@ -4431,7 +4434,7 @@ func _draw() -> void:
 func _draw_ground_marks_back() -> void:
 	_draw_fire_trial()
 	_draw_weaver_threads()
-	if not run_progress.is_empty():
+	if not run_progress.is_empty() and lienzo == self:  # en 3D son fichas de papel (vista_3d.gd)
 		for drop: Array in run_progress.drops:
 			if drop[3] == zone:
 				var at := Vector2(float(drop[1]), float(drop[2]))
@@ -4507,14 +4510,16 @@ func _draw_ground_marks_front() -> void:
 		if spark.get("heavy_interrupt", false):
 			var remaining := clampf(float(spark.time) / INTERRUPT_FLASH_DURATION, 0.0, 1.0)
 			_draw_interrupt_crack(spark.position, remaining, 10.0 * (1.0 - remaining) + 2.0)
+		if lienzo != self:
+			continue  # en 3D el golpe es un borrón de tinta con confeti (vista_3d.gd, _impactos)
 		var alpha := clampf(float(spark.time) / HIT_FLASH_DURATION, 0.0, 1.0)
 		var center: Vector2 = spark.position
 		lienzo.draw_arc(center, 23.0 + (1.0 - alpha) * 7.0, 0.0, TAU, 22, Color(1, 1, 1, alpha * 0.85), 2.0, true)
 	_draw_player()
-	if pulse_time > 0.0:
+	if pulse_time > 0.0 and lienzo == self:  # en 3D es un frente de aguada (vista_3d.gd)
 		var progress := 1.0 - pulse_time / PULSE_DURATION
 		var angle := pulse_direction.angle()
-		var wave_color := Color("91d8fa") if _level_upgrade(Upgrade.WATER_PULSE) else Color("ff9b58") if _level_upgrade(Upgrade.EMBER_PULSE) else Color(0.42, 0.94, 0.90)
+		var wave_color := pulse_color()
 		lienzo.draw_arc(_pulse_origin(), PULSE_REACH, angle - PI / 3.0, angle + PI / 3.0, 32, Color(wave_color, 0.42 * (1.0 - progress)), 2.0, true)
 		lienzo.draw_arc(_pulse_origin(), lerpf(23.0, PULSE_REACH, progress), angle - PI / 3.0, angle + PI / 3.0, 24, Color(wave_color, 1.0 - progress), 4.0, true)
 

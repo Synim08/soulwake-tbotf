@@ -45,7 +45,9 @@ var rng := RandomNumberGenerator.new()
 var marcas: Node2D  # avisos, salidas y anillos: el mismo dibujo 2D, proyectado sobre el suelo
 var vp_suelo: SubViewport  # arte del suelo de la sala (caminos), se pinta una vez por sala
 var textos: Node2D  # números de daño, «!», barras de vida: encima del 3D, siguiendo a cada cuerpo
-var arma: ImmediateMesh  # espada y estela, con volumen: el filo barre en el plano del suelo
+var arma: ImmediateMesh  # la espada, con volumen: el filo barre en el plano del suelo
+var estela: ImmediateMesh  # la pincelada que deja el filo (pincelada.gdshader)
+var pincel: ShaderMaterial
 
 
 static func a_3d(p: Vector2, altura := 0.0) -> Vector3:
@@ -75,6 +77,14 @@ func _ready() -> void:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	estela = ImmediateMesh.new()
+	pincel = ShaderMaterial.new()
+	pincel.shader = load("res://realtime/pincelada.gdshader")
+	var trazo := MeshInstance3D.new()
+	trazo.mesh = estela
+	trazo.material_override = pincel
+	trazo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(trazo)
 	marcas = Node2D.new()
 	marcas.draw.connect(func() -> void:
 		arena.ground_labels.clear()
@@ -224,6 +234,7 @@ func _construir_sala() -> void:
 	if clave == clave_sala:
 		return
 	clave_sala = clave
+	donde_disparos.clear()  # los escupitajos de la sala anterior no dejan mancha en esta
 	vp_suelo.render_target_update_mode = SubViewport.UPDATE_ONCE  # caminos de la sala nueva
 	vp_suelo.get_child(0).queue_redraw()
 	if is_instance_valid(sala):
@@ -434,9 +445,12 @@ func _process(_delta: float) -> void:
 	_caelan()
 	_enemigos()
 	_disparos()
+	_ola()
+	_botin()
 	_avisos()
 	_arma()
 	_seguir(1.0 - exp(-_delta * 4.0))
+	_impactos(_delta)
 	marcas.queue_redraw()
 	textos.queue_redraw()
 
@@ -483,11 +497,61 @@ func _caelan() -> void:
 	caelan.frame = origen.frame
 	caelan.modulate = origen.modulate
 	var cuadro := origen.sprite_frames.get_frame_texture(origen.animation, origen.frame)
-	_borde_de_papel(caelan, cuadro.atlas if cuadro is AtlasTexture else cuadro, origen.modulate)
+	var destello := origen.modulate.r > 1.2  # el parpadeo de la invulnerabilidad
+	_borde_de_papel(caelan, cuadro.atlas if cuadro is AtlasTexture else cuadro, Color.WHITE if destello else origen.modulate)
+	if caelan.material_override is ShaderMaterial:  # en la maqueta, el parpadeo es el negativo de papel
+		(caelan.material_override as ShaderMaterial).set_shader_parameter("negativo", 1.0 if destello else 0.0)
 	caelan.pixel_size = K * origen.scale.x
 	caelan.position = a_3d(arena.player, CAELAN_CENTRO * K)
+	caelan.rotation = Vector3.ZERO
 	peana_caelan.visible = _es_maqueta()
 	peana_caelan.position = a_3d(arena.player, 0.015)
+	_efectos_de_caelan()
+
+
+# --- Caelan (D35): daño en tinta roja, caída del recortable y poción en aguada verde ---
+var dolor_previo := 0.0
+var temblor := 1.0  # segundos desde el último golpe recibido
+var bebia := false
+
+
+func _efectos_de_caelan() -> void:
+	var delta := get_process_delta_time()
+	if arena.hurt_visual_time > dolor_previo + 0.001:  # acaba de recibir un golpe
+		temblor = 0.0
+		_mancha_pasajera(arena.player, 64.0, Color("#c42b3c"), Color("#6b1020"), 0.12, 0.5, 0.6)
+	dolor_previo = arena.hurt_visual_time
+	temblor += delta
+	if temblor < 0.25:  # el recortable tiembla sobre su peana
+		caelan.position.x += sin(temblor * 95.0) * 0.05 * (1.0 - temblor / 0.25)
+	var cayendo: bool = arena.is_falling() or (arena.combat.status == "lost" and arena.combat.hp <= 0)
+	if cayendo and _es_maqueta():  # se tumba de espaldas sobre su bisagra, como un recortable
+		var avance := clampf(arena.fall_visual_time / arena.FALL_VISUAL_DURATION, 0.0, 1.0)
+		var giro := deg_to_rad(84.0) * avance * avance
+		var alto := CAELAN_CENTRO * K
+		caelan.position = a_3d(arena.player) + Vector3(0, cos(giro) * alto, -sin(giro) * alto)
+		caelan.rotation.x = -giro
+	var bebe: bool = arena.combat.is_drinking()
+	if bebe and not bebia:
+		var dura: float = arena.combat.POTION_DRINK_TIME
+		_mancha_pasajera(arena.player, 58.0, Color("#8fd19a"), Color("#2f7a52"), dura, 0.25, 0.5)
+		_motas(a_3d(arena.player, 0.5), 1.0, Color("#c8f5b4"), 0.9, 0.0)
+	bebia = bebe
+
+
+func _mancha_pasajera(en: Vector2, diametro: float, aguada: Color, pigmento: Color, crece: float, dura: float, seca: float) -> void:
+	## Una mancha que se abre, se queda un momento y se seca encogiéndose.
+	var mancha := _mancha(en, diametro, randf_range(0.0, 50.0))
+	var m: ShaderMaterial = mancha.material_override
+	m.set_shader_parameter("aguada", aguada)
+	m.set_shader_parameter("pigmento", pigmento)
+	m.set_shader_parameter("progreso", 0.0)
+	var t := mancha.create_tween()
+	var pintar := func(v: float) -> void: m.set_shader_parameter("progreso", v)
+	t.tween_method(pintar, 0.0, 1.0, crece).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_interval(dura)
+	t.tween_method(pintar, 1.0, 0.0, seca).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	t.tween_callback(mancha.queue_free)
 
 
 func _enemigos() -> void:
@@ -524,8 +588,15 @@ func _enemigos() -> void:
 			_cuerpo_dibujado(cuerpo, index, enemigo, tipo)
 		else:
 			_slime(cuerpo, index, enemigo)
+		var golpeado := float(enemigo.get("hit_flash", 0.0)) > 0.0
+		if golpeado and tonos.has(index):
+			cuerpo.modulate = tonos[index]  # en la maqueta, el destello es el negativo de papel
 		_borde_de_papel(cuerpo, cuerpo.texture, cuerpo.modulate)
-		if float(enemigo.get("hit_flash", 0.0)) <= 0.0:
+		if cuerpo.material_override is ShaderMaterial:
+			(cuerpo.material_override as ShaderMaterial).set_shader_parameter("negativo", 1.0 if golpeado else 0.0)
+		elif golpeado:
+			cuerpo.modulate = Color(2.2, 2.2, 2.2)  # fuera de la maqueta, el destello blanco de siempre
+		if not golpeado:
 			tonos[index] = cuerpo.modulate
 
 
@@ -623,13 +694,13 @@ func _florecer(en: Vector2, index: int, animado: bool) -> void:
 	_motas(a_3d(en, _suelo_en(en) + 0.2), grande)
 
 
-func _motas(en: Vector3, grande: float) -> void:
-	## Una sola bocanada de motas turquesa que sube y se apaga.
+func _motas(en: Vector3, grande: float, color := VORTICE, vida := 1.9, explosion := 0.55) -> void:
+	## Una sola bocanada de motas (turquesa del Vórtice si no se dice otra cosa) que sube y se apaga.
 	var p := GPUParticles3D.new()
 	p.one_shot = true
-	p.explosiveness = 0.55
+	p.explosiveness = explosion
 	p.amount = int(22 * grande)
-	p.lifetime = 1.9
+	p.lifetime = vida
 	p.position = en
 	var q := QuadMesh.new()
 	q.size = Vector2(0.07, 0.07)
@@ -638,7 +709,7 @@ func _motas(en: Vector3, grande: float) -> void:
 	mq.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mq.vertex_color_use_as_albedo = true
 	mq.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mq.albedo_color = Color(VORTICE.r * 1.6, VORTICE.g * 1.6, VORTICE.b * 1.6)
+	mq.albedo_color = Color(color.r * 1.6, color.g * 1.6, color.b * 1.6)
 	q.material = mq
 	p.draw_pass_1 = q
 	var pm := ParticleProcessMaterial.new()
@@ -727,25 +798,176 @@ func _centinela(s: Sprite3D, enemigo: Dictionary) -> void:
 	s.modulate = Color(2.2, 2.2, 2.2) if float(enemigo.get("hit_flash", 0.0)) > 0.0 else Color.WHITE
 
 
+func _ficha(forma: int, color: Color, tam: float) -> MeshInstance3D:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://realtime/ficha_papel.gdshader")
+	m.set_shader_parameter("forma", forma)
+	m.set_shader_parameter("color", color)
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * tam
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+var donde_disparos: Array[Vector2] = []  # dónde estaban los escupitajos el cuadro anterior
+
+
 func _disparos() -> void:
+	## Gotas de papel recortado; al caer o chocar dejan una mancha verde que se seca.
 	while disparos.size() < arena.projectiles.size():
-		var mi := MeshInstance3D.new()
-		var esfera := SphereMesh.new()
-		esfera.radius = 0.12
-		esfera.height = 0.24
-		mi.mesh = esfera
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("77c493")
-		m.emission_enabled = true
-		m.emission = Color("77c493")
-		m.emission_energy_multiplier = 2.0
-		mi.material_override = m
-		add_child(mi)
-		disparos.append(mi)
+		disparos.append(_ficha(0, Color("77c493"), 0.3))
+	var ahora: Array[Vector2] = []
 	for i in disparos.size():
 		disparos[i].visible = i < arena.projectiles.size()
 		if disparos[i].visible:
-			disparos[i].position = a_3d(arena.projectiles[i].position, 0.5)
+			var en: Vector2 = arena.projectiles[i].position
+			disparos[i].position = a_3d(en, 0.5)
+			ahora.append(en)
+	for antes in donde_disparos:
+		if ahora.all(func(p: Vector2) -> bool: return p.distance_to(antes) > 40.0):
+			_mancha_pasajera(antes, 34.0, Color("#77c493"), Color("#2f6a4a"), 0.1, 0.6, 0.5)
+	donde_disparos = ahora
+
+
+# --- Pulso de maná y botín (D35) ---
+var ola: MeshInstance3D
+var pulso_previo := 0.0
+var fichas: Array[MeshInstance3D] = []
+
+
+func _ola() -> void:
+	if not is_instance_valid(ola):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://realtime/ola_aguada.gdshader")
+		ola = MeshInstance3D.new()
+		ola.mesh = PlaneMesh.new()
+		ola.material_override = m
+		ola.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(ola)
+	ola.visible = arena.pulse_time > 0.0
+	if arena.pulse_time > pulso_previo + 0.001:  # empieza un pulso: saltan tiras de papel hacia delante
+		_confeti(a_3d(arena._pulse_origin(), 0.3), arena.pulse_direction, false)
+	pulso_previo = arena.pulse_time
+	if not ola.visible:
+		return
+	var avance: float = 1.0 - arena.pulse_time / arena.PULSE_DURATION
+	var alcance: float = arena.PULSE_REACH
+	var origen: Vector2 = arena._pulse_origin()
+	(ola.mesh as PlaneMesh).size = Vector2.ONE * alcance * 2.0 * K
+	ola.position = a_3d(origen, _suelo_en(origen) + 0.025)
+	var m: ShaderMaterial = ola.material_override
+	m.set_shader_parameter("alcance", alcance)
+	m.set_shader_parameter("frente", lerpf(23.0, alcance, avance))
+	m.set_shader_parameter("rumbo", Vector2(arena.pulse_direction).normalized())
+	m.set_shader_parameter("alfa", 1.0 - smoothstep(0.7, 1.0, avance))
+	m.set_shader_parameter("aguada", arena.pulse_color())
+
+
+func _botin() -> void:
+	## La experiencia que suelta cada enemigo: fichas de papel en rombo que flotan y giran.
+	var aqui: Array[Vector2] = []
+	if not arena.run_progress.is_empty():
+		for drop: Array in arena.run_progress.drops:
+			if drop[3] == arena.zone:
+				aqui.append(Vector2(float(drop[1]), float(drop[2])))
+	while fichas.size() < aqui.size():
+		fichas.append(_ficha(1, Color("a6efc4"), 0.34))
+	var reloj := Time.get_ticks_msec() / 1000.0
+	for i in fichas.size():
+		fichas[i].visible = i < aqui.size()
+		if fichas[i].visible:
+			var fase := float(i) * 1.7
+			fichas[i].position = a_3d(aqui[i], 0.35 + 0.06 * sin(reloj * 2.6 + fase))
+			fichas[i].scale.x = maxf(0.15, absf(cos(reloj * 1.8 + fase)))  # gira como un papel colgado
+
+
+# --- Impactos (D35): borrón de tinta, confeti de papel y golpe de mesa ---
+var golpe_mesa := 1.0  # segundos desde el último golpe pesado; la maqueta bota un instante
+
+
+func _impactos(delta: float) -> void:
+	for chispa in arena.impact_sparks:
+		if chispa.has("vista"):
+			continue
+		chispa["vista"] = true  # marca de la vista: cada golpe se pinta una sola vez
+		var pesado: bool = arena.attack_heavy
+		var en := a_3d(chispa.position, 0.45)
+		_borron(en, pesado)
+		_confeti(en, arena.attack_direction, pesado)
+		if pesado and _es_maqueta():
+			golpe_mesa = 0.0
+	golpe_mesa += delta
+	# la mesa cede y rebota: el encuadre baja y vuelve (v_offset no toca el seguimiento)
+	camara.v_offset = 0.09 * exp(-golpe_mesa * 14.0) * cos(golpe_mesa * 48.0) if golpe_mesa < 0.35 else 0.0
+
+
+func _borron(en: Vector3, pesado: bool) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://realtime/borron_tinta.gdshader")
+	m.set_shader_parameter("semilla", randf_range(0.0, 40.0))
+	m.set_shader_parameter("rayos", 9.0 if pesado else 7.0)
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * (1.25 if pesado else 0.85)
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = en
+	add_child(mi)
+	var t := mi.create_tween()
+	t.tween_method(func(v: float) -> void: m.set_shader_parameter("vida", v), 0.0, 1.0, 0.3 if pesado else 0.22)
+	t.tween_callback(mi.queue_free)
+
+
+func _confeti(en: Vector3, direccion: Vector2, pesado: bool) -> void:
+	## Recortes de papel y algún pétalo que saltan del golpe y caen girando.
+	var p := GPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = 10 if pesado else 6
+	p.lifetime = 0.75
+	p.position = en
+	var q := QuadMesh.new()
+	q.size = Vector2(0.16, 0.11)
+	var mq := StandardMaterial3D.new()
+	mq.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mq.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mq.vertex_color_use_as_albedo = true
+	mq.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material = mq
+	p.draw_pass_1 = q
+	var pm := ParticleProcessMaterial.new()
+	var hacia := a_3d(direccion * 100.0 + CENTRO) - a_3d(CENTRO)
+	pm.direction = (hacia.normalized() + Vector3.UP * 1.2).normalized()
+	pm.spread = 55
+	pm.initial_velocity_min = 2.2
+	pm.initial_velocity_max = 3.6 if pesado else 3.0
+	pm.gravity = Vector3(0, -9.0, 0)
+	pm.damping_min = 1.5
+	pm.damping_max = 3.0
+	pm.angle_min = -180
+	pm.angle_max = 180
+	pm.angular_velocity_min = -720
+	pm.angular_velocity_max = 720
+	pm.scale_min = 0.8
+	pm.scale_max = 1.5
+	var colores := Gradient.new()  # hueso, con algún pétalo magenta y turquesa
+	colores.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	colores.set_color(0, PAPEL)
+	colores.set_offset(1, 0.7)
+	colores.set_color(1, MAGENTA)
+	colores.add_point(0.88, VORTICE)
+	var gt := GradientTexture1D.new()
+	gt.gradient = colores
+	pm.color_initial_ramp = gt
+	p.process_material = pm
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.restart()
 
 
 # --- Avisos de ataque a tinta (D35) ---
@@ -902,6 +1124,7 @@ func _cuadrilatero(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3, ca: Color
 
 func _arma() -> void:
 	arma.clear_surfaces()
+	estela.clear_surfaces()
 	var vista: Node2D = arena.caelan_view
 	var atacando: bool = arena.combat.status == "active" and arena.attack_time > 0.0 and arena.combat.guard_break <= 0.0
 	if float(vista.sword_length) <= 0.0 and not atacando:
@@ -929,8 +1152,8 @@ func _arma() -> void:
 
 
 func _estela() -> void:
-	## La misma ventana y las mismas muestras que la estela 2D, pero como una superficie
-	## que barre el filo en horizontal, a la altura de la mano.
+	## La misma ventana y las mismas muestras que la estela 2D, pero como una pincelada de pincel
+	## seco que barre el filo en horizontal, a la altura de la mano.
 	var paso: int = 0 if arena.attack_heavy else maxi(1, arena.light_combo_step)
 	var transcurrido: float = arena.attack_duration - arena.attack_time
 	var rumbo: float = arena.attack_direction.angle()
@@ -940,23 +1163,22 @@ func _estela() -> void:
 	var cabeza := float(ventana.end)
 	if opacidad <= 0.001 or cabeza - inicio < 0.004:
 		return
+	pincel.set_shader_parameter("pesado", 1.0 if paso == 0 else 0.0)
+	var ancho := float(ventana.thick) * (2.8 if paso == 0 else 2.2)
 	var segmentos: int = arena.TRAIL_SEGMENTS
-	var anterior := []
+	estela.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in segmentos + 1:
 		var f := float(i) / float(segmentos)
 		var muestra: Dictionary = arena.sword_sample(paso, rumbo, lerpf(inicio, cabeza, f))
 		var mano := _mano(muestra.grip)
 		var largo := float(muestra.length)
-		var fuera := mano + _en_suelo(muestra.direction, largo)
-		var dentro := mano + _en_suelo(muestra.direction, largo - float(ventana.thick) * 2.2)
-		var intensidad: float = opacidad * arena._light_ease(f)
-		var calido := Color(1.6, 1.15, 0.6, 0.8 * intensidad) if paso == 0 else Color(1.6, 1.28, 0.78, 0.75 * intensidad)
-		var brillo := Color(1.8, 1.75, 1.4, 0.75 * intensidad)
-		var borde := mano + _en_suelo(muestra.direction, largo - 3.0)
-		if not anterior.is_empty():
-			_cuadrilatero(anterior[0], anterior[1], dentro, fuera, anterior[2], calido)
-			_cinta(anterior[3], borde, maxf(1.2, float(ventana.thick) * 0.35 * f), brillo)
-		anterior = [dentro, fuera, calido, borde]
+		var hacia: Vector2 = muestra.direction
+		estela.surface_set_color(Color(1, 1, 1, opacidad * arena._light_ease(f)))
+		estela.surface_set_uv(Vector2(f, 0.0))
+		estela.surface_add_vertex(mano + _en_suelo(hacia, largo - ancho))
+		estela.surface_set_uv(Vector2(f, 1.0))
+		estela.surface_add_vertex(mano + _en_suelo(hacia, largo + ancho * 0.3))  # el último 20 %: gotas
+	estela.surface_end()
 
 
 # --- Objetos del Sendero ---
