@@ -2,8 +2,9 @@ extends Control
 
 const Route = preload("res://realtime/exploration.tscn")
 const Store = preload("res://realtime/expedition_store.gd")
-const World = preload("res://scripts/expedition_world.gd")
-const VillageRules = preload("res://scripts/expedition_rules.gd")
+const Pueblo = preload("res://realtime/pueblo.gd")
+const Pueblo3D = preload("res://realtime/pueblo_3d.gd")
+const PANEL_HUD = preload("res://hud/assets/panel.svg")
 const Kits = preload("res://realtime/potion_kit.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
@@ -20,7 +21,7 @@ const MUTED := Color("b1beae")
 var store: Store
 var state: Dictionary = {}
 var route
-var world
+var pueblo: Pueblo  # el pueblo en tiempo real: Caelan, las casas y los carteles
 var village: Control
 var bank_label: Label
 var result_label: Label
@@ -37,12 +38,15 @@ var notice := ""
 var blocked := false
 var returning := false
 var slope_test_visible := false
+## Las Laderas quedan fuera de las expediciones mientras se termina el bosque (D35).
+var ascent_in_expeditions := false
 var generate_sendero := true
 var paired_spitters_enabled := true
 var enemy_prototypes_enabled := true
 var ice_trial_enabled := true
 var weaver_trial_enabled := true
 var layout_rng := RandomNumberGenerator.new()
+var pueblo_3d: Node3D  # el pueblo como maqueta (D35)
 
 func _ready() -> void:
 	layout_rng.randomize()
@@ -58,9 +62,20 @@ func _ready() -> void:
 	if state.is_empty():
 		blocked = not notice.is_empty()
 		state = Store.fresh()
-	slope_test_visible = slope_test_visible or OS.has_feature("editor") or OS.get_cmdline_user_args().has("--test-slope")
+	slope_test_visible = slope_test_visible or OS.get_cmdline_user_args().has("--test-slope")  # ya no aparece en el editor
 	_build_village()
 	_sync_village()
+	_mostrar_pueblo_3d(true)
+
+func _mostrar_pueblo_3d(activo: bool) -> void:
+	## La maqueta del pueblo existe solo mientras se ve el pueblo: dos entornos 3D a la vez chocarían.
+	if OS.get_cmdline_user_args().has("--test-mode"):
+		return
+	if activo and not is_instance_valid(pueblo_3d):
+		pueblo_3d = Pueblo3D.new(pueblo)
+		add_child(pueblo_3d)
+	elif not activo and is_instance_valid(pueblo_3d):
+		pueblo_3d.queue_free()
 
 func _build_village() -> void:
 	village = Control.new()
@@ -78,36 +93,30 @@ func _build_village() -> void:
 	skin.set_stylebox("disabled", "Button", _surface("202c26", "596354"))
 	village.theme = skin
 
-	var background := ColorRect.new()
-	background.color = Color("111e1a")
-	village.add_child(background)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	world = World.new()
-	world.name = "VillageMap"
-	world.village_preview = VillageRules.fresh()
-	world.slope_test_visible = slope_test_visible
-	world.interact.connect(func(target: String):
+	pueblo = Pueblo.new()
+	pueblo.name = "Pueblo"
+	pueblo.slope_test_visible = slope_test_visible
+	pueblo.interact.connect(func(target: String):
 		if target == "depart":
 			depart()
 		elif target == "slope_test":
 			start_slope_test()
 		elif target == "projects":
 			_open_botica())
-	village.add_child(world)
-	world.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	world.offset_left = 24
-	world.offset_top = 119
-	world.offset_right = -24
-	world.offset_bottom = -162
+	village.add_child(pueblo)
 
+	for marco in [Rect2(28, 22, 520, 92), Rect2(612, 24, 512, 58)]:  # el título y el almacén, legibles sobre la maqueta
+		var placa := Panel.new()
+		placa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		placa.add_theme_stylebox_override("panel", _surface("182a23", "655a44"))
+		_place(placa, marco)
 	var header := _label("Pueblo", 36, GOLD)
 	header.add_theme_font_override("font", DISPLAY)
 	_place(header, Rect2(44, 33, 520, 48))
 	bank_label = _label("", 21, INK)
 	bank_label.name = "Bank"
 	bank_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(bank_label, Rect2(630, 38, 478, 36))
+	_place(bank_label, Rect2(630, 35, 470, 36))
 	var instruction := _label("WASD / flechas para caminar · E para interactuar", 16, MUTED)
 	_place(instruction, Rect2(44, 76, 820, 26))
 
@@ -133,13 +142,13 @@ func _build_village() -> void:
 	botica_button.name = "Apothecary"
 	botica_button.text = "Botica de campaña"
 	botica_button.pressed.connect(_open_botica)
-	_place(botica_button, Rect2(852, 76, 256, 38))
+	_place(botica_button, Rect2(852, 92, 272, 44))
 	_build_botica_menu()
 	depart_button.grab_focus()
 
 func _build_botica_menu() -> void:
 	botica_menu = ColorRect.new()
-	botica_menu.color = Color(0.04, 0.09, 0.07, 0.86)
+	botica_menu.color = Color(0.06, 0.05, 0.045, 0.76)
 	village.add_child(botica_menu)
 	botica_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := Panel.new()
@@ -179,7 +188,7 @@ func _open_botica() -> void:
 	if is_instance_valid(route):
 		return
 	botica_menu.show()
-	world.enabled = false
+	pueblo.enabled = false
 	_sync_village()
 	var button: Button = kit_buttons[state.potion_kit] if state.botica else build_button
 	var focused := botica_back if button.disabled else button
@@ -187,7 +196,7 @@ func _open_botica() -> void:
 
 func _close_botica() -> void:
 	botica_menu.hide()
-	world.enabled = true
+	pueblo.enabled = true
 	_sync_village()
 	botica_button.grab_focus()
 
@@ -224,12 +233,17 @@ func select_kit(kit: String) -> bool:
 	_sync_village()
 	return saved
 
-func _surface(fill: String, border: String) -> StyleBoxFlat:
-	var surface := StyleBoxFlat.new()
-	surface.bg_color = Color(fill)
-	surface.border_color = Color(border)
-	surface.set_border_width_all(2)
-	surface.set_corner_radius_all(5)
+func _surface(fill: String, border: String) -> StyleBoxTexture:
+	## El marco de la HUD del juego (hud/assets/panel.svg); el borde indica el estado del botón.
+	var surface := StyleBoxTexture.new()
+	surface.texture = PANEL_HUD
+	surface.texture_margin_left = 16
+	surface.texture_margin_right = 16
+	surface.texture_margin_top = 16
+	surface.texture_margin_bottom = 16
+	surface.content_margin_left = 14
+	surface.content_margin_right = 14
+	surface.modulate_color = Color(border).lerp(Color.WHITE, 0.55)
 	return surface
 
 func _label(text: String, font_size: int, color: Color) -> Label:
@@ -267,8 +281,8 @@ func _sync_village() -> void:
 	depart_button.disabled = blocked or botica_menu.visible
 	counter_toggle.visible = generate_sendero and not active
 	counter_toggle.disabled = blocked or botica_menu.visible
-	world.village_preview.campaign.botica = state.botica
-	world.refresh()
+	pueblo.botica = state.botica
+	pueblo.refresh()
 	botica_button.text = "Botica · " + Kits.KITS[state.potion_kit].name if state.botica else "Botica de campaña"
 	build_button.visible = not state.botica
 	build_button.disabled = not _can_prepare() or int(state.bank) < Kits.BOTICA_COST
@@ -395,11 +409,13 @@ func start_slope_test() -> void:
 
 func _open_route(next: Node2D) -> void:
 	route = next
+	route.ascent_gate_open = ascent_in_expeditions or route.ascent_practice
 	route.route_changed.connect(_on_route_changed)
 	route.heavy_hint_seen = state.get("heavy_hint_seen", false)
 	route.heavy_hint_requested.connect(_show_heavy_hint)
-	world.enabled = false
+	pueblo.enabled = false
 	village.hide()
+	_mostrar_pueblo_3d(false)
 
 func _show_heavy_hint() -> void:
 	if state.get("heavy_hint_seen", false):
@@ -469,8 +485,9 @@ func _return_to_village() -> void:
 	route = null
 	returning = false
 	village.show()
-	world.enabled = true
-	world.refresh()
+	_mostrar_pueblo_3d(true)
+	pueblo.enabled = true
+	pueblo.refresh()
 	_sync_village()
 	depart_button.grab_focus()
 

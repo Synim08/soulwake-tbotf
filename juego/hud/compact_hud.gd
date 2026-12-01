@@ -27,6 +27,7 @@ const DEFAULT_STATE := {
 	"hp": 14, "max_hp": 38, "mp": 12, "max_mp": 22, "potions": 2,
 	"bag_used": 6, "bag_capacity": 12, "objective": "Investiga la resonancia",
 	"progress": "1/3", "hostile": true, "retreat_available": true,
+	"sp": 0, "max_sp": 0, "map_enabled": true,
 	"name": "Caelan", "level_text": "Nv. 5", "bag_label": "Mochila", "bag_risk": true, "potion_enabled": true, "retreat_text": "",
 	"materials": [{"name": "Madera", "amount": 4}, {"name": "Mineral", "amount": 2}, {"name": "Cristal", "amount": 1}]
 }
@@ -36,6 +37,7 @@ var _scale := 1.0
 var _built := false
 
 func _ready() -> void:
+	_add_stamina_row()
 	_prepare_theme()
 	_prepare_portrait()
 	$Hero/Potion.pressed.connect(func(): potion_requested.emit())
@@ -75,13 +77,13 @@ func _prepare_theme() -> void:
 	var warning := StyleBoxFlat.new()
 	warning.bg_color = Color("4a211d")
 	$Hero/LowHealth.add_theme_stylebox_override("normal", warning)
-	for node in [$Hero/HealthValue, $Hero/ManaValue]:
+	for node in [$Hero/HealthValue, $Hero/StaminaValue, $Hero/ManaValue]:
 		node.add_theme_font_override("font", UI_BOLD)
 		node.add_theme_color_override("font_shadow_color", Color("121b18"))
 		node.add_theme_constant_override("shadow_offset_x", 1)
 		node.add_theme_constant_override("shadow_offset_y", 1)
 	$Status/Hostile.add_theme_color_override("font_color", AMBER)
-	for pair in [[$Hero/Health, Color("a84434")], [$Hero/Mana, Color("368d83")]]:
+	for pair in [[$Hero/Health, Color("a84434")], [$Hero/Stamina, Color("6f8f4e")], [$Hero/Mana, Color("368d83")]]:
 		var background := StyleBoxFlat.new()
 		background.bg_color = Color("181b16")
 		background.border_color = Color("9c8259")
@@ -101,6 +103,14 @@ func _prepare_theme() -> void:
 	$Bag.icon = ICONS.bag
 	$Status/HostileIcon.texture = ICONS.warning
 	$Status/RetreatIcon.texture = ICONS.door
+
+func _add_stamina_row() -> void:
+	## Una fila más, copiando la de maná, para el combate en tiempo real.
+	for pair in [["ManaLabel", "StaminaLabel"], ["Mana", "Stamina"], ["ManaValue", "StaminaValue"]]:
+		var copy: Control = get_node("Hero/" + pair[0]).duplicate()
+		copy.name = pair[1]
+		$Hero.add_child(copy)
+	$Hero/StaminaLabel.text = "ESTAM."
 
 func _panel_style(tint: Color = Color.WHITE) -> StyleBoxTexture:
 	var style := StyleBoxTexture.new()
@@ -143,6 +153,8 @@ func set_state(data: Dictionary) -> void:
 	state.max_mp = _nonnegative_number(state.max_mp)
 	state.hp = clampf(_nonnegative_number(state.hp), 0.0, state.max_hp)
 	state.mp = clampf(_nonnegative_number(state.mp), 0.0, state.max_mp)
+	state.max_sp = _nonnegative_number(state.max_sp)
+	state.sp = clampf(_nonnegative_number(state.sp), 0.0, state.max_sp)
 	state.potions = int(_nonnegative_number(state.potions))
 	state.bag_capacity = int(_nonnegative_number(state.bag_capacity))
 	state.bag_used = int(_nonnegative_number(state.bag_used))
@@ -174,6 +186,13 @@ func _update_view() -> void:
 	$Hero/Mana.value = state.mp
 	$Hero/HealthValue.text = "%s/%s" % [_number(state.hp), _number(state.max_hp)]
 	$Hero/ManaValue.text = "%s/%s" % [_number(state.mp), _number(state.max_mp)]
+	var stamina: bool = state.max_sp > 0.0
+	for node in [$Hero/StaminaLabel, $Hero/Stamina, $Hero/StaminaValue]:
+		node.visible = stamina
+	$Hero/Stamina.max_value = maxf(1.0, state.max_sp)
+	$Hero/Stamina.value = state.sp
+	$Hero/StaminaValue.text = "%s/%s" % [_number(floorf(state.sp)), _number(state.max_sp)]
+	$Navigation/Map.visible = bool(state.map_enabled)
 	$Hero/Potion.text = "[Q] ×%d" % state.potions
 	$Hero/LowHealth.visible = state.max_hp > 0.0 and state.hp / state.max_hp <= 0.37
 	var health_background: StyleBoxFlat = $Hero/Health.get_theme_stylebox("background").duplicate()
@@ -236,19 +255,23 @@ func _layout() -> void:
 	var s := _scale
 	var margin := 32.0 * s
 	_apply_scale(s)
-	_place($Hero, Rect2(margin, margin, 440*s, 190*s))
+	var row: float = 31.0 if state.max_sp > 0.0 else 0.0
+	_place($Hero, Rect2(margin, margin, 440*s, (190+row)*s))
 	_place($Hero/Portrait, Rect2(22*s, 22*s, 109*s, 140*s))
 	_place($Hero/Portrait/Image, Rect2(5*s, 5*s, 99*s, 130*s))
 	_place($Hero/Name, Rect2(149*s, 23*s, 170*s, 36*s))
 	_place($Hero/Level, Rect2(330*s, 23*s, 88*s, 36*s))
 	_place($Hero/HealthLabel, Rect2(149*s, 75*s, 51*s, 26*s))
-	_place($Hero/ManaLabel, Rect2(149*s, 106*s, 51*s, 26*s))
+	_place($Hero/StaminaLabel, Rect2(149*s, 106*s, 51*s, 26*s))
+	_place($Hero/ManaLabel, Rect2(149*s, (106+row)*s, 51*s, 26*s))
 	_place($Hero/Health, Rect2(207*s, 78*s, 211*s, 24*s))
-	_place($Hero/Mana, Rect2(207*s, 109*s, 211*s, 24*s))
+	_place($Hero/Stamina, Rect2(207*s, 109*s, 211*s, 24*s))
+	_place($Hero/Mana, Rect2(207*s, (109+row)*s, 211*s, 24*s))
 	_place($Hero/HealthValue, Rect2(210*s, 78*s, 201*s, 24*s))
-	_place($Hero/ManaValue, Rect2(210*s, 109*s, 201*s, 24*s))
-	_place($Hero/Potion, Rect2(149*s, 140*s, 119*s, 32*s))
-	_place($Hero/LowHealth, Rect2(309*s, 142*s, 109*s, 28*s))
+	_place($Hero/StaminaValue, Rect2(210*s, 109*s, 201*s, 24*s))
+	_place($Hero/ManaValue, Rect2(210*s, (109+row)*s, 201*s, 24*s))
+	_place($Hero/Potion, Rect2(149*s, (140+row)*s, 119*s, 32*s))
+	_place($Hero/LowHealth, Rect2(309*s, (142+row)*s, 109*s, 28*s))
 	_place($Objective, Rect2(size.x-margin-410*s, margin, 410*s, 67*s))
 	var progress_font_size := maxi(14, roundi(22*s))
 	var measured_progress: float = UI_FONT.get_string_size(state.progress, HORIZONTAL_ALIGNMENT_LEFT, -1, progress_font_size).x
@@ -263,7 +286,7 @@ func _layout() -> void:
 	var retreat_left := 150.0 if state.hostile else 20.0
 	_place($Status/RetreatIcon, Rect2(retreat_left*s, 17*s, 24*s, 25*s))
 	_place($Status/Retreat, Rect2((retreat_left+31)*s, 10*s, (392-retreat_left-31)*s, 39*s))
-	var map_width := maxf(181*s, $Navigation/Map.get_combined_minimum_size().x)
+	var map_width: float = maxf(181*s, $Navigation/Map.get_combined_minimum_size().x) if $Navigation/Map.visible else -14*s
 	var menu_width := maxf(196*s, $Navigation/Menu.get_combined_minimum_size().x)
 	_place($Navigation, Rect2(margin, size.y-margin-64*s, map_width+14*s+menu_width, 64*s))
 	_place($Navigation/Map, Rect2(0, 0, map_width, 64*s))
@@ -278,9 +301,9 @@ func _apply_scale(s: float) -> void:
 		node.add_theme_font_size_override("font_size", roundi(31*s))
 	for node in [$Hero/Level, $Objective/Text, $Objective/Progress, $Navigation/Map, $Navigation/Menu, $Bag]:
 		node.add_theme_font_size_override("font_size", maxi(14, roundi(22*s)))
-	for node in [$Hero/HealthLabel, $Hero/ManaLabel, $Hero/LowHealth]:
+	for node in [$Hero/HealthLabel, $Hero/StaminaLabel, $Hero/ManaLabel, $Hero/LowHealth]:
 		node.add_theme_font_size_override("font_size", maxi(11, roundi(17*s)))
-	for node in [$Hero/HealthValue, $Hero/ManaValue]:
+	for node in [$Hero/HealthValue, $Hero/StaminaValue, $Hero/ManaValue]:
 		node.add_theme_font_size_override("font_size", maxi(12, roundi(18*s)))
 	for node in [$Hero/Potion, $Status/Hostile, $Status/Retreat]:
 		node.add_theme_font_size_override("font_size", maxi(13, roundi(20*s)))
@@ -327,7 +350,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		else:
 			menu_requested.emit()
 		get_viewport().set_input_as_handled()
-	elif event.physical_keycode == KEY_M or event.keycode == KEY_M:
+	elif (event.physical_keycode == KEY_M or event.keycode == KEY_M) and state.map_enabled:
 		map_requested.emit()
 		get_viewport().set_input_as_handled()
 	elif event.physical_keycode == KEY_Q or event.keycode == KEY_Q:

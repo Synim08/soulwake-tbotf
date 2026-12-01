@@ -39,6 +39,7 @@ var _mana_amount: Label
 var _player_mode: Label
 var _keyboard_controls: Label
 var _pad_controls: Label
+var _controls_box: Control  # los controles, solo en la pausa
 const KEYBOARD_CONTROLS := "WASD  mover  ·  Ratón  apuntar  ·  Izq.  ataque  ·  Der. / F  pesado  ·  Espacio  %s  ·  Q  poción  ·  R  pulso  ·  Esc  pausa"
 const PAD_CONTROLS := "Stick izq.  mover  ·  Stick der.  apuntar  ·  X  ataque  ·  Y  pesado  ·  LB  %s  ·  B  poción  ·  RB  pulso  ·  Start  pausa"
 var _potions: Label
@@ -94,6 +95,7 @@ func _build_board() -> void:
 	band.name = "CombatBoard"
 	band.color = Color("101e19")
 	_put(band, self, Rect2(0, 624, 1152, 144))
+	band.hide()  # sustituida por la HUD del juego (hud/compact_hud); los controles viven en la pausa
 	var edge := ColorRect.new()
 	edge.color = Color("8e744c")
 	_put(edge, band, Rect2(0, 0, 1152, 2))
@@ -139,17 +141,11 @@ func _build_board() -> void:
 	_active_upgrade = _label(encounter, "", Rect2(15, 52, 395, 17), 13, GOLD)
 	_active_upgrade.hide()
 
-	_label(band, "TECLADO", Rect2(23, 103, 90, 19), 14, GOLD, BOLD_FONT)
-	_keyboard_controls = _label(band, KEYBOARD_CONTROLS % "bloqueo",
-		Rect2(105, 103, 1027, 19), 15, MUTED)
-	_label(band, "MANDO", Rect2(23, 122, 90, 19), 14, GOLD, BOLD_FONT)
-	_pad_controls = _label(band, PAD_CONTROLS % "bloqueo",
-		Rect2(105, 122, 1027, 19), 15, MUTED)
 
 func _build_overlay() -> void:
 	_overlay = ColorRect.new()
 	_overlay.name = "PracticeMenu"
-	_overlay.color = Color(0.027, 0.062, 0.052, 0.79)
+	_overlay.color = Color(0.06, 0.05, 0.045, 0.76)  # penumbra neutra, como la HUD; antes tiraba a verde
 	_put(_overlay, self, Rect2(0, 0, 1152, 768))
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	var container := _panel(_overlay, "Modal", Rect2(316, 174, 520, 414))
@@ -158,6 +154,13 @@ func _build_overlay() -> void:
 	_modal_note = _label(container, "", Rect2(34, 68, 452, 58), 19, INK)
 	_modal_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modal_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_controls_box = Control.new()
+	_put(_controls_box, _overlay, Rect2(0, 0, 1152, 768))
+	_controls_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label(_controls_box, "TECLADO", Rect2(23, 650, 90, 19), 14, GOLD, BOLD_FONT)
+	_keyboard_controls = _label(_controls_box, KEYBOARD_CONTROLS % "bloqueo", Rect2(105, 650, 1027, 19), 15, MUTED)
+	_label(_controls_box, "MANDO", Rect2(23, 672, 90, 19), 14, GOLD, BOLD_FONT)
+	_pad_controls = _label(_controls_box, PAD_CONTROLS % "bloqueo", Rect2(105, 672, 1027, 19), 15, MUTED)
 	_resume = _button(container, "Resume", "Volver al claro", Rect2(58, 143, 404, 48))
 	_resume.pressed.connect(func(): resume_requested.emit())
 	_damage_option = _check(container, "ShowDamage", "Números de daño", Rect2(58, 203, 404, 43))
@@ -339,6 +342,7 @@ func _refresh_overlay() -> void:
 	var upgrade_prompt := _status == "active" and bool(_state.get("upgrade_pending", false))
 	var spring_prompt := _status == "active" and bool(_state.get("spring_open", false))
 	var altar_prompt := _status == "active" and bool(_state.get("altar_open", false))
+	_controls_box.visible = _paused and not finished and not upgrade_prompt and not spring_prompt and not altar_prompt
 	var choosing := upgrade_prompt or spring_prompt or altar_prompt
 	var show_overlay := _paused or finished or choosing
 	if not show_overlay:

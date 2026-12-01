@@ -6,6 +6,7 @@ signal heavy_hint_requested
 const Combat = preload("res://realtime/combat_state.gd")
 const Store = preload("res://realtime/run_store.gd")
 const Hud = preload("res://realtime/prototype_hud.gd")
+const CompactHud = preload("res://hud/compact_hud.tscn")
 const CaelanVisual = preload("res://realtime/caelan_sprite.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
 const Fork = preload("res://realtime/route_fork.gd")
@@ -399,7 +400,8 @@ var save_error := ""
 var checkpoint := ENTRANCE
 var combat: Combat = Combat.new()
 var store = Store.new()
-var hud: Control
+var hud: Control  # menús y ventanas (pausa, mejoras, fuente, altar)
+var compact_hud: Control  # la HUD del juego: ficha de Caelan, objetivo, estado y mochila
 @onready var caelan_view: Node2D = $Caelan
 var caelan_scene_active := false
 var visual_movement := Vector2.ZERO
@@ -433,6 +435,8 @@ var upgrade_offer: Array = Upgrade.LEGACY_OFFER
 var upgrade_charged := false
 var trial_enabled := false
 var ascent_enabled := false
+## El paso a las Laderas está cerrado mientras se termina el bosque (D35); las reglas siguen igual.
+var ascent_gate_open := false
 var ascent_practice := false
 var lookout_seen := false
 var lookout_collected := false
@@ -494,6 +498,15 @@ func _ready() -> void:
 	_register_inputs()
 	hud = Hud.new()
 	add_child(hud)
+	compact_hud = CompactHud.instantiate()
+	compact_hud.size = Vector2(1152, 768)
+	add_child(compact_hud)
+	move_child(compact_hud, hud.get_index())  # los menús quedan por encima
+	for panel in ["Hero", "Objective", "Status"]:  # un clic sobre la HUD no debe lanzar un ataque
+		compact_hud.get_node(panel).mouse_filter = Control.MOUSE_FILTER_STOP
+	compact_hud.potion_requested.connect(_queue_potion)
+	compact_hud.menu_requested.connect(func():
+		if combat.status == "active": _toggle_pause())
 	hud.resume_requested.connect(_toggle_pause)
 	hud.restart_requested.connect(restart)
 	hud.upgrade_chosen.connect(choose_upgrade)
@@ -1187,7 +1200,7 @@ func _interact_fork() -> bool:
 		return _enter_zone(Zones.LOOKOUT)
 	if zone == Zones.LOOKOUT:
 		return _interact_lookout()
-	if zone == Zones.THRESHOLD and ascent_enabled and player.distance_to(Zones.ASCENT_GATE) <= SIGN_RADIUS:
+	if zone == Zones.THRESHOLD and ascent_enabled and ascent_gate_open and player.distance_to(Zones.ASCENT_GATE) <= SIGN_RADIUS:
 		if _guardian_cleared():
 			return _enter_zone(Zones.SLOPE)
 		combat.message = "Despeja el Umbral para abrir la subida."
@@ -1597,8 +1610,6 @@ func _toggle_pause() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if paused or combat.status != "active" or upgrade_pending() or spring_open or altar_open or event.is_echo():
-		return
-	if event is InputEventMouseButton and (get_global_transform_with_canvas().affine_inverse() * event.position).y >= 624.0:
 		return
 	if counter_style and event.is_action_pressed("guard"):
 		_update_aim()
@@ -2217,7 +2228,7 @@ func _update_aim() -> void:
 		var on_screen := get_local_mouse_position()
 		# En la vista 3D el ratón señala un punto del suelo en perspectiva: se convierte a la arena.
 		var target: Vector2 = vista.ground_point(get_viewport().get_mouse_position()) if vista_3d and is_instance_valid(vista) else on_screen
-		if on_screen.y < 624 and target.distance_to(player) > 3:
+		if target.distance_to(player) > 3:  # sin franja inferior: los botones de la HUD ya consumen sus clics
 			aim = player.direction_to(target)
 
 func _start_attack(heavy: bool, second_light: bool = false) -> bool:
@@ -4266,8 +4277,32 @@ func _sync() -> void:
 			hud_state["enemy_total"] += int(_enemy_in_zone(index))
 			hud_state["enemies_alive"] += int(_enemy_available(index))
 	hud.sync(hud_state)
+	compact_hud.set_state(_compact_hud_state(hud_state))
 	_update_caelan_visual()
 	queue_redraw()
+
+## Solo lo necesario para jugar: vida, estamina, maná y pociones; dónde estás y si quedan
+## enemigos; si puedes retirarte; y qué llevas en riesgo. El resto se quitó de la pantalla.
+func _compact_hud_state(s: Dictionary) -> Dictionary:
+	var place: String = Zones.NAMES.get(zone, "Sendero")
+	var total := int(s.get("enemy_total", 0))
+	var alive := int(s.get("enemies_alive", 0))
+	var save_problem := str(s.get("save_error", ""))
+	var materials := []
+	if cargo_count() > 0: materials.append({"name": "Madera", "amount": cargo_count()})
+	if ore_count() > 0: materials.append({"name": "Mineral", "amount": ore_count()})
+	return {
+		"hp": s.hp, "max_hp": s.max_hp, "sp": s.stamina, "max_sp": s.max_stamina,
+		"mp": s.mana, "max_mp": s.max_mana, "potions": s.potions,
+		"potion_enabled": combat.status == "active",
+		"level_text": "" if run_progress.is_empty() else "Nv. %d" % (run_progress.choices.size() + 1),
+		"objective": save_problem if not save_problem.is_empty() else place,
+		"progress": "%d/%d" % [total - alive, total] if total > 0 else "",
+		"hostile": total > 0 and not bool(s.get("exit_open", true)),
+		"retreat_available": _exit_open(),
+		"bag_used": cargo_count() + ore_count(), "bag_capacity": 0, "bag_risk": true,
+		"materials": materials, "map_enabled": false,
+	}
 
 func _save() -> void:
 	if campaign_route:
@@ -4473,7 +4508,7 @@ func _draw_ground_marks_front() -> void:
 
 
 func _draw_heavy_hint() -> void:
-	if heavy_hint_time > 0.0 and not paused and not upgrade_pending() and combat.status == "active":
+	if heavy_hint_time > 0.0 and not paused and not upgrade_pending() and not spring_open and not altar_open and combat.status == "active":
 		var button := "Y" if pad_aim else "F / clic derecho"
 		var panel := Rect2(276, 94, 600, 53)
 		draw_rect(panel, Color("#182923"))
@@ -4508,7 +4543,7 @@ func _draw_fork() -> void:
 		return
 	if zone == Zones.THRESHOLD:
 		_draw_altar()
-		if ascent_enabled:
+		if ascent_enabled and ascent_gate_open:
 			var open := _guardian_cleared()
 			var caption := "Subir a las Laderas" if open else "Subida · despeja el Umbral"
 			_draw_route_marker(Zones.ASCENT_GATE, caption, Color("edbe78") if open else Color("b0a397"), open)

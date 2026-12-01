@@ -356,3 +356,12 @@ Dirección artística (worldbuilding de Project Ascension): el Necrovórtice es 
 
 Se conservan como referencia y alternativa las muestras 2D (`muestras/claro-2d`, `muestras/estilo-25d`) y la vista 2D del juego (F3). Siguiente paso: salas del Sendero en 3D (paso 4).
 
+
+## D36 — retirar el piloto por turnos y la versión 0.2
+
+Fecha: 2026-12-01. Petición del usuario: comprobar qué necesita hoy el proyecto y eliminar el resto. Resuelve el pendiente de D33.
+
+- **Se retira:** el piloto por turnos 0.3–0.5 (`scenes/expedition.tscn`, `scripts/expedition*.gd`, la HUD adaptada y sus autoloads), la versión incremental 0.2 (`scenes/main.tscn`, `scripts/` restantes, `data/`), los dibujos sueltos de `assets/` que solo usaban esas versiones y sus pruebas (`test_core`, `test_persistence`, `test_builds`, `test_expedition`, `test_expedition_store`, `test_variations`, `test_hud_integration`).
+- **Se conserva:** lo único que la campaña en tiempo real tomaba del piloto era la escritura atómica con respaldo del guardado. Ahora vive entera en `realtime/expedition_store.gd`. La ranura `user://soulwake_realtime_slot_v1.json` y su formato no cambian.
+- **El pueblo** deja de usar el mapa por casillas del piloto: `realtime/pueblo.gd` lleva el movimiento libre y las interacciones, y `realtime/pueblo_3d.gd` lo dibuja como maqueta (D35).
+- Las compilaciones antiguas, donde se conserven, están en `compilaciones/expediciones-0.5/` (fuera de git); las nuevas se exportan a `compilaciones/soulwake-0.6/`. El código queda en el historial de git (commit `7579a61` y anteriores).

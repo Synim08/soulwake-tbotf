@@ -55,32 +55,7 @@ func _init(arena_2d: Node2D) -> void:
 
 func _ready() -> void:
 	_entorno()
-	camara = Camera3D.new()
-	camara.fov = 30.0
-	var attr := CameraAttributesPractical.new()
-	atributos = attr
-	attr.dof_blur_far_enabled = true
-	attr.dof_blur_far_distance = 30.0
-	attr.dof_blur_far_transition = 8.0
-	attr.dof_blur_near_enabled = true
-	attr.dof_blur_near_distance = 21.0
-	attr.dof_blur_near_transition = 3.0
-	attr.dof_blur_amount = 0.06
-	camara.attributes = attr
-	add_child(camara)
-	camara.make_current()
-	tinta = MeshInstance3D.new()
-	var cuadro := QuadMesh.new()
-	cuadro.size = Vector2(2, 2)
-	tinta.mesh = cuadro
-	tinta.extra_cull_margin = 16384.0  # el cuadro cubre la pantalla: que nunca se descarte
-	var mt := ShaderMaterial.new()
-	mt.shader = load("res://realtime/tinta_pantalla.gdshader")
-	mt.render_priority = 127  # después del agua y las partículas
-	tinta.material_override = mt
-	tinta.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tinta.visible = false
-	camara.add_child(tinta)
+	_camara_y_tinta()
 	_seguir(1.0)
 	caelan = AnimatedSprite3D.new()
 	_como_pixel_art(caelan)
@@ -109,6 +84,7 @@ func _ready() -> void:
 	vp_suelo = _subvista(suelo, SubViewport.UPDATE_ONCE)
 	plano_caminos = _plano_de_arena(vp_suelo, 0.005, false)
 	var capa := CanvasLayer.new()
+	capa.layer = -1  # encima del 3D, pero debajo de la HUD y los menús
 	add_child(capa)
 	textos = Node2D.new()
 	textos.draw.connect(_dibujar_textos)
@@ -150,6 +126,35 @@ func _plano_de_arena(vp: SubViewport, altura: float, sin_luz: bool) -> MeshInsta
 	mi.position = a_3d(Vector2(576, 384), altura)
 	add_child(mi)
 	return mi
+
+
+func _camara_y_tinta() -> void:
+	camara = Camera3D.new()
+	camara.fov = 30.0
+	var attr := CameraAttributesPractical.new()
+	atributos = attr
+	attr.dof_blur_far_enabled = true
+	attr.dof_blur_far_distance = 30.0
+	attr.dof_blur_far_transition = 8.0
+	attr.dof_blur_near_enabled = true
+	attr.dof_blur_near_distance = 21.0
+	attr.dof_blur_near_transition = 3.0
+	attr.dof_blur_amount = 0.06
+	camara.attributes = attr
+	add_child(camara)
+	camara.make_current()
+	tinta = MeshInstance3D.new()
+	var cuadro := QuadMesh.new()
+	cuadro.size = Vector2(2, 2)
+	tinta.mesh = cuadro
+	tinta.extra_cull_margin = 16384.0  # el cuadro cubre la pantalla: que nunca se descarte
+	var mt := ShaderMaterial.new()
+	mt.shader = load("res://realtime/tinta_pantalla.gdshader")
+	mt.render_priority = 127  # después del agua y las partículas
+	tinta.material_override = mt
+	tinta.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tinta.visible = false
+	camara.add_child(tinta)
 
 
 func _tex(nombre: String) -> Texture2D:
@@ -1138,7 +1143,7 @@ func _puertas(plan: Dictionary) -> Array[Vector2]:
 		puertas.append(arena._entry_gate())
 	if arena.zone in [arena.Zones.ENTRY, arena.Zones.THRESHOLD]:  # las salas con extracción la marcan en el suelo
 		puertas.append(arena._exit_position())
-	if arena.zone == arena.Zones.THRESHOLD and arena.ascent_enabled:
+	if arena.zone == arena.Zones.THRESHOLD and arena.ascent_enabled and arena.ascent_gate_open:
 		puertas.append(arena.Zones.ASCENT_GATE)
 	return puertas
 
@@ -1156,7 +1161,10 @@ func _terreno(plan: Dictionary, solidos: Array[Rect2]) -> Dictionary:
 			muros.append(r)
 		else:
 			obstaculos.append(r)
-	var datos := Terreno.construir(arena.FIELD, muros, obstaculos, _puertas(plan), hash(clave_sala))
+	return _montar_terreno(Terreno.construir(arena.FIELD, muros, obstaculos, _puertas(plan), hash(clave_sala)))
+
+
+func _montar_terreno(datos: Dictionary) -> Dictionary:
 	var mi := MeshInstance3D.new()
 	mi.mesh = Terreno.malla(datos, K, CENTRO)
 	var m := ShaderMaterial.new()

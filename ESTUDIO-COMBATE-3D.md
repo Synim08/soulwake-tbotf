@@ -216,3 +216,25 @@ Con el bosque en la paleta fría, lo vibrante queda reservado a la vida (D35):
 - **Camino que parecía transitable en la Arboleda.** Con el suelo anterior, el bosque de delante era solo matorral bajo sobre hierba, así que un muro de las reglas parecía un camino libre. Con el terreno nuevo, todo muro es montículo de bosque y se ve como tal.
 - **Parpadeo de los árboles.** Las piezas de la misma fila quedaban exactamente en el mismo plano y se peleaban por la profundidad al moverse la cámara; ahora cada una lleva una pequeña separación en profundidad. Además, el sol tiene más margen de sombra para que las piezas planas, casi rasantes a la luz, no se sombreen a sí mismas.
 - **El contorno de tinta borraba lo transparente** (el agua de la Ribera, las luciérnagas), porque copiaba la imagen antes de dibujarlo. Ahora dibuja solo la línea, encima de todo.
+
+## HUD del juego en el combate en tiempo real
+
+La HUD de las expediciones es ya la HUD real del juego (`hud/compact_hud`, la de `muestras/hud-godot`), no la de prueba (`realtime/prototype_hud`). Ocupa solo las esquinas: la franja inferior de 144 px desaparece y la maqueta llega hasta el borde de abajo (`terreno_3d.gd`, `FILAS = 74`).
+
+- **Qué muestra, y nada más:** vida, estamina (fila nueva y opcional, para que la expedición por turnos no cambie), maná y pociones; el nivel; el nombre de la sala con los enemigos derrotados; «Hostil» mientras hay combate; si la retirada está disponible; y la mochila con la madera y el mineral en riesgo. Un error de guardado sustituye al objetivo, porque avisa de una pérdida de datos.
+- **Fuera de la pantalla** (exceso de datos, acordado con el usuario): el modo de Caelan («Listo», «Ligero 1/2»…), la barra y la nota de recarga de poción, la experiencia en cifras, la lista de mejoras activas y los mensajes de combate.
+- **Los controles** de teclado y mando pasan a la pausa.
+- **Menús** (pausa, mejoras, fuente, altar) siguen en `prototype_hud`, por encima de la HUD. Su franja inferior se oculta.
+- Menú abre la pausa y Q bebe la poción. No hay mapa en el combate en tiempo real, así que el botón Mapa se oculta (`map_enabled`).
+- Los paneles de la HUD bloquean el clic: pulsar sobre ellos no lanza un ataque (prueba adaptada en `test_realtime_campaign.gd`).
+
+## Pueblo como maqueta, menús y Laderas apartadas
+
+El usuario prefiere terminar el bosque antes de seguir con las Laderas.
+
+- **Laderas fuera de las expediciones.** El paso del Umbral a las Laderas queda cerrado (`arena.ascent_gate_open`, que la campaña abre solo con `ascent_in_expeditions` o en la práctica). Sus reglas, enemigos y guardado no cambian, para no desajustar las partidas; la práctica del pueblo («Laderas · prueba») ya no aparece en el editor, solo con `--test-slope`. Las pruebas de las Laderas activan el paso.
+- **El pueblo es una maqueta** (`realtime/pueblo_3d.gd`), con el mismo estilo que el bosque: terreno común, árboles recortables, flores, faroles, luciérnagas, tinta y paleta. Las casas son de cartulina: tejado gris y ventanas apagadas mientras están en ruinas; tejado rojizo y ventanas ámbar al restaurarse. El mapa por casillas (`expedition_world.gd`) sigue llevando el movimiento y las interacciones; solo deja de dibujarse. Caelan se desliza entre casillas con su animación de correr, y el objeto con el que se puede interactuar lleva un aro ámbar y el rótulo «E · …».
+- **Menús con el estilo de la HUD:** el pueblo usa el mismo marco (`hud/assets/panel.svg`) en títulos, botones y paneles; el fondo de los menús (pausa, mejoras, fuente, altar y botica) es una penumbra neutra en lugar de verde; los controles solo se ven en la pausa; la pista del ataque pesado no aparece sobre la fuente ni el altar.
+- Los rótulos y barras de la vista 3D se dibujaban por encima de los menús; ahora van debajo de toda la interfaz.
+
+Capturas: `capturas/vista-3d/pueblo.png`, `menu-botica.png`, `menu-pausa.png` y `menu-fuente.png` (scripts `tests/capture_pueblo.gd` y `tests/capture_menus.gd`, con ventana). Las 17 pruebas pasan.

@@ -8,7 +8,7 @@ extends RefCounted
 const CELDA := 12.0  # píxeles de arena por celda
 const ORIGEN := Vector2(-204, -96)  # la rejilla es la plancha de la maqueta: la arena y un margen
 const COLUMNAS := 130
-const FILAS := 58  # el canto de delante queda justo bajo la arena, a la vista
+const FILAS := 74  # la plancha llega bajo la HUD de abajo; el canto queda fuera de cuadro
 const ALTURA_MAX := 1.1  # m
 const SUBIDA := 5.0  # celdas que tarda el montículo en llegar a su altura
 const CAMINO_ESCALA := 4  # píxeles de arena por píxel de la textura de caminos
