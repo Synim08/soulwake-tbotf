@@ -13,10 +13,9 @@ signal altar_closed
 const Upgrade = preload("res://realtime/run_upgrade.gd")
 const Fork = preload("res://realtime/route_fork.gd")
 const Combat = preload("res://realtime/combat_state.gd")
-const BODY_FONT = preload("res://hud/assets/fonts/AtkinsonHyperlegible-Regular.ttf")
-const BOLD_FONT = preload("res://hud/assets/fonts/AtkinsonHyperlegible-Bold.ttf")
 const PIXEL_FONT = preload("res://hud/assets/fonts/PixelifySans-Variable.ttf")
-const PANEL_TEXTURE = preload("res://realtime/assets/panel.svg")
+const Encuadre = preload("res://realtime/encuadre.gd")
+const EstiloTinta = preload("res://hud/estilo_tinta.gd")
 const POTION_ICON = preload("res://realtime/assets/potion.svg")
 const INK := Color("f0e4cb")
 const GOLD := Color("dfb97a")
@@ -67,22 +66,18 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var skin := Theme.new()
-	skin.default_font = BODY_FONT
+	skin.default_font = PIXEL_FONT
 	skin.default_font_size = 17
 	skin.set_color("font_color", "Label", INK)
 	skin.set_color("font_color", "Button", INK)
 	skin.set_color("font_hover_color", "Button", Color("fff1cd"))
 	skin.set_color("font_pressed_color", "Button", Color("fff1cd"))
+	# los botones van dentro de la mancha del menú: aguada sin filo de papel; el foco la aclara
 	for type in ["Button", "CheckButton"]:
-		skin.set_stylebox("normal", type, _frame_style())
-		skin.set_stylebox("hover", type, _frame_style(Color("fff2d1")))
-		skin.set_stylebox("pressed", type, _frame_style(Color("bce0c0")))
-		var focus := StyleBoxFlat.new()
-		focus.bg_color = Color.TRANSPARENT
-		focus.border_color = TEAL
-		focus.set_border_width_all(2)
-		focus.set_expand_margin_all(2)
-		skin.set_stylebox("focus", type, focus)
+		skin.set_stylebox("normal", type, EstiloTinta.new(Color.WHITE, true))
+		skin.set_stylebox("hover", type, EstiloTinta.new(Color(1.5, 1.35, 1.4), true))
+		skin.set_stylebox("pressed", type, EstiloTinta.new(Color(0.75, 0.75, 0.8), true))
+		skin.set_stylebox("focus", type, EstiloTinta.new(Color(1.6, 1.45, 1.5, 0.5), true))
 	theme = skin
 	_build_board()
 	_build_overlay()
@@ -103,9 +98,9 @@ func _build_board() -> void:
 	_label(fighter, "Caelan", Rect2(15, 4, 185, 21), 21, GOLD, PIXEL_FONT)
 	_player_mode = _label(fighter, "", Rect2(210, 5, 159, 20), 15, MUTED)
 	_player_mode.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_label(fighter, "VIDA", Rect2(15, 24, 85, 20), 14, INK, BOLD_FONT)
-	_label(fighter, "ESTAMINA", Rect2(15, 44, 85, 20), 14, INK, BOLD_FONT)
-	_label(fighter, "MANÁ", Rect2(15, 64, 85, 20), 14, INK, BOLD_FONT)
+	_label(fighter, "VIDA", Rect2(15, 24, 85, 20), 14, INK, PIXEL_FONT)
+	_label(fighter, "ESTAMINA", Rect2(15, 44, 85, 20), 14, INK, PIXEL_FONT)
+	_label(fighter, "MANÁ", Rect2(15, 64, 85, 20), 14, INK, PIXEL_FONT)
 	_health = _bar(fighter, "HealthBar", Rect2(105, 27, 264, 15), Color("b4523e"))
 	_stamina = _bar(fighter, "StaminaBar", Rect2(105, 47, 264, 15), Color("4e9d72"))
 	_mana = _bar(fighter, "ManaBar", Rect2(105, 67, 264, 15), Color("426eb0"))
@@ -121,7 +116,7 @@ func _build_board() -> void:
 	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_put(icon, potion, Rect2(11, 7, 26, 28))
 	_label(potion, "Poción", Rect2(43, 9, 147, 22), 21, GOLD, PIXEL_FONT)
-	_potions = _label(potion, "", Rect2(197, 8, 74, 23), 18, INK, BOLD_FONT)
+	_potions = _label(potion, "", Rect2(197, 8, 74, 23), 18, INK, PIXEL_FONT)
 	_potions.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_charge = _bar(potion, "PotionCharge", Rect2(15, 42, 258, 13), Color("9f679e"))
 	_charge_note = _label(potion, "", Rect2(15, 60, 258, 21), 15, MUTED)
@@ -129,7 +124,7 @@ func _build_board() -> void:
 
 	var encounter := _panel(band, "Encounter", Rect2(708, 8, 426, 92))
 	_location = _label(encounter, "Claro de savia", Rect2(15, 8, 395, 24), 21, GOLD, PIXEL_FONT)
-	_enemies = _label(encounter, "", Rect2(15, 32, 395, 20), 16, INK, BOLD_FONT)
+	_enemies = _label(encounter, "", Rect2(15, 32, 395, 20), 16, INK, PIXEL_FONT)
 	_enemies.name = "EnemiesAlive"
 	_message = _label(encounter, "", Rect2(15, 52, 395, 35), 14, MUTED)
 	_message.name = "CombatMessage"
@@ -157,9 +152,9 @@ func _build_overlay() -> void:
 	_controls_box = Control.new()
 	_put(_controls_box, _overlay, Rect2(0, 0, 1152, 768))
 	_controls_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label(_controls_box, "TECLADO", Rect2(23, 650, 90, 19), 14, GOLD, BOLD_FONT)
+	_label(_controls_box, "TECLADO", Rect2(23, 650, 90, 19), 14, GOLD, PIXEL_FONT)
 	_keyboard_controls = _label(_controls_box, KEYBOARD_CONTROLS % "bloqueo", Rect2(105, 650, 1027, 19), 15, MUTED)
-	_label(_controls_box, "MANDO", Rect2(23, 672, 90, 19), 14, GOLD, BOLD_FONT)
+	_label(_controls_box, "MANDO", Rect2(23, 672, 90, 19), 14, GOLD, PIXEL_FONT)
 	_pad_controls = _label(_controls_box, PAD_CONTROLS % "bloqueo", Rect2(105, 672, 1027, 19), 15, MUTED)
 	_resume = _button(container, "Resume", "Volver al claro", Rect2(58, 143, 404, 48))
 	_resume.pressed.connect(func(): resume_requested.emit())
@@ -451,19 +446,16 @@ func _on_restart() -> void:
 	_refresh_overlay()
 
 func _put(item: Control, parent: Node, rect: Rect2) -> void:
-	item.position = rect.position
-	item.size = rect.size
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(item)
+	if parent == self or (parent != null and parent in [_overlay, _controls_box]):
+		Encuadre.anclar(item, rect)  # las piezas de pantalla completa se anclan a su lado
+	else:
+		item.position = rect.position
+		item.size = rect.size
 
-func _frame_style(tint: Color = Color.WHITE) -> StyleBoxTexture:
-	var style := StyleBoxTexture.new()
-	style.texture = PANEL_TEXTURE
-	style.modulate_color = tint
-	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		style.set_texture_margin(side, 16)
-		style.set_content_margin(side, 12)
-	return style
+func _frame_style(tint: Color = Color.WHITE) -> StyleBox:
+	return EstiloTinta.new(tint)  # salpicadura de tinta, como la HUD
 
 func _panel(parent: Node, node_name: String, rect: Rect2) -> Panel:
 	var item := Panel.new()
@@ -473,7 +465,7 @@ func _panel(parent: Node, node_name: String, rect: Rect2) -> Panel:
 	return item
 
 func _label(parent: Node, value: String, rect: Rect2, font_size: int,
-		color: Color, font: Font = BODY_FONT) -> Label:
+		color: Color, font: Font = PIXEL_FONT) -> Label:
 	var item := Label.new()
 	item.add_theme_font_override("font", font)
 	item.add_theme_font_size_override("font_size", font_size)
@@ -486,7 +478,7 @@ func _label(parent: Node, value: String, rect: Rect2, font_size: int,
 	return item
 
 func _meter_caption(parent: Node, node_name: String, rect: Rect2) -> Label:
-	var item := _label(parent, "", rect, 15, Color.WHITE, BOLD_FONT)
+	var item := _label(parent, "", rect, 15, Color.WHITE, PIXEL_FONT)
 	item.name = node_name
 	item.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	item.add_theme_color_override("font_outline_color", Color("101613"))

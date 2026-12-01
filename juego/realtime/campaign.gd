@@ -4,7 +4,8 @@ const Route = preload("res://realtime/exploration.tscn")
 const Store = preload("res://realtime/expedition_store.gd")
 const Pueblo = preload("res://realtime/pueblo.gd")
 const Pueblo3D = preload("res://realtime/pueblo_3d.gd")
-const PANEL_HUD = preload("res://hud/assets/panel.svg")
+const Encuadre = preload("res://realtime/encuadre.gd")
+const EstiloTinta = preload("res://hud/estilo_tinta.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
@@ -12,7 +13,6 @@ const ForestRoom = preload("res://realtime/forest_room.gd")
 const BranchLayout = preload("res://realtime/branch_layout.gd")
 const EntryLayout = preload("res://realtime/entry_layout.gd")
 const RunProgress = preload("res://realtime/run_progress.gd")
-const BODY = preload("res://hud/assets/fonts/AtkinsonHyperlegible-Regular.ttf")
 const DISPLAY = preload("res://hud/assets/fonts/PixelifySans-Variable.ttf")
 const INK := Color("eee4cc")
 const GOLD := Color("edca89")
@@ -83,14 +83,17 @@ func _build_village() -> void:
 	add_child(village)
 	village.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var skin := Theme.new()
-	skin.default_font = BODY
+	skin.default_font = DISPLAY  # la letra pixel de la HUD
 	skin.default_font_size = 18
 	skin.set_color("font_color", "Label", INK)
 	skin.set_color("font_color", "Button", INK)
-	skin.set_stylebox("normal", "Button", _surface("253c32", "aa8e62"))
-	skin.set_stylebox("hover", "Button", _surface("365244", "edca89"))
-	skin.set_stylebox("pressed", "Button", _surface("182d26", "edca89"))
-	skin.set_stylebox("disabled", "Button", _surface("202c26", "596354"))
+	# paneles y botones son salpicaduras de tinta, como la HUD (hud/estilo_tinta.gd)
+	var estados := {"normal": Color.WHITE, "hover": Color(1.5, 1.35, 1.4), "pressed": Color(0.75, 0.75, 0.8), "disabled": Color(0.7, 0.7, 0.7, 0.85)}
+	estados["focus"] = Color(1.6, 1.45, 1.5, 0.5)  # el foco aclara la pieza, sin marco
+	for tipo in ["Button", "CheckButton"]:  # dentro de un panel: aguada sin filo de papel
+		for estado in estados:
+			skin.set_stylebox(estado, tipo, EstiloTinta.new(estados[estado], true))
+	skin.set_stylebox("panel", "Panel", EstiloTinta.new())
 	village.theme = skin
 
 	pueblo = Pueblo.new()
@@ -108,7 +111,6 @@ func _build_village() -> void:
 	for marco in [Rect2(28, 22, 520, 92), Rect2(612, 24, 512, 58)]:  # el título y el almacén, legibles sobre la maqueta
 		var placa := Panel.new()
 		placa.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		placa.add_theme_stylebox_override("panel", _surface("182a23", "655a44"))
 		_place(placa, marco)
 	var header := _label("Pueblo", 36, GOLD)
 	header.add_theme_font_override("font", DISPLAY)
@@ -122,7 +124,6 @@ func _build_village() -> void:
 
 	var footer := Panel.new()
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	footer.add_theme_stylebox_override("panel", _surface("182a23", "655a44"))
 	_place(footer, Rect2(38, 623, 1076, 108))
 	result_label = _label("", 21, INK)
 	_place(result_label, Rect2(62, 637, 700, 29))
@@ -137,12 +138,15 @@ func _build_village() -> void:
 	counter_toggle.name = "CounterStyle"
 	counter_toggle.text = "Contraataque · prueba"
 	counter_toggle.tooltip_text = "Reemplaza el bloqueo por un parry e incluye mejoras de contraataque."
-	_place(counter_toggle, Rect2(805, 580, 281, 38))
+	_place(counter_toggle, Rect2(805, 548, 281, 38))  # separado del pie: dos manchas pegadas se pisan
 	botica_button = Button.new()
 	botica_button.name = "Apothecary"
 	botica_button.text = "Botica de campaña"
 	botica_button.pressed.connect(_open_botica)
-	_place(botica_button, Rect2(852, 92, 272, 44))
+	_place(botica_button, Rect2(852, 116, 272, 44))
+	for suelto: Control in [botica_button, counter_toggle]:  # botones sueltos sobre la maqueta: salpicadura entera
+		for estado in estados:
+			suelto.add_theme_stylebox_override(estado, EstiloTinta.new(estados[estado]))
 	_build_botica_menu()
 	depart_button.grab_focus()
 
@@ -152,10 +156,8 @@ func _build_botica_menu() -> void:
 	village.add_child(botica_menu)
 	botica_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel", _surface("182a23", "aa8e62"))
 	botica_menu.add_child(panel)
-	panel.position = Vector2(316, 202)
-	panel.size = Vector2(520, 364)
+	Encuadre.anclar(panel, Rect2(316, 202, 520, 364))
 	var title := _label("Botica de campaña", 34, GOLD)
 	title.add_theme_font_override("font", DISPLAY)
 	_place_botica(panel, title, Rect2(32, 24, 456, 42))
@@ -233,19 +235,6 @@ func select_kit(kit: String) -> bool:
 	_sync_village()
 	return saved
 
-func _surface(fill: String, border: String) -> StyleBoxTexture:
-	## El marco de la HUD del juego (hud/assets/panel.svg); el borde indica el estado del botón.
-	var surface := StyleBoxTexture.new()
-	surface.texture = PANEL_HUD
-	surface.texture_margin_left = 16
-	surface.texture_margin_right = 16
-	surface.texture_margin_top = 16
-	surface.texture_margin_bottom = 16
-	surface.content_margin_left = 14
-	surface.content_margin_right = 14
-	surface.modulate_color = Color(border).lerp(Color.WHITE, 0.55)
-	return surface
-
 func _label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -256,8 +245,7 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 
 func _place(control: Control, rect: Rect2) -> void:
 	village.add_child(control)
-	control.position = rect.position
-	control.size = rect.size
+	Encuadre.anclar(control, rect)  # pegada a su lado de la pantalla, sea cual sea la proporción
 
 func _sync_village() -> void:
 	bank_label.text = "Almacén · %d madera" % int(state.bank)

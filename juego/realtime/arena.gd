@@ -500,9 +500,15 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	compact_hud = CompactHud.instantiate()
-	compact_hud.size = Vector2(1152, 768)
 	add_child(compact_hud)
 	move_child(compact_hud, hud.get_index())  # los menús quedan por encima
+	# bajo un Node2D las anclas no siguen a la ventana: las dos interfaces toman su tamaño a mano
+	var encajar := func():
+		for interfaz: Control in [hud, compact_hud]:
+			interfaz.set_anchors_preset(Control.PRESET_TOP_LEFT)
+			interfaz.size = get_viewport_rect().size
+	encajar.call()
+	get_viewport().size_changed.connect(encajar)
 	for panel in ["Hero", "Objective", "Status"]:  # un clic sobre la HUD no debe lanzar un ataque
 		compact_hud.get_node(panel).mouse_filter = Control.MOUSE_FILTER_STOP
 	compact_hud.potion_requested.connect(_queue_potion)

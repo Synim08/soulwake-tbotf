@@ -6,11 +6,9 @@ signal menu_requested
 signal potion_requested
 signal bag_toggled(open: bool)
 
-const UI_FONT = preload("res://hud/assets/fonts/AtkinsonHyperlegible-Regular.ttf")
-const UI_BOLD = preload("res://hud/assets/fonts/AtkinsonHyperlegible-Bold.ttf")
+const ManchaTinta = preload("res://hud/mancha_tinta.gd")
 const PIXEL_FONT = preload("res://hud/assets/fonts/PixelifySans-Variable.ttf")
-const PANEL_TEXTURE = preload("res://hud/assets/panel.svg")
-const CAELAN = preload("res://hud/assets/caelan.png")
+const CAELAN = preload("res://realtime/assets/caelan_front.png")  # el mismo sprite que en la maqueta
 const ICONS = {
 	"potion": preload("res://hud/assets/potion.svg"),
 	"bag": preload("res://hud/assets/bag.svg"),
@@ -19,7 +17,7 @@ const ICONS = {
 	"warning": preload("res://hud/assets/warning.svg"),
 	"door": preload("res://hud/assets/door.svg")
 }
-const INK := Color("eee1c5")
+const INK := Color("e2d4b8")  # texto color papel sobre la tinta
 const GOLD := Color("d8b071")
 const LOW := Color("ffa28e")
 const AMBER := Color("e9b962")
@@ -37,6 +35,7 @@ var _scale := 1.0
 var _built := false
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST  # las manchas son pixel art
 	_add_stamina_row()
 	_prepare_theme()
 	_prepare_portrait()
@@ -50,19 +49,18 @@ func _ready() -> void:
 
 func _prepare_theme() -> void:
 	var ui_theme := Theme.new()
-	ui_theme.default_font = UI_FONT
+	ui_theme.default_font = PIXEL_FONT
 	ui_theme.default_font_size = 21
 	ui_theme.set_color("font_color", "Label", INK)
 	ui_theme.set_color("font_color", "Button", INK)
 	ui_theme.set_color("font_hover_color", "Button", Color("fff1ce"))
 	ui_theme.set_color("font_pressed_color", "Button", Color("fff1ce"))
 	ui_theme.set_constant("h_separation", "Button", 9)
+	# las piezas reciben su mancha de tinta en _layout, cuando se conoce su tamaño
 	for type_name in ["Panel", "PanelContainer"]:
-		ui_theme.set_stylebox("panel", type_name, _panel_style())
-	ui_theme.set_stylebox("normal", "Button", _panel_style())
-	ui_theme.set_stylebox("hover", "Button", _panel_style(Color("fff2d2")))
-	ui_theme.set_stylebox("pressed", "Button", _panel_style(Color("b0cbb7")))
-	ui_theme.set_stylebox("disabled", "Button", _panel_style(Color("838476")))
+		ui_theme.set_stylebox("panel", type_name, StyleBoxEmpty.new())
+	for style_name in ["normal", "hover", "pressed", "disabled"]:
+		ui_theme.set_stylebox(style_name, "Button", StyleBoxEmpty.new())
 	var focus := StyleBoxFlat.new()
 	focus.bg_color = Color.TRANSPARENT
 	focus.border_color = Color("86dbc3")
@@ -70,26 +68,22 @@ func _prepare_theme() -> void:
 	focus.set_expand_margin_all(3)
 	ui_theme.set_stylebox("focus", "Button", focus)
 	theme = ui_theme
-	$Hero/Name.add_theme_font_override("font", PIXEL_FONT)
-	$Hero/LowHealth.add_theme_font_override("font", PIXEL_FONT)
 	$Hero/Level.add_theme_color_override("font_color", GOLD)
 	$Hero/LowHealth.add_theme_color_override("font_color", LOW)
 	var warning := StyleBoxFlat.new()
 	warning.bg_color = Color("4a211d")
 	$Hero/LowHealth.add_theme_stylebox_override("normal", warning)
 	for node in [$Hero/HealthValue, $Hero/StaminaValue, $Hero/ManaValue]:
-		node.add_theme_font_override("font", UI_BOLD)
-		node.add_theme_color_override("font_shadow_color", Color("121b18"))
-		node.add_theme_constant_override("shadow_offset_x", 1)
-		node.add_theme_constant_override("shadow_offset_y", 1)
+		node.add_theme_color_override("font_color", Color("b8a88c"))
 	$Status/Hostile.add_theme_color_override("font_color", AMBER)
-	for pair in [[$Hero/Health, Color("a84434")], [$Hero/Stamina, Color("6f8f4e")], [$Hero/Mana, Color("368d83")]]:
+	# trazos de color sobre la tinta: el pigmento se acumula en el frente de la aguada
+	for pair in [[$Hero/Health, Color("c84c3e"), Color("78201f")], [$Hero/Stamina, Color("84a85c"), Color("405c2c")], [$Hero/Mana, Color("48beb0"), Color("ecc868")]]:
 		var background := StyleBoxFlat.new()
-		background.bg_color = Color("181b16")
-		background.border_color = Color("9c8259")
-		background.set_border_width_all(2)
+		background.bg_color = Color("624c50")
 		var fill := StyleBoxFlat.new()
 		fill.bg_color = pair[1]
+		fill.border_color = pair[2]
+		fill.border_width_right = 2
 		pair[0].add_theme_stylebox_override("background", background)
 		pair[0].add_theme_stylebox_override("fill", fill)
 		pair[0].step = 0.01
@@ -111,20 +105,37 @@ func _add_stamina_row() -> void:
 		copy.name = pair[1]
 		$Hero.add_child(copy)
 	$Hero/StaminaLabel.text = "ESTAM."
+	for label in [$Hero/HealthLabel, $Hero/StaminaLabel, $Hero/ManaLabel]:
+		label.visible = false  # el color del trazo ya dice qué barra es; sin rótulos la ficha cabe más pequeña
 
-func _panel_style(tint: Color = Color.WHITE) -> StyleBoxTexture:
-	var style := StyleBoxTexture.new()
-	style.texture = PANEL_TEXTURE
-	style.texture_margin_left = 16
-	style.texture_margin_right = 16
-	style.texture_margin_top = 16
-	style.texture_margin_bottom = 16
-	style.modulate_color = tint
-	style.content_margin_left = 16
-	style.content_margin_right = 16
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
-	return style
+## La mancha de tinta de una pieza, generada a su tamaño (y solo cuando cambia).
+## La semilla es el nombre del nodo: cada pieza conserva su salpicadura.
+## abajo: píxeles de pantalla bajo la pieza que la misma mancha cubre (otra pieza pegada a ella).
+func _entintar(control: Control, abajo := 0.0) -> void:
+	var p := _pixel()
+	var w := ceili(control.size.x / p)
+	var h := ceili((control.size.y + abajo) / p)
+	if w < 4 or h < 4 or control.get_meta("mancha", Vector3i.ZERO) == Vector3i(w, h, p):
+		return
+	control.set_meta("mancha", Vector3i(w, h, p))
+	var pad := clampi(h * 2 / 5, 8, 14)
+	var textura := ImageTexture.create_from_image(ManchaTinta.imagen(w, h, pad, hash(String(control.name))))
+	var estilos := {"panel": Color.WHITE} if not control is Button else {
+		"normal": Color.WHITE, "hover": Color(1.5, 1.35, 1.4), "pressed": Color(0.75, 0.75, 0.8), "disabled": Color(0.7, 0.7, 0.7, 0.85)}
+	for style_name in estilos:
+		var style := StyleBoxTexture.new()
+		style.texture = textura
+		style.modulate_color = estilos[style_name]
+		style.set_expand_margin_all((pad + ManchaTinta.RESERVA) * p)
+		style.expand_margin_bottom += h * p - control.size.y
+		style.content_margin_left = roundf(16 * _scale)
+		style.content_margin_right = roundf(16 * _scale)
+		style.content_margin_top = roundf(12 * _scale)
+		style.content_margin_bottom = roundf(12 * _scale)
+		control.add_theme_stylebox_override(style_name, style)
+
+func _pixel() -> int:
+	return maxi(1, roundi(2.8 * _scale))  # tamaño en pantalla del píxel de la tinta
 
 func _flat(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -132,17 +143,13 @@ func _flat(color: Color) -> StyleBoxFlat:
 	return style
 
 func _prepare_portrait() -> void:
-	var frame := StyleBoxFlat.new()
-	frame.bg_color = Color("bbaf86")
-	frame.border_color = Color("b89e68")
-	frame.set_border_width_all(3)
-	frame.set_corner_radius_all(70)
-	$Hero/Portrait.add_theme_stylebox_override("panel", frame)
+	# el busto de Caelan: su sprite de la maqueta, sin marco, sobre la tinta
+	$Hero/Portrait.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	var atlas := AtlasTexture.new()
 	atlas.atlas = CAELAN
-	atlas.region = Rect2(512, 64, 512, 690)
+	atlas.region = Rect2(4, 0, 28, 36)
 	$Hero/Portrait/Image.texture = atlas
-	$Hero/Portrait/Image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	$Hero/Portrait/Image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 
 func set_state(data: Dictionary) -> void:
 	for key in data:
@@ -187,7 +194,7 @@ func _update_view() -> void:
 	$Hero/HealthValue.text = "%s/%s" % [_number(state.hp), _number(state.max_hp)]
 	$Hero/ManaValue.text = "%s/%s" % [_number(state.mp), _number(state.max_mp)]
 	var stamina: bool = state.max_sp > 0.0
-	for node in [$Hero/StaminaLabel, $Hero/Stamina, $Hero/StaminaValue]:
+	for node in [$Hero/Stamina, $Hero/StaminaValue]:
 		node.visible = stamina
 	$Hero/Stamina.max_value = maxf(1.0, state.max_sp)
 	$Hero/Stamina.value = state.sp
@@ -196,7 +203,7 @@ func _update_view() -> void:
 	$Hero/Potion.text = "[Q] ×%d" % state.potions
 	$Hero/LowHealth.visible = state.max_hp > 0.0 and state.hp / state.max_hp <= 0.37
 	var health_background: StyleBoxFlat = $Hero/Health.get_theme_stylebox("background").duplicate()
-	health_background.border_color = Color("d8684c") if $Hero/LowHealth.visible else Color("9c8259")
+	health_background.bg_color = Color("7a2a2a") if $Hero/LowHealth.visible else Color("624c50")
 	$Hero/Health.add_theme_stylebox_override("background", health_background)
 	$Objective/Text.text = state.objective
 	$Objective/Text.tooltip_text = state.objective
@@ -251,9 +258,9 @@ func _rebuild_materials() -> void:
 func _layout() -> void:
 	if not _built:
 		return
-	_scale = clampf(minf(size.x / 1600.0, size.y / 900.0), 0.60, 1.25)
+	_scale = clampf(minf(size.x / 1600.0, size.y / 900.0) * 0.63, 0.45, 0.95)  # pequeña: que no tape la maqueta
 	var s := _scale
-	var margin := 32.0 * s
+	var margin := 32.0 * s + 24.0  # sitio para que la salpicadura no se corte en el borde de la pantalla
 	_apply_scale(s)
 	var row: float = 31.0 if state.max_sp > 0.0 else 0.0
 	_place($Hero, Rect2(margin, margin, 440*s, (190+row)*s))
@@ -264,37 +271,42 @@ func _layout() -> void:
 	_place($Hero/HealthLabel, Rect2(149*s, 75*s, 51*s, 26*s))
 	_place($Hero/StaminaLabel, Rect2(149*s, 106*s, 51*s, 26*s))
 	_place($Hero/ManaLabel, Rect2(149*s, (106+row)*s, 51*s, 26*s))
-	_place($Hero/Health, Rect2(207*s, 78*s, 211*s, 24*s))
-	_place($Hero/Stamina, Rect2(207*s, 109*s, 211*s, 24*s))
-	_place($Hero/Mana, Rect2(207*s, (109+row)*s, 211*s, 24*s))
-	_place($Hero/HealthValue, Rect2(210*s, 78*s, 201*s, 24*s))
-	_place($Hero/StaminaValue, Rect2(210*s, 109*s, 201*s, 24*s))
-	_place($Hero/ManaValue, Rect2(210*s, (109+row)*s, 201*s, 24*s))
+	_place($Hero/Health, Rect2(149*s, 86*s, 186*s, 9*s))
+	_place($Hero/Stamina, Rect2(149*s, 117*s, 186*s, 9*s))
+	_place($Hero/Mana, Rect2(149*s, (117+row)*s, 186*s, 9*s))
+	_place($Hero/HealthValue, Rect2(338*s, 78*s, 90*s, 24*s))
+	_place($Hero/StaminaValue, Rect2(338*s, 109*s, 90*s, 24*s))
+	_place($Hero/ManaValue, Rect2(338*s, (109+row)*s, 90*s, 24*s))
 	_place($Hero/Potion, Rect2(149*s, (140+row)*s, 119*s, 32*s))
 	_place($Hero/LowHealth, Rect2(309*s, (142+row)*s, 109*s, 28*s))
 	_place($Objective, Rect2(size.x-margin-410*s, margin, 410*s, 67*s))
 	var progress_font_size := maxi(14, roundi(22*s))
-	var measured_progress: float = UI_FONT.get_string_size(state.progress, HORIZONTAL_ALIGNMENT_LEFT, -1, progress_font_size).x
+	var measured_progress: float = PIXEL_FONT.get_string_size(state.progress, HORIZONTAL_ALIGNMENT_LEFT, -1, progress_font_size).x
 	var progress_width := clampf(measured_progress + 8*s, 49*s, 130*s)
 	var progress_left := 392*s - progress_width
 	_place($Objective/Text, Rect2(18*s, 12*s, progress_left-30*s, 43*s))
 	_place($Objective/Progress, Rect2(progress_left, 12*s, progress_width, 43*s))
-	_place($Status, Rect2(size.x-margin-410*s, 109*s, 410*s, 58*s))
+	_place($Status, Rect2(size.x-margin-410*s, margin+77*s, 410*s, 58*s))
 	_place($Status/HostileIcon, Rect2(18*s, 18*s, 22*s, 24*s))
 	_place($Status/Hostile, Rect2(48*s, 10*s, 74*s, 39*s))
 	_place($Status/Divider, Rect2(132*s, 17*s, 1*s, 25*s))
 	var retreat_left := 150.0 if state.hostile else 20.0
 	_place($Status/RetreatIcon, Rect2(retreat_left*s, 17*s, 24*s, 25*s))
 	_place($Status/Retreat, Rect2((retreat_left+31)*s, 10*s, (392-retreat_left-31)*s, 39*s))
-	var map_width: float = maxf(181*s, $Navigation/Map.get_combined_minimum_size().x) if $Navigation/Map.visible else -14*s
+	var gap := 40.0  # entre manchas vecinas, para que sus bordes no se pisen
+	var map_width: float = maxf(181*s, $Navigation/Map.get_combined_minimum_size().x) if $Navigation/Map.visible else -gap
 	var menu_width := maxf(196*s, $Navigation/Menu.get_combined_minimum_size().x)
-	_place($Navigation, Rect2(margin, size.y-margin-64*s, map_width+14*s+menu_width, 64*s))
+	_place($Navigation, Rect2(margin, size.y-margin-64*s, map_width+gap+menu_width, 64*s))
 	_place($Navigation/Map, Rect2(0, 0, map_width, 64*s))
-	_place($Navigation/Menu, Rect2(map_width+14*s, 0, menu_width, 64*s))
+	_place($Navigation/Menu, Rect2(map_width+gap, 0, menu_width, 64*s))
 	_place($Bag, Rect2(size.x-margin-410*s, size.y-margin-64*s, 410*s, 64*s))
 	# Container mínimo se recalcula tras cambiar sus textos; respetar su altura natural.
 	var popup_height := maxf(172*s, $BagPopup.get_combined_minimum_size().y)
-	_place($BagPopup, Rect2(size.x-margin-410*s, size.y-margin-80*s-popup_height, 410*s, popup_height))
+	_place($BagPopup, Rect2(size.x-margin-410*s, size.y-margin-64*s-gap-popup_height, 410*s, popup_height))
+	# el objetivo y la retirada comparten mancha: dos manchas pegadas se pisan los bordes
+	_entintar($Objective, $Status.position.y + $Status.size.y - $Objective.position.y - $Objective.size.y)
+	for pieza in [$Hero, $Navigation/Map, $Navigation/Menu, $Bag, $BagPopup]:
+		_entintar(pieza)
 
 func _apply_scale(s: float) -> void:
 	for node in [$Hero/Name]:
@@ -310,16 +322,12 @@ func _apply_scale(s: float) -> void:
 	for button in [$Hero/Potion, $Navigation/Map, $Navigation/Menu, $Bag]:
 		button.add_theme_constant_override("icon_max_width", maxi(19, roundi(30*s)))
 		button.add_theme_constant_override("h_separation", maxi(4, roundi(9*s)))
-	# Los mínimos del Button también deben reducirse; mover solo su rectángulo
-	# deja que icono/texto/márgenes fijos invadan al siguiente botón a 960 px.
+	# Los mínimos del Button también deben reducirse: sus márgenes escalan con la mancha
+	# (_entintar); si cambió la escala, se rehace antes de medir los botones.
 	for button in [$Navigation/Map, $Navigation/Menu, $Bag]:
-		for style_name in ["normal", "hover", "pressed", "disabled"]:
-			var style: StyleBoxTexture = theme.get_stylebox(style_name, "Button").duplicate()
-			style.content_margin_left = roundf(16*s)
-			style.content_margin_right = roundf(16*s)
-			style.content_margin_top = roundf(12*s)
-			style.content_margin_bottom = roundf(12*s)
-			button.add_theme_stylebox_override(style_name, style)
+		if button.has_meta("mancha") and button.get_meta("mancha").z != _pixel():
+			button.remove_meta("mancha")
+			_entintar(button)
 	for child in $BagPopup/Materials.get_children():
 		child.add_theme_font_size_override("font_size", maxi(13, roundi(20*s)))
 
