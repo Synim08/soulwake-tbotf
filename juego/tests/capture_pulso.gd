@@ -29,12 +29,13 @@ func _run() -> void:
 	route._configure_zone()
 	route.combat.invulnerable = 999.0  # solo para la captura
 	route.player = Vector2(420, 360)
+	route.combat.invulnerable = 999.0  # solo para la captura
 	await create_timer(1.0).timeout
 	route.combat.mana = route.combat.MANA_MAX
 	route.aim = Vector2(1, -0.2).normalized()
 	route._start_pulse()
-	for n in 3:
-		await _foto(salida + "pulso-%d.png" % n, 0.07)
+	for n in 6:
+		await _foto(salida + "pulso-%d.png" % n, 0.06)
 	# botín: derrotar un enemigo deja su ficha
 	for i in route.enemies.size():
 		if route._enemy_available(i):

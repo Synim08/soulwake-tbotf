@@ -836,35 +836,127 @@ func _disparos() -> void:
 # --- Pulso de maná y botín (D35) ---
 var ola: MeshInstance3D
 var pulso_previo := 0.0
+var ola_t := 9.0  # segundos desde que empezó el último pulso; las ondas duran algo más que la regla
+var ola_origen := Vector2.ZERO
+var ola_rumbo := Vector2.RIGHT
+const OLA_DURA := 0.8  # las grietas se quedan un momento después del golpe
+const TIERRA := Color("#735438")
+var terrones: Array[Dictionary] = []  # trozos de cartulina-tierra que empuja el frente: {pieza, radio, hecho}
 var fichas: Array[MeshInstance3D] = []
 
 
 func _ola() -> void:
 	if not is_instance_valid(ola):
 		var m := ShaderMaterial.new()
-		m.shader = load("res://realtime/ola_aguada.gdshader")
+		m.shader = load("res://realtime/grietas_tierra.gdshader")
 		ola = MeshInstance3D.new()
 		ola.mesh = PlaneMesh.new()
 		ola.material_override = m
 		ola.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(ola)
-	ola.visible = arena.pulse_time > 0.0
-	if arena.pulse_time > pulso_previo + 0.001:  # empieza un pulso: saltan tiras de papel hacia delante
-		_confeti(a_3d(arena._pulse_origin(), 0.3), arena.pulse_direction, false)
+	if arena.pulse_time > pulso_previo + 0.001:  # empieza un pulso: la tierra se abre hacia delante
+		ola_t = 0.0
+		ola_origen = arena._pulse_origin()
+		ola_rumbo = Vector2(arena.pulse_direction).normalized()
+		(ola.material_override as ShaderMaterial).set_shader_parameter("semilla", randf_range(0.0, 100.0))
+		_sembrar_terrones()
 	pulso_previo = arena.pulse_time
+	ola_t += get_process_delta_time()
+	ola.visible = ola_t < OLA_DURA
 	if not ola.visible:
+		_asentar()
+		for t in terrones:
+			if is_instance_valid(t.pieza):
+				t.pieza.queue_free()
+		terrones.clear()
 		return
-	var avance: float = 1.0 - arena.pulse_time / arena.PULSE_DURATION
+	var avance := minf(1.0, ola_t / float(arena.PULSE_DURATION))
 	var alcance: float = arena.PULSE_REACH
-	var origen: Vector2 = arena._pulse_origin()
+	var origen := ola_origen
 	(ola.mesh as PlaneMesh).size = Vector2.ONE * alcance * 2.0 * K
 	ola.position = a_3d(origen, _suelo_en(origen) + 0.025)
 	var m: ShaderMaterial = ola.material_override
 	m.set_shader_parameter("alcance", alcance)
 	m.set_shader_parameter("frente", lerpf(23.0, alcance, avance))
-	m.set_shader_parameter("rumbo", Vector2(arena.pulse_direction).normalized())
-	m.set_shader_parameter("alfa", 1.0 - smoothstep(0.7, 1.0, avance))
-	m.set_shader_parameter("aguada", arena.pulse_color())
+	m.set_shader_parameter("rumbo", ola_rumbo)
+	m.set_shader_parameter("alfa", 1.0 - smoothstep(float(arena.PULSE_DURATION), OLA_DURA, ola_t))  # se seca después de golpear
+	# el fondo de las grietas: tierra oscura; barro azulado con la mejora de agua; brasa con la de fuego
+	var elemento: Color = arena.pulse_color()
+	var fondo := Color("#2a1c22")
+	if elemento == Color("91d8fa"):
+		fondo = Color("#24465a")
+	elif elemento == Color("ff9b58"):
+		fondo = Color("#e2652a")
+	m.set_shader_parameter("fondo", fondo)
+	m.set_shader_parameter("tierra", TIERRA)
+	var frente := lerpf(23.0, alcance, avance) + maxf(0.0, ola_t - float(arena.PULSE_DURATION)) * 300.0
+	_levantar(origen, ola_rumbo, frente)
+	for t in terrones:  # cada trozo asoma cuando pasa el frente y se vuelve a hundir
+		if not is_instance_valid(t.pieza):
+			continue
+		var golpe := exp(-pow((float(t.radio) - frente) / 20.0, 2.0))
+		var pieza: Node3D = t.pieza
+		pieza.position.y = float(t.suelo) - 0.16 + 0.4 * golpe
+		pieza.rotation.x = float(t.giro) * golpe
+		if golpe > 0.6 and not t.hecho:
+			t.hecho = true
+			_motas(pieza.position + Vector3(0, 0.1, 0), 0.35, Color("#8f7556"), 0.7, 0.9)  # polvo
+
+
+func _sembrar_terrones() -> void:
+	## Tres filas de trozos de tierra en el abanico del pulso, escondidos bajo el suelo.
+	for t in terrones:
+		if is_instance_valid(t.pieza):
+			t.pieza.queue_free()
+	terrones.clear()
+	var alcance: float = arena.PULSE_REACH
+	var material := _papel_material(TIERRA)
+	for fila in 3:
+		var radio := alcance * (0.38 + 0.27 * fila)
+		var cuantos := 4 + fila
+		for k in cuantos:
+			var angulo := lerpf(-PI / 3.0, PI / 3.0, (k + 0.5) / cuantos) + randf_range(-0.12, 0.12)
+			var en := ola_origen + ola_rumbo.rotated(angulo) * radio
+			if arena._path_blocked(ola_origen, en):
+				continue
+			var trozo := _malla(_caja_mesh(Vector3(randf_range(0.28, 0.44), 0.22, randf_range(0.2, 0.32))), material, a_3d(en, -0.2))
+			trozo.rotation.y = randf_range(0.0, TAU)
+			terrones.append({"pieza": trozo, "radio": radio, "suelo": _suelo_en(en), "giro": randf_range(-0.6, 0.6), "hecho": false})
+
+
+var levantados := {}  # pieza -> su altura en reposo, mientras el pulso la levanta
+
+
+func _levantar(origen: Vector2, rumbo: Vector2, frente: float) -> void:
+	## La onda de tierra levanta lo que pisa: las piezas pequeñas y los enemigos saltan al pasar
+	## el frente y vuelven a caer.
+	var piezas: Array[Node3D] = []
+	for n in sala.get_children():
+		if n is Sprite3D and (n as Sprite3D).texture and (n as Sprite3D).texture.get_height() * (n as Sprite3D).pixel_size < 1.0:
+			piezas.append(n)
+	for index in cuerpos:
+		if arena._enemy_available(index):
+			piezas.append(cuerpos[index])
+	var mitad := PI / 3.0
+	for pieza in piezas:
+		if not levantados.has(pieza):
+			levantados[pieza] = pieza.position.y
+		var en := Vector2(pieza.position.x, pieza.position.z) / K + CENTRO
+		var hacia := en - origen
+		var dentro := absf(rumbo.angle_to(hacia)) < mitad * 1.1
+		var golpe := exp(-pow((hacia.length() - frente) / 22.0, 2.0)) if dentro else 0.0
+		var base: float = levantados[pieza] if not cuerpos.values().has(pieza) else pieza.position.y  # los cuerpos se recolocan cada cuadro
+		pieza.position.y = base + 0.22 * golpe
+		pieza.rotation.x = -0.5 * golpe  # el papel aletea hacia atrás
+
+
+func _asentar() -> void:
+	for pieza in levantados:
+		if is_instance_valid(pieza):
+			if not cuerpos.values().has(pieza):
+				pieza.position.y = levantados[pieza]
+			pieza.rotation.x = 0.0
+	levantados.clear()
 
 
 func _botin() -> void:
