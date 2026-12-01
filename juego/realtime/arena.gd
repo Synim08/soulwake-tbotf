@@ -426,6 +426,7 @@ var attack_resolved := false
 var light_combo_step := 0 # 0: sin combo, 1: primer ligero, 2: segundo ligero
 var combo_queued := false # solo se permite encadenar una vez
 var hitstop_remaining := 0.0
+var ground_labels: Array[Dictionary] = []  # rótulos de suelo que la vista 3D escribe en pantalla
 var impact_sparks: Array[Dictionary] = []
 var pending_attack := ""
 var pending_time := 0.0
@@ -4098,6 +4099,15 @@ func _move_enemy(index: int, destination: Vector2, delta: float, separate: bool 
 			motion += other.direction_to(point) * 76
 	enemy.position = _slide(point, motion * delta, ENEMY_RADIUS)
 
+## Cuánto ha avanzado el aviso de un salto y si ya no se puede esquivar (lo leen el 2D y el 3D).
+func landing_warning(index: int) -> Dictionary:
+	var enemy := enemies[index]
+	var boss := campaign_route and index == BOSS_INDEX
+	return {
+		"progress": 1.0 - enemy.time / enemy.duration if enemy.phase == "tell" else 1.0,
+		"locked": enemy.phase == "air" or enemy.get("short_leap", false) or enemy.time <= (BOSS_LEAP_LOCK if boss else TELL_LOCK),
+	}
+
 func _landing_radius(index: int) -> float:
 	if _is_slime_jumper(index) and enemies[index].get("short_leap", false):
 		return SLIME_SHORT_LEAP_RADIUS
@@ -4452,19 +4462,19 @@ func _draw_ground_marks_back() -> void:
 			exit_text = "E / A · Extraer" if can_leave else "Extracción · sin botín"
 		elif can_leave:
 			exit_text = "E / A · Salir"
-		lienzo.draw_string_outline(FONT, exit_position + Vector2(-134, -30), exit_text, HORIZONTAL_ALIGNMENT_RIGHT, 152, 15, 4, Color("17221d"))
-		lienzo.draw_string(FONT, exit_position + Vector2(-134, -30), exit_text, HORIZONTAL_ALIGNMENT_RIGHT, 152, 15, exit_color)
+		_ground_text(exit_position + Vector2(-134, -30), exit_text, HORIZONTAL_ALIGNMENT_RIGHT, 152, 15, exit_color)
 	for index in enemies.size():
 		if not _enemy_available(index): continue
 		var enemy := enemies[index]
 		var boss := campaign_route and index == BOSS_INDEX
-		if zone == Zones.RIDGE:
+		# en 3D, saltos, embates, carriles y conos son avisos a tinta (vista_3d.gd, _avisos)
+		if zone == Zones.RIDGE and lienzo == self:
 			_draw_ram_warning(enemy)
 		if enemy.phase in ["dash_tell", "dash"]:
 			_draw_dash_warning(enemy)
 		if enemy.phase == "spit_tell" and _is_lookout_watch(index):
 			_draw_spit_warning(enemy)
-		if enemy.phase == "stone_tell":
+		if enemy.phase == "stone_tell" and lienzo == self:
 			_draw_stone_warning(enemy)
 		if enemy.spec.has("prototype"):
 			_draw_prototype_warning(enemy)
@@ -4472,21 +4482,23 @@ func _draw_ground_marks_back() -> void:
 			_draw_weaver_warning(enemy)
 		if enemy.phase in ["tell", "air"]:
 			var radius := _landing_radius(index)
-			var warning_progress: float = 1.0 - enemy.time / enemy.duration if enemy.phase == "tell" else 1.0
-			var locked: bool = enemy.phase == "air" or enemy.get("short_leap", false) or enemy.time <= (BOSS_LEAP_LOCK if boss else TELL_LOCK)
+			var warning := landing_warning(index)
+			var warning_progress: float = warning.progress
+			var locked: bool = warning.locked
 			var fill := Color(0.74, 0.21, 0.17, 0.16 + warning_progress*0.16)
 			var edge := Color(1.0, 0.53, 0.40, 0.8)
 			if not locked:
 				fill = Color(0.80, 0.55, 0.20, 0.12 + warning_progress*0.12)
 				edge = Color(1.0, 0.82, 0.45, 0.7)
-			lienzo.draw_circle(enemy.target, radius, fill)
-			lienzo.draw_arc(enemy.target, radius, 0, TAU, 40, edge, 4.0 if locked else 2.0, true)
-			lienzo.draw_arc(enemy.target, radius + 4, -PI/2.0, -PI/2.0+TAU*warning_progress, 32, Color("ffc49b"), 2.0, true)
-			if boss:
+			if lienzo == self:
+				lienzo.draw_circle(enemy.target, radius, fill)
+				lienzo.draw_arc(enemy.target, radius, 0, TAU, 40, edge, 4.0 if locked else 2.0, true)
+				lienzo.draw_arc(enemy.target, radius + 4, -PI/2.0, -PI/2.0+TAU*warning_progress, 32, Color("ffc49b"), 2.0, true)
+			if boss and lienzo == self:
 				lienzo.draw_arc(enemy.target, radius - 8.0, 0.0, TAU, 40, edge, 2.0, true)
+			if boss:
 				var label_position: Vector2 = enemy.target + Vector2(-54.0, -radius - 12.0)
-				lienzo.draw_string_outline(FONT, label_position, "Salto fuerte", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color("17221d"))
-				lienzo.draw_string(FONT, label_position, "Salto fuerte", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("ffe3d0"))
+				_ground_text(label_position, "Salto fuerte", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("ffe3d0"))
 
 ## Marcas planas después de los cuerpos: destellos, anillos de Caelan y el pulso.
 func _draw_ground_marks_front() -> void:
@@ -4561,8 +4573,7 @@ func _draw_fork() -> void:
 			_draw_lookout_cache()
 		if not lookout_niche_open:
 			var clue_at := Zones.LOOKOUT_RUNE + Vector2(-112, -45)
-			lienzo.draw_string_outline(FONT, clue_at, "La piedra escucha el pulso", HORIZONTAL_ALIGNMENT_CENTER, 224, 15, 4, Color("17221d"))
-			lienzo.draw_string(FONT, clue_at, "La piedra escucha el pulso", HORIZONTAL_ALIGNMENT_CENTER, 224, 15, Color("8ebdaf"))
+			_ground_text(clue_at, "La piedra escucha el pulso", HORIZONTAL_ALIGNMENT_CENTER, 224, 15, Color("8ebdaf"))
 		elif not lookout_mined:
 			_draw_lookout_vein()
 		return
@@ -4618,8 +4629,7 @@ func _draw_lookout_vein() -> void:
 	if player.distance_to(at) <= SIGN_RADIUS and _exit_open() and not _path_blocked(player, at):
 		caption = "E / A · Recoger mineral"
 	var label_at := at + Vector2(-90, -19)
-	lienzo.draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, 4, Color("17221d"))
-	lienzo.draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color("a4c4d0"))
+	_ground_text(label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color("a4c4d0"))
 
 func _draw_lookout_fall() -> void:
 	var area := Zones.LOOKOUT_FALL
@@ -4647,8 +4657,7 @@ func _draw_lookout_cache() -> void:
 		if player.distance_to(at) <= SIGN_RADIUS:
 			hint = "E / A · Recoger madera"
 		var label_at := at + Vector2(-90, -20)
-		lienzo.draw_string_outline(FONT, label_at, hint, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, 4, Color("17221d"))
-		lienzo.draw_string(FONT, label_at, hint, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color("efd28b"))
+		_ground_text(label_at, hint, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color("efd28b"))
 
 func _draw_altar() -> void:
 	var available := combat.pact.is_empty()
@@ -4661,8 +4670,22 @@ func _draw_altar() -> void:
 	lienzo.draw_rect(Rect2(at + Vector2(-2, -6), Vector2(4, 7)), glow)
 	var caption := "E / A · Altar de sacrificio" if available else "Altar · Pacto sellado"
 	var label_at := at + Vector2(-110, -42)
-	lienzo.draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 220, 15, 4, Color("17221d"))
-	lienzo.draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 220, 15, glow)
+	_ground_text(label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 220, 15, glow)
+
+## Rótulos de las marcas de suelo. En 2D se pintan en el suelo; en la vista 3D se dejan en
+## ground_labels para que vista_3d.gd los escriba en pantalla, legibles y sin acuarela.
+func _ground_text(at: Vector2, text: String, align: HorizontalAlignment, width: float, size: int, color: Color) -> void:
+	if lienzo == self:
+		lienzo.draw_string_outline(FONT, at, text, align, width, size, 4, Color("17221d"))
+		lienzo.draw_string(FONT, at, text, align, width, size, color)
+		return
+	var text_width := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var center := at.x + text_width / 2.0
+	if align == HORIZONTAL_ALIGNMENT_CENTER:
+		center = at.x + width / 2.0
+	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
+		center = at.x + width - text_width / 2.0
+	ground_labels.append({"at": Vector2(center, at.y), "text": text, "size": size, "color": color})
 
 func _draw_route_marker(point: Vector2, text: String, ink: Color, usable: bool = true, signpost: bool = true) -> void:
 	if signpost:
@@ -4674,8 +4697,7 @@ func _draw_route_marker(point: Vector2, text: String, ink: Color, usable: bool =
 		text = "E / A · " + text
 	var width := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var label_position := Vector2(clampf(point.x - width / 2.0, 8.0, 1144.0 - width), point.y - 18.0)
-	lienzo.draw_string_outline(FONT, label_position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color("17221d"))
-	lienzo.draw_string(FONT, label_position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+	_ground_text(label_position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
 
 func _draw_spit_warning(enemy: Dictionary) -> void:
 	var origin: Vector2 = enemy.position
@@ -4700,17 +4722,17 @@ func _draw_dash_warning(enemy: Dictionary) -> void:
 		lane.append(target + Vector2.from_angle(angle - PI / 2.0 + PI * step / 8.0) * BOSS_DASH_RADIUS)
 	for step in 9:
 		lane.append(origin + Vector2.from_angle(angle + PI / 2.0 + PI * step / 8.0) * BOSS_DASH_RADIUS)
-	lienzo.draw_colored_polygon(lane, Color(0.88, 0.53, 0.20, 0.24))
-	var edge := Color("ffc076")
-	lienzo.draw_line(origin + across, target + across, edge, 2.0, true)
-	lienzo.draw_line(origin - across, target - across, edge, 2.0, true)
-	var arrow := origin.lerp(target, 0.7)
-	var tail := arrow - direction * 15.0
-	lienzo.draw_polyline(PackedVector2Array([tail + across * 0.4, arrow, tail - across * 0.4]), edge, 3.0, true)
+	if lienzo == self:  # en 3D es un aviso a tinta (vista_3d.gd)
+		lienzo.draw_colored_polygon(lane, Color(0.88, 0.53, 0.20, 0.24))
+		var edge := Color("ffc076")
+		lienzo.draw_line(origin + across, target + across, edge, 2.0, true)
+		lienzo.draw_line(origin - across, target - across, edge, 2.0, true)
+		var arrow := origin.lerp(target, 0.7)
+		var tail := arrow - direction * 15.0
+		lienzo.draw_polyline(PackedVector2Array([tail + across * 0.4, arrow, tail - across * 0.4]), edge, 3.0, true)
 	if enemy.phase == "dash_tell":
 		var label_position := origin.lerp(target, 0.5) + Vector2(-28.0, -34.0)
-		lienzo.draw_string_outline(FONT, label_position, "Embate", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color("17221d"))
-		lienzo.draw_string(FONT, label_position, "Embate", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("ffe5b7"))
+		_ground_text(label_position, "Embate", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("ffe5b7"))
 
 func _draw_trunk() -> void:
 	draw_set_transform(_trunk_bounds().position - TRUNK.position)
@@ -5248,8 +5270,7 @@ func _draw_lookout_watch(enemy: Dictionary) -> void:
 	if vista_3d: return
 	var label_at := at + Vector2(-78, -61)
 	var caption := "Vigía · en recuperación" if enemy.phase == "recover" else "Vigía del risco"
-	lienzo.draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, 4, Color("17221d"))
-	lienzo.draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, Color("f2cc9a"))
+	_ground_text(label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, Color("f2cc9a"))
 	lienzo.draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34, 4)), Color("252123"))
 	lienzo.draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34 * float(enemy.hp) / Zones.LOOKOUT_WATCH_HP, 4)), Color("dfa378"))
 

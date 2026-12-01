@@ -40,6 +40,7 @@ var tonos := {}  # índice de enemigo -> su color sin el destello del golpe
 const ALTURA_PUNTERIA := 0.35  # el ratón apunta a la altura del cuerpo, no al suelo (m)
 const IMAN_PUNTERIA := 34.0  # píxeles de pantalla: si el ratón está sobre un enemigo, se apunta a él
 var disparos: Array[MeshInstance3D] = []
+var avisos: Array[MeshInstance3D] = []  # avisos de ataque a tinta (aviso_tinta.gdshader)
 var rng := RandomNumberGenerator.new()
 var marcas: Node2D  # avisos, salidas y anillos: el mismo dibujo 2D, proyectado sobre el suelo
 var vp_suelo: SubViewport  # arte del suelo de la sala (caminos), se pinta una vez por sala
@@ -76,6 +77,7 @@ func _ready() -> void:
 	add_child(mi)
 	marcas = Node2D.new()
 	marcas.draw.connect(func() -> void:
+		arena.ground_labels.clear()
 		arena.lienzo = marcas
 		arena._draw_ground_marks_back()
 		arena._draw_ground_marks_front()
@@ -109,12 +111,10 @@ func _plano_de_arena(vp: SubViewport, altura: float, sin_luz: bool) -> MeshInsta
 	var plano := PlaneMesh.new()
 	plano.size = Vector2(1152, 768) * K
 	var m: Material
-	if sin_luz:
-		var marcas_m := StandardMaterial3D.new()
-		marcas_m.albedo_texture = vp.get_texture()
-		marcas_m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		marcas_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		marcas_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if sin_luz:  # avisos y anillos, en acuarela
+		var marcas_m := ShaderMaterial.new()
+		marcas_m.shader = load("res://realtime/marcas_acuarela.gdshader")
+		marcas_m.set_shader_parameter("marcas", vp.get_texture())
 		m = marcas_m
 	else:  # el suelo: solo los caminos, con la misma paleta en todas las salas
 		var camino := ShaderMaterial.new()
@@ -434,6 +434,7 @@ func _process(_delta: float) -> void:
 	_caelan()
 	_enemigos()
 	_disparos()
+	_avisos()
 	_arma()
 	_seguir(1.0 - exp(-_delta * 4.0))
 	marcas.queue_redraw()
@@ -747,6 +748,72 @@ func _disparos() -> void:
 			disparos[i].position = a_3d(arena.projectiles[i].position, 0.5)
 
 
+# --- Avisos de ataque a tinta (D35) ---
+func _lista_de_avisos() -> Array[Dictionary]:
+	## Las zonas de golpe que arena.gd anuncia: forma, cuánto falta y si ya no se puede esquivar.
+	var lista: Array[Dictionary] = []
+	for index in arena.enemies.size():
+		if not arena._enemy_available(index):
+			continue
+		var e: Dictionary = arena.enemies[index]
+		var fase := String(e.phase)
+		if fase in ["tell", "air"]:
+			var aviso: Dictionary = arena.landing_warning(index)
+			lista.append({"forma": 0, "a": e.target, "radio": arena._landing_radius(index), "progreso": aviso.progress, "fijado": aviso.locked})
+		elif fase in ["dash_tell", "dash"] and Vector2(e.from) != Vector2(e.target):
+			lista.append({"forma": 1, "a": e.from, "b": e.target, "radio": arena.BOSS_DASH_RADIUS,
+				"progreso": 1.0 - float(e.time) / arena.BOSS_DASH_TELL if fase == "dash_tell" else 1.0, "fijado": fase == "dash"})
+		elif fase in ["ram_tell", "ram_charge"] and arena.zone == arena.Zones.RIDGE and not Vector2(e.position).is_equal_approx(e.target):
+			lista.append({"forma": 1, "a": e.position, "b": e.target, "radio": arena.RAM_RADIUS,
+				"progreso": 1.0 - float(e.time) / arena.RAM_TELL if fase == "ram_tell" else 1.0, "fijado": fase == "ram_charge"})
+		elif fase in ["ram_dust", "ram_rocks"] and arena.zone == arena.Zones.RIDGE:
+			for centro: Vector2 in e.ram_fall_centers:
+				lista.append({"forma": 0, "a": centro, "radio": arena.RAM_FALL_RADIUS,
+					"progreso": 1.0 - float(e.time) / arena.RAM_DUST_TIME if fase == "ram_dust" else 1.0, "fijado": fase == "ram_rocks"})
+		elif fase == "stone_tell":
+			var avance := 1.0 - clampf(float(e.time) / arena.STONE_TELL, 0.0, 1.0)
+			lista.append({"forma": 2, "a": e.position, "b": Vector2(e.facing).normalized(), "radio": arena.STONE_STRIKE_RANGE,
+				"mitad": arena.STONE_STRIKE_HALF_ANGLE, "progreso": avance, "fijado": avance > 0.75})
+	return lista
+
+
+func _avisos() -> void:
+	var lista := _lista_de_avisos()
+	while avisos.size() < lista.size():
+		var m := ShaderMaterial.new()
+		m.shader = load("res://realtime/aviso_tinta.gdshader")
+		m.set_shader_parameter("semilla", avisos.size() * 7.3)
+		var mi := MeshInstance3D.new()
+		mi.mesh = PlaneMesh.new()
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		avisos.append(mi)
+	for i in avisos.size():
+		avisos[i].visible = i < lista.size()
+		if i >= lista.size():
+			continue
+		var av := lista[i]
+		var a: Vector2 = av.a
+		var radio := float(av.radio)
+		var caja := Rect2(a, Vector2.ZERO).grow(radio)
+		if av.forma == 1:
+			caja = caja.merge(Rect2(Vector2(av.b), Vector2.ZERO).grow(radio))
+		caja = caja.grow(8.0)  # sitio para el trazo y el pulso de la mano
+		var centro := caja.get_center()
+		(avisos[i].mesh as PlaneMesh).size = caja.size * K
+		avisos[i].position = a_3d(centro, _suelo_en(centro) + 0.03)
+		var m: ShaderMaterial = avisos[i].material_override
+		m.set_shader_parameter("tam", caja.size)
+		m.set_shader_parameter("forma", int(av.forma))
+		m.set_shader_parameter("a", a - centro)
+		m.set_shader_parameter("b", Vector2(av.b) - centro if av.forma == 1 else Vector2(av.get("b", Vector2.RIGHT)))
+		m.set_shader_parameter("radio", radio)
+		m.set_shader_parameter("mitad", float(av.get("mitad", 0.8)))
+		m.set_shader_parameter("progreso", clampf(float(av.progreso), 0.0, 1.0))
+		m.set_shader_parameter("fijado", 1.0 if av.fijado else 0.0)
+
+
 # --- Textos sobre los cuerpos ---
 func _en_pantalla(suelo: Vector2, alto_px: float) -> Vector2:
 	return camara.unproject_position(a_3d(suelo, alto_px * K))
@@ -796,6 +863,8 @@ func _dibujar_textos() -> void:
 			arena.lienzo = textos
 			arena._draw_interrupt_crack(_en_pantalla(enemigo.position, cima + 24.0) + Vector2(0, 71), arena._heavy_interrupt_strength(index))
 			arena.lienzo = arena
+	for rotulo in arena.ground_labels:  # los rótulos de las marcas, fuera de la acuarela
+		_rotulo(rotulo.text, _en_pantalla(rotulo.at, 0.0), rotulo.color, rotulo.size)
 	var cabeza := _en_pantalla(arena.player, 84.0)
 	if arena.parry_flash > 0.0:
 		_rotulo("¡PARRY!", cabeza, Color(1.0, 0.88, 0.60, clampf(arena.parry_flash / 0.20, 0.0, 1.0)), 17)
