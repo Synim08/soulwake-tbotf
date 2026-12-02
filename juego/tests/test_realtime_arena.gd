@@ -1001,6 +1001,7 @@ func run() -> void:
 	_test_ice_shatter(arena)
 	_test_guardian_style(arena)
 	_test_guardian_upgrades(arena)
+	_test_counter_tanda_3(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -1450,6 +1451,67 @@ func _test_guardian_tanda_2(arena, foe: Dictionary) -> void:
 			upgrade.TIDE_WALL: check(arena.wet_enemies.has(0), "Onda de marea moja a los empujados")
 			upgrade.FROST_SHIELD: check(arena.chilled_enemies.has(0) and arena.chilled_enemies[0].rate == 0.0, "Onda helada congela al mojado")
 			upgrade.GALE_CUT: check(arena.player.distance_to(foe.position) > 60.0 + upgrade.GUARD_WAVE_PUSH + 1.0, "Onda de vendaval empuja más lejos")
+
+func _counter_parry(arena, foe: Dictionary, choices: Array) -> void:
+	arena.run_progress.choices = choices
+	arena.combat.invulnerable = 0.0
+	arena.parry_time = 0.15
+	foe.phase = "tell"
+	foe.position = arena.player + Vector2(30, 0)
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 10.0, false, foe)
+
+func _test_counter_tanda_3(arena) -> void:
+	var upgrade = arena.Upgrade
+	arena.restart()
+	arena.counter_style = true
+	arena.run_progress = arena.RunProgress.fresh()
+	arena.aim = Vector2.RIGHT
+	var foe: Dictionary = arena.enemies[0]
+	arena.wet_enemies.clear()
+	arena.chilled_enemies.clear()
+	_counter_parry(arena, foe, [upgrade.TIDE_PARRY])
+	check(foe.phase == "stun" and arena.wet_enemies.has(0), "Parry de marea moja al atacante")
+	_counter_parry(arena, foe, [upgrade.TIDE_PARRY, upgrade.FROST_PARRY])
+	check(arena.chilled_enemies.has(0) and arena.chilled_enemies[0].rate == 0.0, "Parry gélido congela al mojado")
+	arena.chilled_enemies.clear()
+	_counter_parry(arena, foe, [upgrade.DUEL_MARK])
+	check(arena.duel_marks.has(0), "Marca de duelo marca al atacante del parry")
+	foe.hp = 200
+	foe.phase = "chase"
+	arena.attack_heavy = false
+	arena.light_combo_step = 1
+	arena.attack_direction = Vector2.RIGHT
+	arena._resolve_attack()
+	check(foe.hp == 200 - roundi(arena.LIGHT_FIRST_DAMAGE * upgrade.DUEL_MARK_MULTIPLIER), "El marcado recibe un 20 % más de daño")
+	arena.duel_marks[0] = 0.01
+	arena.hitstop_remaining = 0.0
+	arena._physics_process(0.02)
+	check(not arena.duel_marks.has(0), "La marca se acaba")
+	arena.burns.clear()
+	arena.burns[0] = {"stacks": 1, "tick": 0.5, "time": 3.0}
+	arena.duel_marks[0] = 3.0
+	arena.run_progress.choices = [upgrade.EMBER_HEAVY, upgrade.DUEL_MARK]
+	arena._step_fire(0.1)
+	check(is_equal_approx(float(arena.burns[0].tick), 0.3), "Brasas del duelo: el marcado arde el doble de rápido")
+	arena.burns.clear()
+	arena.duel_marks.clear()
+	arena.projectiles.clear()
+	foe.phase = "chase"
+	foe.position = arena.player + Vector2(120, 0)
+	vida_tras_devolucion(arena, foe, upgrade)
+	arena.counter_style = false
+	arena.restart()
+
+func vida_tras_devolucion(arena, foe: Dictionary, upgrade) -> void:
+	arena.run_progress.choices = [upgrade.RETURN_SHOT, upgrade.EMBER_HEAVY]
+	arena.combat.invulnerable = 0.0
+	arena.parry_time = 0.15
+	var vida: int = foe.hp
+	arena._apply_enemy_hit(arena.player + Vector2(12, 0), Vector2.RIGHT, 7, 22.0, true, {}, true)
+	check(arena.projectiles.size() == 1 and arena.projectiles[0].direction == Vector2.RIGHT, "Devolución: el proyectil vuelve por donde vino")
+	for i in 30:
+		arena._step_projectiles(0.03)
+	check(foe.hp < vida and arena.burns.has(0), "Devolución daña al tirador y, con Devolución ardiente, quema")
 
 func _test_guardian_upgrades(arena) -> void:
 	var upgrade = arena.Upgrade

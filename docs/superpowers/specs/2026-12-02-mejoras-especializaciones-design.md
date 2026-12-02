@@ -71,6 +71,7 @@ Se activan solas al tener las dos mejoras (decidido por el usuario), sin ocupar 
 | Raíz de roca | Aguante de roca + Pies de raíz | Quieto bloqueando, frenas a quien te golpea. |
 | Golpe tras la onda | Onda + Golpe de escudo | El primer ligero contra un aturdido por la onda es crítico. |
 | Brasas del duelo | Contraataque de brasas + Marca de duelo | El marcado arde el doble de rápido. |
+| Devolución ardiente | Devolución + Contraataque de brasas | El proyectil devuelto quema. |
 | Tormenta del duelo | Réplica de rayo + Racha de duelista | Con racha máxima, la descarga salta a un mojado más. |
 
 Cada sinergia se hace en la tanda de su segunda mejora.
@@ -79,7 +80,7 @@ Cada sinergia se hace en la tanda de su segunda mejora.
 
 1. Los tres estilos, el reparto sin guion y las cuatro primeras del Guardián (Escudo de ascuas, Paso de muralla, Onda de guardia, Aguante de roca).
 2. Muralla de marea, Escudo escarchado, Muro de viento y Golpe de escudo, con sus sinergias (decidido por el usuario: las otras seis del Guardián esperan a ver si hacen falta). Versión 7 del progreso.
-3. Las diez nuevas de Contraataque.
+3. Parry de marea, Parry gélido, Devolución y Marca de duelo, con Brasas del duelo y Devolución ardiente (Devolución + Contraataque de brasas: el proyectil devuelto quema). Las otras seis esperan. Versión 8 del progreso; las versiones anteriores conservan sus cuatro mejoras de Contraataque.
 
 Cada tanda se prueba jugando antes de la siguiente.
 

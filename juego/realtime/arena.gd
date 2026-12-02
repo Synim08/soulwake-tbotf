@@ -374,6 +374,7 @@ var parry_followup := 0.0
 var parry_flash := 0.0
 var parry_facing := Vector2.RIGHT
 var parry_target: Dictionary = {}
+var duel_marks: Dictionary = {}  # Marca de duelo: índice del enemigo -> segundos que le quedan
 var second_light_connected := false
 var remote_pulse_origin := Vector2.INF
 var sendero_enemies: Array[Dictionary] = []
@@ -1689,7 +1690,7 @@ func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2) -> boo
 		return false
 	var defeated_now: Array[int] = []
 	_damage_enemy_with_element(victim, SPIT_DAMAGE, &"viento", defeated_now)
-	if _synergy("Viento de brasas") and enemies[victim].hp > 0:
+	if (_synergy("Viento de brasas") or _synergy("Devolución ardiente")) and enemies[victim].hp > 0:
 		_apply_burn(victim)
 	impact_sparks.append({"position": enemies[victim].position, "time": HIT_FLASH_DURATION})
 	_finish_element_damage(defeated_now)
@@ -1795,6 +1796,10 @@ func _physics_process(delta: float) -> void:
 	guarding = not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
 	guard_wave_cooldown = maxf(0.0, guard_wave_cooldown - delta)
 	shield_bash_time = maxf(0.0, shield_bash_time - delta)
+	for marcado: int in duel_marks.keys():
+		duel_marks[marcado] -= delta
+		if duel_marks[marcado] <= 0.0:
+			duel_marks.erase(marcado)
 	if was_guarding and not guarding:
 		_guard_released()
 	var was_drinking := combat.is_drinking()
@@ -2440,6 +2445,8 @@ func _resolve_attack() -> void:
 		var planted: bool = enemy.phase == "beetle_guard"
 		var armored: bool = facing_player and stone and enemy.phase != "stone_recover"
 		var dealt := maxi(1, roundi(damage * STONE_ARMOR_RATIO)) if armored else damage
+		if duel_marks.has(index):
+			dealt = roundi(dealt * Upgrade.DUEL_MARK_MULTIPLIER)
 		if bash and enemy.phase == "stun" and _synergy("Golpe tras la onda"):
 			dealt = roundi(dealt * Upgrade.BASH_AFTER_WAVE_MULTIPLIER)
 		var shatters_ice := frozen_targets.has(index)
@@ -2587,6 +2594,7 @@ func _configure_fire_trial() -> void:
 	burn_blast_cooldowns.clear()
 	wet_enemies.clear()
 	chilled_enemies.clear()
+	duel_marks.clear()
 	fire_blasts.clear()
 	lightning_arcs.clear()
 	gale_flash.clear()
@@ -2779,7 +2787,7 @@ func _step_fire(delta: float) -> void:
 	for index: int in active_burns:
 		var effect: Dictionary = burns[index]
 		effect.time -= delta
-		effect.tick -= delta
+		effect.tick -= delta * (2.0 if duel_marks.has(index) and _synergy("Brasas del duelo") else 1.0)
 		if effect.tick <= 0.0:
 			effect.tick += BURN_TICK
 			_damage_enemy_with_element(index, int(effect.stacks), ELEMENT_FIRE, defeated_now)
@@ -4173,6 +4181,8 @@ func _enemy_impact(index: int) -> void:
 func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_cost: float,
 		along_charge: bool = false, attacker: Dictionary = {}, projectile: bool = false) -> void:
 	if _try_parry(attacker, projectile):
+		if projectile and _level_upgrade(Upgrade.RETURN_SHOT):  # vuelve por donde vino, hacia quien la lanzó
+			projectiles.append({"position": center, "direction": to_source, "time": SPIT_LIFETIME, "deflected": true})
 		return
 	var facing := aim.dot(to_source) >= 0.5
 	if _level_upgrade(Upgrade.STEADY_GUARD):
@@ -4236,6 +4246,14 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 	parry_target = attacker
 	combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Combat.LIGHT_COST)
 	quiet_time = 0.0
+	var marcado := enemies.find(attacker) if not attacker.is_empty() else -1
+	if marcado >= 0:
+		if wet_enemies.has(marcado) and _level_upgrade(Upgrade.FROST_PARRY) and not chilled_enemies.has(marcado):
+			_apply_ice(marcado)
+		elif _level_upgrade(Upgrade.TIDE_PARRY) and not chilled_enemies.has(marcado):
+			wet_enemies[marcado] = WET_DURATION
+		if _level_upgrade(Upgrade.DUEL_MARK):
+			duel_marks[marcado] = Upgrade.DUEL_MARK_TIME
 	if not attacker.is_empty():
 		if attacker.phase == "stone_hit":
 			_open_stone_flank(attacker)
