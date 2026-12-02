@@ -25,7 +25,18 @@ const COUNTER_NAMES := {
 	CUT_AND_PARRY: "Corte y parada",
 	SIDESTEP_PARRY: "Paso de costado",
 	REMOTE_PULSE: "Pulso desde el rival",
+	TIDE_PARRY: "Parry de marea",
+	FROST_PARRY: "Parry gélido",
+	RETURN_SHOT: "Devolución",
+	DUEL_MARK: "Marca de duelo",
 }
+const COUNTER_V7 := [EMBER_HEAVY, CUT_AND_PARRY, SIDESTEP_PARRY, REMOTE_PULSE]  # las ofertas guardadas hasta la versión 7 solo conocen estas
+const TIDE_PARRY := "tide_parry"
+const FROST_PARRY := "frost_parry"
+const RETURN_SHOT := "return_shot"
+const DUEL_MARK := "duel_mark"
+const DUEL_MARK_TIME := 3.0
+const DUEL_MARK_MULTIPLIER := 1.20
 const GUARD_EMBERS := "guard_embers"
 const WALL_STEP := "wall_step"
 const GUARD_WAVE := "guard_wave"
@@ -104,6 +115,8 @@ const SYNERGIES := {
 	"Escudo de vapor": [GUARD_EMBERS, TIDE_WALL],
 	"Viento de brasas": [WIND_WALL, GUARD_EMBERS],
 	"Golpe tras la onda": [GUARD_WAVE, SHIELD_BASH],
+	"Brasas del duelo": [EMBER_HEAVY, DUEL_MARK],
+	"Devolución ardiente": [RETURN_SHOT, EMBER_HEAVY],
 }
 
 ## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
@@ -149,5 +162,9 @@ static func description(id: String) -> String:
 		FROST_SHIELD: return "Parar el golpe de un enemigo mojado lo ralentiza."
 		WIND_WALL: return "Los proyectiles que paras salen desviados hacia el enemigo más cercano."
 		SHIELD_BASH: return "Tras parar algún golpe, el primer ligero al soltar el bloqueo pega como un pesado y activa sus mejoras."
+		TIDE_PARRY: return "Tras un parry cuerpo a cuerpo, el atacante queda mojado."
+		FROST_PARRY: return "Un parry a un enemigo mojado lo congela."
+		RETURN_SHOT: return "Un parry a un proyectil se lo devuelve a quien lo lanzó."
+		DUEL_MARK: return "El enemigo del parry recibe un 20 % más de daño de tus golpes durante 3 s."
 		REMOTE_PULSE: return "Tras un parry cuerpo a cuerpo, el pulso sale del atacante en la dirección que apuntes."
 	return ""

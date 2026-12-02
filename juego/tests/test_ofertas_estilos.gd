@@ -61,6 +61,12 @@ func _run() -> void:
 	_check(_nunca(v6, [U.TIDE_WALL, U.FROST_SHIELD, U.WIND_WALL, U.SHIELD_BASH]), "Las expediciones de la versión 6 no reciben la tanda 2")
 	_check(_alguna(guardian, U.TIDE_WALL) and _alguna(guardian, U.SHIELD_BASH), "La versión 7 ofrece la tanda 2 al Guardián")
 	_check(_nunca(guardian, [U.FROST_SHIELD]) and _alguna(_todas([U.TIDE_WALL], false, true), U.FROST_SHIELD), "Escudo escarchado espera a tener agua")
+	var c7 := []
+	for semilla in SEMILLAS:
+		c7.append(P.offer(semilla, [], true, P.GUARDIAN_VERSION))
+	_check(_nunca(c7, [U.TIDE_PARRY, U.FROST_PARRY, U.RETURN_SHOT, U.DUEL_MARK]), "Las expediciones de la versión 7 no reciben la tanda 3")
+	_check(_alguna(counter, U.TIDE_PARRY) and _alguna(counter, U.DUEL_MARK) and _nunca(counter, [U.FROST_PARRY]), "La versión 8 ofrece la tanda 3 y Parry gélido espera al agua")
+	_check(_alguna(_todas([U.TIDE_PARRY], true, false), U.FROST_PARRY), "Con Parry de marea ya se ofrece Parry gélido")
 	_check(P.offer(19, [], true, 5) == ["ember_heavy", "savia_hunter"] and P.offer(19, [], false, 5) == ["light_edge", "quick_step"],
 		"Las versiones antiguas conservan sus ofertas")
 	var helada := {"v": 5, "xp": 0, "choices": [], "drops": [], "ice_trial": true}
