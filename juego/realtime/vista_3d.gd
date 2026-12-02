@@ -1715,7 +1715,7 @@ func _arma() -> void:
 func _estela() -> void:
 	## La misma ventana y las mismas muestras que la estela 2D, pero como una pincelada de pincel
 	## seco que barre el filo en horizontal, a la altura de la mano.
-	var paso: int = 0 if arena.attack_heavy else maxi(1, arena.light_combo_step)
+	var paso: int = arena.swing_step()
 	var transcurrido: float = arena.attack_duration - arena.attack_time
 	var rumbo: float = arena.attack_direction.angle()
 	var ventana: Dictionary = arena.sword_trail_window(paso, transcurrido)
@@ -1724,8 +1724,8 @@ func _estela() -> void:
 	var cabeza := float(ventana.end)
 	if opacidad <= 0.001 or cabeza - inicio < 0.004:
 		return
-	pincel.set_shader_parameter("pesado", 1.0 if paso == 0 else 0.0)
-	var ancho := float(ventana.thick) * (2.8 if paso == 0 else 2.2)
+	pincel.set_shader_parameter("pesado", 1.0 if arena.attack_heavy else 0.0)
+	var ancho := float(ventana.thick) * (2.8 if arena.attack_heavy else 2.2)
 	var segmentos: int = arena.TRAIL_SEGMENTS
 	estela.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in segmentos + 1:

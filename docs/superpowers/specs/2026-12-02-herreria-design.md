@@ -157,6 +157,15 @@ Hay que dibujarlos en `vista_3d.gd` con el estilo D35: tinta, acuarela y papel. 
 
 ## Orden de trabajo
 
+**Orden revisado** (decidido por el usuario el 2 de diciembre, tras hacer los pasos 1 y 2):
+
+- El Guardián no sustituye al bloqueo frontal: hay tres estilos (base, Contraataque, Guardián) y los guardados antiguos salen como base.
+- Los elementos de las expediciones llegan al azar; el añadido elemental del arma es la forma segura de llevar uno.
+- Siguiente: el [combo de la espada](2026-12-02-combo-espada-design.md) (remate y pesado en dos tiempos). Después, la herrería con **un hueco** y solo los añadidos **Fuego, Agua y Viento**, pagados con **esencias** desde el principio. Fuego: carga de quemadura en el remate y en el segundo pesado. Agua: todo golpe moja. Viento: el segundo ligero lanza el Corte de vendaval y cuenta como tenerlo. Cada añadido, 3 esencias; la casa, 5 de madera.
+- Más tarde: temple, Filo, Aguante y Savia, y las armas nuevas.
+
+Orden original:
+
 Cada paso tiene su propio plan, se juega y se valida antes de empezar el siguiente.
 
 1. Efectos elementales en 3D.
