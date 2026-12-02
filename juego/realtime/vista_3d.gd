@@ -34,6 +34,8 @@ const LIBRE := Vector2(4.6, 2.0)  # cuánto puede desplazarse el encuadre desde 
 
 var arena: Node2D
 var camara: Camera3D
+const CartelTinta = preload("res://hud/cartel_tinta.gd")
+var carteles := {}  # texto -> cartel de tinta (hud/cartel_tinta.gd) de los mensajes sobre la maqueta
 var sala: Node3D
 var clave_sala := ""
 var zona_sala := ""  # la zona de la sala montada: si cambia, se pasa la página (libro desplegable)
@@ -576,6 +578,19 @@ func _process(_delta: float) -> void:
 	_impactos(_delta)
 	marcas.queue_redraw()
 	textos.queue_redraw()
+	_carteles(_delta)
+
+
+## Los mensajes sobre la maqueta (salidas, qué tecla pulsar, pistas) y el consejo del golpe
+## pesado van en carteles de tinta, como en el pueblo.
+func _carteles(delta: float) -> void:
+	var mensajes := {}
+	for rotulo in arena.ground_labels:
+		mensajes[rotulo.text] = {"pie": _en_pantalla(rotulo.at, 0.0) + Vector2(0, 8), "color": rotulo.color}
+	var consejo: String = arena.heavy_hint_text()
+	if not consejo.is_empty():
+		mensajes[consejo] = {"pie": Vector2(textos.get_viewport_rect().size.x / 2.0, 168), "color": Color("fff1cb"), "tam": 18}
+	CartelTinta.sincronizar(carteles, textos.get_parent(), mensajes, delta)
 
 
 func _seguir(peso: float) -> void:
@@ -1258,7 +1273,7 @@ func _en_pantalla(suelo: Vector2, alto_px: float) -> Vector2:
 
 func _rotulo(texto: String, en: Vector2, color: Color, tam := 15) -> void:
 	var ancho := 220.0
-	en.x = clampf(en.x, ancho / 2.0, 1152.0 - ancho / 2.0)  # que no se corte en el borde
+	en.x = clampf(en.x, ancho / 2.0, textos.get_viewport_rect().size.x - ancho / 2.0)  # que no se corte en el borde
 	textos.draw_string_outline(arena.FONT, en - Vector2(ancho / 2.0, 0), texto, HORIZONTAL_ALIGNMENT_CENTER, ancho, tam, 4, Color("17221d"))
 	textos.draw_string(arena.FONT, en - Vector2(ancho / 2.0, 0), texto, HORIZONTAL_ALIGNMENT_CENTER, ancho, tam, color)
 
@@ -1300,8 +1315,6 @@ func _dibujar_textos() -> void:
 			arena.lienzo = textos
 			arena._draw_interrupt_crack(_en_pantalla(enemigo.position, cima + 24.0) + Vector2(0, 71), arena._heavy_interrupt_strength(index))
 			arena.lienzo = arena
-	for rotulo in arena.ground_labels:  # los rótulos de las marcas, fuera de la acuarela
-		_rotulo(rotulo.text, _en_pantalla(rotulo.at, 0.0), rotulo.color, rotulo.size)
 	var cabeza := _en_pantalla(arena.player, 84.0)
 	if arena.parry_flash > 0.0:
 		_rotulo("¡PARRY!", cabeza, Color(1.0, 0.88, 0.60, clampf(arena.parry_flash / 0.20, 0.0, 1.0)), 17)

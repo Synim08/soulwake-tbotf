@@ -4375,8 +4375,7 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 
 func _draw() -> void:
 	if vista_3d:
-		_draw_heavy_hint() # va en coordenadas de pantalla: sirve igual sobre el 3D
-		return # la vista 3D proyecta las marcas de suelo sobre el escenario (vista_3d.gd)
+		return # la vista 3D proyecta las marcas de suelo y pone los mensajes en carteles (vista_3d.gd)
 	lienzo = self
 	_draw_ground_marks_back()
 	for index in enemies.size():
@@ -4529,6 +4528,12 @@ func _draw_ground_marks_front() -> void:
 		lienzo.draw_arc(_pulse_origin(), PULSE_REACH, angle - PI / 3.0, angle + PI / 3.0, 32, Color(wave_color, 0.42 * (1.0 - progress)), 2.0, true)
 		lienzo.draw_arc(_pulse_origin(), lerpf(23.0, PULSE_REACH, progress), angle - PI / 3.0, angle + PI / 3.0, 24, Color(wave_color, 1.0 - progress), 4.0, true)
 
+
+## El consejo del golpe pesado mientras deba verse; vacío si no. La vista 3D lo pone en un cartel.
+func heavy_hint_text() -> String:
+	if heavy_hint_time > 0.0 and not paused and not upgrade_pending() and not spring_open and not altar_open and combat.status == "active":
+		return "Interrumpe el salto con un ataque pesado\n" + ("Y" if pad_aim else "F / clic derecho")
+	return ""
 
 func _draw_heavy_hint() -> void:
 	if heavy_hint_time > 0.0 and not paused and not upgrade_pending() and not spring_open and not altar_open and combat.status == "active":

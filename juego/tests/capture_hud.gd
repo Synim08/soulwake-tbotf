@@ -26,10 +26,14 @@ func _run() -> void:
 	var route = campaign.route
 	var salida := ProjectSettings.globalize_path("res://../capturas/hud-papel/")
 	DirAccess.make_dir_recursive_absolute(salida)
+	route.combat.invulnerable = 999.0
+	route.player = Vector2(1000, 330)  # junto a la salida de la Entrada: su cartel de tinta
+	await _foto(salida + "entrada.png", 2.5)
 	route.zone = route.Zones.FOREST
 	route._configure_zone()
 	route.player = Vector2(420, 360)
 	route.combat.invulnerable = 999.0  # solo para la captura: que Caelan no caiga mientras se espera
+	route.heavy_hint_time = 30.0  # el consejo del golpe pesado, en su cartel
 	await _foto(salida + "combate.png", 2.2)
 	route.compact_hud.visible = false
 	await _foto(salida + "sin-hud.png", 0.2)

@@ -49,6 +49,7 @@ var weaver_trial_enabled := true
 var layout_rng := RandomNumberGenerator.new()
 var pueblo_3d: Node3D  # el pueblo como maqueta (D35)
 var tinta_en_curso: Node  # la transición de tinta mientras dura
+var madera_por_llegar := 0  # la madera traída de la expedición, que vuela al almacén al volver
 
 func _ready() -> void:
 	layout_rng.randomize()
@@ -221,6 +222,10 @@ func rebuild_botica() -> bool:
 	var saved := _commit(candidate)
 	if saved:
 		notice = ""
+	if saved and botica_menu.visible and is_instance_valid(pueblo_3d):
+		# que se vea la botica levantarse: el menú se aparta y vuelve, con las pociones, al acabar
+		botica_menu.hide()
+		pueblo_3d.obra_terminada.connect(_open_botica, CONNECT_ONE_SHOT)
 	_sync_village()
 	if saved and botica_menu.visible:
 		kit_buttons[state.potion_kit].grab_focus()
@@ -469,6 +474,8 @@ func _schedule_return() -> void:
 		_con_tinta.call_deferred(_return_to_village)
 
 func _return_to_village() -> void:
+	var resultado: Dictionary = state.get("last_result", {})
+	madera_por_llegar = int(resultado.get("wood", 0)) if resultado.get("outcome", "") != "lost" else 0
 	if is_instance_valid(route):
 		remove_child(route)
 		route.queue_free()
@@ -510,7 +517,57 @@ func _con_tinta(cambio: Callable) -> void:
 			if is_instance_valid(route.vista):
 				route.vista.process_mode = Node.PROCESS_MODE_INHERIT
 		else:
-			pueblo.enabled = not botica_menu.visible)
+			pueblo.enabled = not botica_menu.visible
+			if madera_por_llegar > 0:
+				_madera_al_almacen(madera_por_llegar)
+				madera_por_llegar = 0)
+
+## Al volver con madera, los trozos saltan de Caelan al almacén y el contador sube uno a uno.
+func _madera_al_almacen(cantidad: int) -> void:
+	var capa := CanvasLayer.new()
+	capa.layer = 10
+	add_child(capa)
+	var desde := _caelan_en_pantalla()
+	var hasta := bank_label.get_global_rect()
+	hasta = Rect2(hasta.end.x - 60.0, hasta.position.y, 40.0, hasta.size.y)  # sobre la cifra
+	var final := int(state.bank)
+	var trozos := mini(cantidad, 12)  # con mucha madera, cada trozo vale por varios
+	var contados := 0
+	bank_label.text = "Almacén · %d madera" % (final - cantidad)
+	bank_label.pivot_offset = bank_label.size / 2.0
+	var vuelo := create_tween().set_parallel()
+	for i in trozos:
+		var trozo := Panel.new()
+		var estilo := StyleBoxFlat.new()
+		estilo.bg_color = Color("a8743f")  # madera, con contorno de tinta y filo de papel como los recortables
+		estilo.border_color = Color("281820")
+		estilo.set_border_width_all(2)
+		estilo.shadow_color = Color("d9cbb0")
+		estilo.shadow_size = 2
+		trozo.add_theme_stylebox_override("panel", estilo)
+		trozo.size = Vector2(26, 13)
+		trozo.pivot_offset = trozo.size / 2.0
+		trozo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		trozo.visible = false
+		capa.add_child(trozo)
+		var llegada := hasta.get_center() + Vector2(randf_range(-10, 10), randf_range(-4, 4))
+		var cima := (desde + llegada) / 2.0 + Vector2(randf_range(-60, 60), -180.0)  # sube en arco
+		var giro := randf_range(-2.5, 2.5) * TAU
+		var suma := ceili(float(cantidad - contados) / (trozos - i))  # lo que aporta este trozo
+		contados += suma
+		var hasta_ahora := contados
+		vuelo.tween_callback(trozo.show).set_delay(0.09 * i)
+		vuelo.tween_method(func(k: float):
+			trozo.position = desde.lerp(cima, k).lerp(cima.lerp(llegada, k), k) - trozo.pivot_offset
+			trozo.rotation = giro * k
+			trozo.scale = Vector2.ONE * lerpf(1.3, 0.8, k), 0.0, 1.0, 0.55) 			.set_delay(0.09 * i).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		vuelo.tween_callback(func():
+			trozo.queue_free()
+			bank_label.text = "Almacén · %d madera" % (final - cantidad + hasta_ahora)
+			var pulso := create_tween()
+			pulso.tween_property(bank_label, "scale", Vector2.ONE * 1.12, 0.06)
+			pulso.tween_property(bank_label, "scale", Vector2.ONE, 0.12)).set_delay(0.09 * i + 0.55)
+	vuelo.chain().tween_callback(capa.queue_free)
 
 ## Dónde está Caelan en la pantalla ahora mismo: en la maqueta de la ruta o en la del pueblo.
 func _caelan_en_pantalla() -> Vector2:
