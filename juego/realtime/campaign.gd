@@ -8,6 +8,7 @@ const Encuadre = preload("res://realtime/encuadre.gd")
 const EstiloTinta = preload("res://hud/estilo_tinta.gd")
 const TintaTransicion = preload("res://realtime/tinta_transicion.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
+const Forge = preload("res://realtime/forge.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
 const ForestRoom = preload("res://realtime/forest_room.gd")
@@ -36,6 +37,12 @@ var botica_note: Label
 var build_button: Button
 var botica_back: Button
 var kit_buttons: Dictionary = {}
+var forge_button: Button
+var forge_menu: ColorRect
+var forge_note: Label
+var forge_build_button: Button
+var forge_back: Button
+var addon_buttons: Dictionary = {}
 var notice := ""
 var blocked := false
 var returning := false
@@ -109,7 +116,9 @@ func _build_village() -> void:
 		elif target == "slope_test":
 			_con_tinta(start_slope_test)
 		elif target == "projects":
-			_open_botica())
+			_open_botica()
+		elif target == "forge":
+			_open_forge())
 	village.add_child(pueblo)
 
 	for marco in [Rect2(36, 30, 372, 62), Rect2(816, 32, 300, 38)]:  # el título y el almacén, legibles sobre la maqueta
@@ -156,10 +165,16 @@ func _build_village() -> void:
 	botica_button.text = "Botica de campaña"
 	botica_button.pressed.connect(_open_botica)
 	_place(botica_button, Rect2(892, 110, 224, 34))
-	for suelto: Control in [botica_button, counter_toggle, guardian_toggle, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
+	forge_button = Button.new()
+	forge_button.name = "Forge"
+	forge_button.text = "Herrería"
+	forge_button.pressed.connect(_open_forge)
+	_place(forge_button, Rect2(892, 206, 224, 34))  # a la distancia de los otros botones sueltos: las manchas no se pisan
+	for suelto: Control in [botica_button, forge_button, counter_toggle, guardian_toggle, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
 		for estado in estados:
 			suelto.add_theme_stylebox_override(estado, EstiloTinta.new(estados[estado]))
 	_build_botica_menu()
+	_build_forge_menu()
 	depart_button.grab_focus()
 
 func _build_botica_menu() -> void:
@@ -193,6 +208,103 @@ func _build_botica_menu() -> void:
 	_place_botica(panel, botica_back, Rect2(32, 285, 456, 44))
 	botica_menu.hide()
 
+func _build_forge_menu() -> void:
+	forge_menu = ColorRect.new()
+	forge_menu.color = botica_menu.color
+	village.add_child(forge_menu)
+	forge_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Panel.new()
+	forge_menu.add_child(panel)
+	Encuadre.anclar(panel, Rect2(316, 178, 520, 412))
+	var title := _label("Herrería", 34, GOLD)
+	title.add_theme_font_override("font", DISPLAY)
+	_place_botica(panel, title, Rect2(32, 24, 456, 42))
+	forge_note = _label("", 17, MUTED)
+	forge_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place_botica(panel, forge_note, Rect2(32, 78, 456, 55))
+	forge_build_button = Button.new()
+	forge_build_button.text = "Reconstruir · %d madera" % Forge.FORGE_COST
+	forge_build_button.pressed.connect(rebuild_forge)
+	_place_botica(panel, forge_build_button, Rect2(32, 150, 456, 48))
+	var index := 0
+	for id: String in Forge.ADDONS:
+		var button := Button.new()
+		button.pressed.connect(_press_addon.bind(id))
+		_place_botica(panel, button, Rect2(32, 150 + index * 57, 456, 48))
+		addon_buttons[id] = button
+		index += 1
+	forge_back = Button.new()
+	forge_back.text = "Volver al pueblo"
+	forge_back.pressed.connect(_close_forge)
+	_place_botica(panel, forge_back, Rect2(32, 333, 456, 44))
+	forge_menu.hide()
+
+func _open_forge() -> void:
+	if is_instance_valid(route):
+		return
+	forge_menu.show()
+	preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
+	pueblo.enabled = false
+	_sync_village()
+	var button: Button = addon_buttons.values()[0] if state.forge else forge_build_button
+	(forge_back if button.disabled else button).grab_focus()
+
+func _close_forge() -> void:
+	forge_menu.hide()
+	pueblo.enabled = true
+	_sync_village()
+	forge_button.grab_focus()
+
+func _menu_open() -> bool:
+	return botica_menu.visible or (is_instance_valid(forge_menu) and forge_menu.visible)
+
+## El mismo botón fabrica el añadido y, ya fabricado, lo pone o lo quita.
+func _press_addon(id: String) -> void:
+	if state.addons.has(id):
+		equip_addon(id)
+	else:
+		craft_addon(id)
+
+func rebuild_forge() -> bool:
+	if not _can_prepare() or state.forge or int(state.bank) < Forge.FORGE_COST:
+		return false
+	var candidate := state.duplicate(true)
+	candidate.bank -= Forge.FORGE_COST
+	candidate.forge = true
+	var saved := _commit(candidate)
+	if saved:
+		notice = ""
+	if saved and forge_menu.visible and is_instance_valid(pueblo_3d):
+		forge_menu.hide()
+		_play_obra(_open_forge)
+		return saved
+	_sync_village()
+	return saved
+
+func craft_addon(id: String) -> bool:
+	var banked: Dictionary = state.get("bank_essences", {})
+	if not _can_prepare() or not state.forge or not Forge.ADDONS.has(id) or state.addons.has(id) or int(banked.get(id, 0)) < Forge.ADDON_COST:
+		return false
+	var candidate := state.duplicate(true)
+	candidate.bank_essences[id] -= Forge.ADDON_COST
+	candidate.addons.append(id)
+	var saved := _commit(candidate)
+	if saved:
+		notice = ""
+	_sync_village()
+	return saved
+
+func equip_addon(id: String) -> bool:
+	if not _can_prepare() or not state.addons.has(id):
+		return false
+	var candidate := state.duplicate(true)
+	candidate.weapon_addon = "" if state.weapon_addon == id else id
+	var saved := _commit(candidate)
+	if saved:
+		notice = ""
+	_sync_village()
+	return saved
+
 func _place_botica(parent: Control, item: Control, rect: Rect2) -> void:
 	parent.add_child(item)
 	item.position = rect.position
@@ -219,6 +331,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(botica_menu) and botica_menu.visible and event.is_action_pressed("ui_cancel"):
 		_close_botica()
 		get_viewport().set_input_as_handled()
+	elif is_instance_valid(forge_menu) and forge_menu.visible and event.is_action_pressed("ui_cancel"):
+		_close_forge()
+		get_viewport().set_input_as_handled()
 
 func _can_prepare() -> bool:
 	return not blocked and state.active_run.is_empty() and not is_instance_valid(route)
@@ -236,19 +351,23 @@ func rebuild_botica() -> bool:
 		# que se vea la botica levantarse: menú y HUD se apartan mientras la cámara se acerca a la
 		# casa, y al acabar vuelven con las pociones
 		botica_menu.hide()
-		_sync_village()
-		pueblo.enabled = false
-		var fuera := create_tween()
-		fuera.tween_property(village, "modulate:a", 0.0, 0.25)
-		pueblo_3d.obra_terminada.connect(func():
-			var dentro := create_tween()
-			dentro.tween_property(village, "modulate:a", 1.0, 0.25)
-			_open_botica(), CONNECT_ONE_SHOT)
+		_play_obra(_open_botica)
 		return saved
 	_sync_village()
 	if saved and botica_menu.visible:
 		kit_buttons[state.potion_kit].grab_focus()
 	return saved
+
+## Que se vea la casa levantarse: menú y HUD se apartan mientras la cámara se acerca y, al acabar, vuelve el menú.
+func _play_obra(reabrir: Callable) -> void:
+	_sync_village()
+	pueblo.enabled = false
+	var fuera := create_tween()
+	fuera.tween_property(village, "modulate:a", 0.0, 0.25)
+	pueblo_3d.obra_terminada.connect(func():
+		var dentro := create_tween()
+		dentro.tween_property(village, "modulate:a", 1.0, 0.25)
+		reabrir.call(), CONNECT_ONE_SHOT)
 
 func select_kit(kit: String) -> bool:
 	if not _can_prepare() or not state.botica or not Kits.KITS.has(kit):
@@ -296,12 +415,33 @@ func _sync_village() -> void:
 	var active: bool = not state.active_run.is_empty()
 	notice_label.text = notice if not notice.is_empty() else ("Tu expedición sigue activa." if active else "Recoge madera y decide si la extraes o sigues hacia el guardián.")
 	depart_button.text = "Continuar expedición" if active else "Iniciar expedición"
-	depart_button.disabled = blocked or botica_menu.visible
+	depart_button.disabled = blocked or _menu_open()
 	counter_toggle.visible = generate_sendero and not active
-	counter_toggle.disabled = blocked or botica_menu.visible
+	counter_toggle.disabled = blocked or _menu_open()
 	guardian_toggle.visible = counter_toggle.visible
 	guardian_toggle.disabled = counter_toggle.disabled
 	pueblo.botica = state.botica
+	pueblo.forge = state.forge
+	forge_button.text = "Herrería · " + Forge.ADDONS[state.weapon_addon] if not state.weapon_addon.is_empty() else "Herrería"
+	forge_build_button.visible = not state.forge
+	forge_build_button.disabled = not _can_prepare() or int(state.bank) < Forge.FORGE_COST
+	if active:
+		forge_note.text = "Puedes cambiar el añadido cuando termine tu expedición activa."
+	elif not notice.is_empty():
+		forge_note.text = notice
+	elif state.forge:
+		forge_note.text = "Un hueco en la espada. Fabrica un añadido con esencias y póntelo; cambiarlo no cuesta nada."
+	else:
+		forge_note.text = "Almacén · %d / %d madera. Reconstruye la herrería para forjar añadidos." % [state.bank, Forge.FORGE_COST]
+	for id: String in addon_buttons:
+		var button: Button = addon_buttons[id]
+		button.visible = state.forge
+		if state.addons.has(id):
+			button.text = "%s · %s" % [Forge.ADDONS[id], "puesto" if state.weapon_addon == id else "poner"]
+			button.disabled = not _can_prepare()
+		else:
+			button.text = "%s · fabricar · %d / %d esencias" % [Forge.ADDONS[id], int(banked_essences.get(id, 0)), Forge.ADDON_COST]
+			button.disabled = not _can_prepare() or int(banked_essences.get(id, 0)) < Forge.ADDON_COST
 	pueblo.refresh()
 	botica_button.text = "Botica · " + Kits.KITS[state.potion_kit].name if state.botica else "Botica de campaña"
 	build_button.visible = not state.botica
@@ -331,12 +471,13 @@ func _next_layout_seed() -> int:
 	return layout_rng.randi_range(0, Store.MAX_LAYOUT_SEED)
 
 func depart() -> void:
-	if blocked or is_instance_valid(route) or botica_menu.visible:
+	if blocked or is_instance_valid(route) or _menu_open():
 		return
 	var next = Route.instantiate()
 	next.campaign_route = true
 	if state.active_run.is_empty():
 		next.combat.prepare_kit(state.potion_kit)
+		next.weapon_addon = state.weapon_addon
 		next.layout_seed = _next_layout_seed()
 		if int(state.narrow_streak) >= Store.MAX_NARROW_STREAK:
 			next.layout_seed &= ~Layout.LINDE_MASK
@@ -390,6 +531,7 @@ func depart() -> void:
 		next.run_progress = state.active_run.get("run_progress", {})
 		next.counter_style = state.active_run.get("counter_style", false)
 		next.guardian_style = state.active_run.get("guardian_style", false)
+		next.weapon_addon = state.active_run.get("weapon_addon", "")
 	add_child(next)
 	if state.active_run.is_empty():
 		var candidate := state.duplicate(true)
@@ -413,7 +555,7 @@ func depart() -> void:
 	notice = ""
 
 func start_slope_test() -> void:
-	if not slope_test_visible or is_instance_valid(route) or botica_menu.visible:
+	if not slope_test_visible or is_instance_valid(route) or _menu_open():
 		return
 	var next = Route.instantiate()
 	next.campaign_route = true
@@ -551,7 +693,7 @@ func _con_tinta(cambio: Callable) -> void:
 			if is_instance_valid(route.vista):
 				route.vista.process_mode = Node.PROCESS_MODE_INHERIT
 		else:
-			pueblo.enabled = not botica_menu.visible
+			pueblo.enabled = not _menu_open()
 			if madera_por_llegar > 0:
 				_madera_al_almacen(madera_por_llegar)
 				madera_por_llegar = 0)

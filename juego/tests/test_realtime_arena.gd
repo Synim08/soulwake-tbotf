@@ -1004,6 +1004,7 @@ func run() -> void:
 	_test_counter_tanda_3(arena)
 	_test_essences(arena)
 	_test_sword_combo(arena)
+	_test_weapon_addons(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -1581,6 +1582,64 @@ func _test_sword_combo(arena) -> void:
 	var ida: Dictionary = arena.sword_sample(0, 0.0, arena.HEAVY_PREPARATION)
 	check(vuelta_ini.direction.angle() > 0.0 and vuelta_fin.direction.angle() < 0.0 and ida.direction.angle() < 0.0, "Segundo pesado: barre en sentido contrario al primero")
 	check(float(arena.sword_trail_window(3, arena.FINISHER_PREPARATION + 0.05).alpha) > 0.0 and float(arena.sword_trail_window(4, arena.HEAVY_SECOND_PREPARATION + 0.05).alpha) > 0.0, "Remate y segundo pesado dejan estela")
+	arena.restart()
+
+func _addon_setup(arena, addon: String) -> Dictionary:
+	var foe := _combo_setup(arena)
+	arena.weapon_addon = addon
+	return foe
+
+func _test_weapon_addons(arena) -> void:
+	# Fuego: solo el remate y el segundo pesado queman.
+	var foe := _addon_setup(arena, "fire")
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	check(not arena.burns.has(0), "Añadido de fuego: el primer ligero no quema")
+	_press(arena, "light")
+	arena._advance_attack(0.18)
+	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	check(not arena.burns.has(0), "Añadido de fuego: el segundo ligero no quema")
+	arena._advance_attack(arena.COMBO_SECOND_DURATION - arena.COMBO_SECOND_IMPACT - 0.1)
+	_press(arena, "light")
+	arena._advance_attack(0.1)
+	arena._advance_attack(arena.FINISHER_IMPACT)
+	check(arena.burns.has(0), "Añadido de fuego: el remate quema")
+	foe = _addon_setup(arena, "fire")
+	arena._start_attack(true)
+	arena._advance_attack(0.69 - 0.1)
+	arena.pending_attack = ""
+	check(foe.hp < 200 and not arena.burns.has(0), "Añadido de fuego: el primer pesado no quema")
+	_press(arena, "heavy")
+	arena._advance_attack(0.1)
+	arena._advance_attack(arena.HEAVY_SECOND_IMPACT)
+	check(arena.burns.has(0), "Añadido de fuego: el segundo pesado quema")
+	# Agua: todo golpe moja.
+	foe = _addon_setup(arena, "water")
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	check(foe.hp < 200 and arena.wet_enemies.has(0), "Añadido de agua: el primer ligero moja")
+	# Viento: el segundo ligero lanza la ráfaga y cuenta como Corte de vendaval.
+	foe = _addon_setup(arena, "wind")
+	check(arena._level_upgrade(arena.Upgrade.GALE_CUT), "Añadido de viento: cuenta como tener Corte de vendaval")
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	check(arena.gale_flash.is_empty(), "Añadido de viento: el primer ligero no lanza ráfaga")
+	_press(arena, "light")
+	arena._advance_attack(0.18)
+	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	check(not arena.gale_flash.is_empty(), "Añadido de viento: el segundo ligero lanza la ráfaga")
+	# Se guarda y se restaura con la expedición (sala limpia: la vida de prueba de 200 no es un guardado válido).
+	arena.restart()
+	arena.set_physics_process(false)
+	var snapshot: Dictionary = arena.snapshot_run()
+	check(snapshot.get("weapon_addon", "") == "wind", "Añadido: se guarda con la expedición")
+	arena.weapon_addon = ""
+	arena.restore_run(snapshot)
+	check(arena.weapon_addon == "wind", "Añadido: se conserva al reanudar")
+	arena.restart()
+	check(arena.weapon_addon == "wind", "Añadido: reiniciar la sala no lo quita")
+	arena.weapon_addon = ""
+	check(not arena.snapshot_run().has("weapon_addon"), "Añadido: sin añadido no se guarda la clave")
 	arena.restart()
 
 func _counter_parry(arena, foe: Dictionary, choices: Array) -> void:

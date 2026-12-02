@@ -5,6 +5,7 @@ const Store = preload("res://realtime/expedition_store.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
 const Fork = preload("res://realtime/route_fork.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
+const Forge = preload("res://realtime/forge.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 
 class TestStore extends Store:
@@ -293,6 +294,7 @@ func _run() -> void:
 	await _test_altar()
 	await _test_new_upgrade_offers()
 	await _test_trial()
+	await _test_forge()
 	for suffix in ["", ".tmp", ".bak"]:
 		var filename: String = store.path() + suffix
 		if FileAccess.file_exists(filename):
@@ -398,6 +400,59 @@ func _test_botica() -> void:
 	_check(not campaign.select_kit(Kits.CONCENTRATED), "Un kit de una expedición activa está bloqueado en el pueblo")
 	_depart()
 	_check(campaign.route.combat.potion_kit == Kits.FRACTIONATED and campaign.route.combat.potions == 3 and campaign.route.combat.hp == 18, "Al reanudar se conserva el kit y sus recursos")
+
+func _test_forge() -> void:
+	root.remove_child(campaign)
+	campaign.queue_free()
+	var seeded := Store.fresh()
+	seeded.bank = Forge.FORGE_COST - 1
+	seeded.bank_essences = {"fire": Forge.ADDON_COST - 1, "water": Forge.ADDON_COST}
+	_check(store.write(seeded), "Herrería: estado de prueba guardado")
+	var old := Store.fresh()
+	_check(not store.read().has("forge") or store.read().forge == false, "Herrería: un guardado sin herrería carga sin ella")
+	_load_campaign()
+	_check(campaign.state.get("weapon_addon", "") == "" and campaign.state.get("addons", []) == [], "Herrería: sin añadidos al principio")
+	_check(not campaign.rebuild_forge() and campaign.state.bank == Forge.FORGE_COST - 1, "Herrería: sin madera suficiente no se construye ni cobra")
+	_check(not campaign.craft_addon("water"), "Herrería: sin construirla no se fabrica")
+	var funds: Dictionary = campaign.state.duplicate(true)
+	funds.bank = Forge.FORGE_COST + 2
+	campaign._commit(funds)
+	campaign.forge_button.pressed.emit()
+	_check(campaign.forge_menu.visible and not campaign.forge_build_button.disabled, "Herrería: el menú habilita la obra con madera")
+	campaign.forge_build_button.pressed.emit()
+	_check(store.read().bank == 2 and store.read().forge and campaign.pueblo.forge, "Herrería: cuesta 5 de madera y se ve en el pueblo")
+	_check(not campaign.rebuild_forge() and campaign.state.bank == 2, "Herrería: solo se paga una vez")
+	_check(not campaign.craft_addon("fire") and campaign.state.bank_essences.fire == Forge.ADDON_COST - 1, "Añadido: sin esencias suficientes no se fabrica ni cobra")
+	_check(not campaign.equip_addon("water"), "Añadido: no se puede poner sin fabricarlo")
+	campaign.addon_buttons["water"].pressed.emit()
+	_check(store.read().addons == ["water"] and store.read().bank_essences.water == 0, "Añadido: fabricarlo cuesta sus esencias")
+	_check(not campaign.craft_addon("water"), "Añadido: se fabrica una sola vez")
+	campaign.addon_buttons["water"].pressed.emit()
+	_check(store.read().weapon_addon == "water", "Añadido: el segundo toque lo pone en la espada")
+	_check(campaign.equip_addon("water") and campaign.state.weapon_addon == "", "Añadido: tocar el puesto lo quita")
+	campaign.equip_addon("water")
+	var tampered: Dictionary = store.read()
+	tampered.weapon_addon = "fire"
+	_check(not store._valid_state(tampered), "Añadido: no se acepta uno puesto sin fabricar")
+	tampered.weapon_addon = ""
+	tampered.addons = ["water", "water"]
+	_check(not store._valid_state(tampered), "Añadido: no se aceptan repetidos")
+	tampered.addons = ["tierra"]
+	_check(not store._valid_state(tampered), "Añadido: no se aceptan ids desconocidos")
+	campaign._close_forge()
+	_depart()
+	_check(campaign.route.weapon_addon == "water" and store.read().active_run.get("weapon_addon", "") == "water", "Añadido: la expedición sale con él y lo guarda")
+	_check(not campaign.equip_addon("water") and not campaign.craft_addon("fire"), "Añadido: con expedición activa no se cambia")
+	campaign.route._save()
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+	_check(campaign.route.weapon_addon == "water", "Añadido: al reanudar la expedición lo conserva")
+	var invalid_run: Dictionary = store.read()
+	invalid_run.active_run.weapon_addon = "tierra"
+	_check(not store._valid_state(invalid_run), "Añadido: la expedición rechaza un id desconocido")
+	_check(old.forge == false, "Herrería: el estado nuevo empieza sin herrería")
 
 func _seed_linde(mixed: bool) -> void:
 	var oracle := RandomNumberGenerator.new()
