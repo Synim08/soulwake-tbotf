@@ -1005,6 +1005,7 @@ func run() -> void:
 	_test_essences(arena)
 	_test_sword_combo(arena)
 	_test_weapon_addons(arena)
+	_test_guardian_projectile_cost(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -1586,7 +1587,7 @@ func _test_sword_combo(arena) -> void:
 
 func _addon_setup(arena, addon: String) -> Dictionary:
 	var foe := _combo_setup(arena)
-	arena.weapon_addon = addon
+	arena.weapon_addons = [addon]
 	return foe
 
 func _test_weapon_addons(arena) -> void:
@@ -1632,14 +1633,75 @@ func _test_weapon_addons(arena) -> void:
 	arena.restart()
 	arena.set_physics_process(false)
 	var snapshot: Dictionary = arena.snapshot_run()
-	check(snapshot.get("weapon_addon", "") == "wind", "Añadido: se guarda con la expedición")
-	arena.weapon_addon = ""
+	check(snapshot.get("weapon_addons", []) == ["wind"], "Añadido: se guarda con la expedición")
+	arena.weapon_addons = []
 	arena.restore_run(snapshot)
-	check(arena.weapon_addon == "wind", "Añadido: se conserva al reanudar")
+	check(arena.weapon_addons == ["wind"], "Añadido: se conserva al reanudar")
 	arena.restart()
-	check(arena.weapon_addon == "wind", "Añadido: reiniciar la sala no lo quita")
-	arena.weapon_addon = ""
-	check(not arena.snapshot_run().has("weapon_addon"), "Añadido: sin añadido no se guarda la clave")
+	check(arena.weapon_addons == ["wind"], "Añadido: reiniciar la sala no lo quita")
+	var legacy: Dictionary = snapshot.duplicate(true)
+	legacy.erase("weapon_addons")
+	legacy.weapon_addon = "fire"
+	arena.restore_run(legacy)
+	check(arena.weapon_addons == ["fire"], "Añadido: una expedición de un hueco carga su añadido")
+	arena.weapon_addons = []
+	check(not arena.snapshot_run().has("weapon_addons"), "Añadido: sin añadidos no se guarda la clave")
+	# Filo, Aguante y Savia.
+	var foe_edge := _addon_setup(arena, "edge")
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	check(foe_edge.hp == 200 - arena.LIGHT_FIRST_DAMAGE - 2, "Filo: +2 en el ligero")
+	foe_edge = _addon_setup(arena, "edge")
+	arena._start_attack(true)
+	arena._advance_attack(0.69 - 0.1)
+	check(foe_edge.hp == 200 - arena.HEAVY_DAMAGE - 4, "Filo: +4 en el pesado")
+	_addon_setup(arena, "stamina")
+	var stamina_before: float = arena.combat.stamina
+	arena._start_attack(false)
+	check(is_equal_approx(arena.combat.stamina, stamina_before - arena.Combat.LIGHT_COST * 0.8), "Aguante: el ligero cuesta un 20 % menos")
+	_addon_setup(arena, "stamina")
+	stamina_before = arena.combat.stamina
+	arena._start_attack(true)
+	check(is_equal_approx(arena.combat.stamina, stamina_before - arena.Combat.HEAVY_COST * 0.8), "Aguante: el pesado cuesta un 20 % menos")
+	_addon_setup(arena, "")
+	arena.weapon_addons = []
+	arena.combat.mana = 0.0
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	var base_mana: float = arena.combat.mana
+	_addon_setup(arena, "sap")
+	arena.combat.mana = 0.0
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	check(is_equal_approx(arena.combat.mana, base_mana + 3.0), "Savia: +3 de maná por golpe que acierta")
+	# Dos elementos a la vez.
+	var foe_mix := _addon_setup(arena, "water")
+	arena.weapon_addons = ["water", "fire"]
+	check(not arena._level_upgrade(arena.Upgrade.GALE_CUT), "Combinar: sin viento no hay Corte de vendaval")
+	arena.weapon_addons = ["water", "wind"]
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	check(foe_mix.hp < 200 and arena.wet_enemies.has(0) and arena._level_upgrade(arena.Upgrade.GALE_CUT), "Combinar: agua y viento funcionan juntos")
+	arena.restart()
+
+func _guarded_spit(arena, guardian: bool) -> float:
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.guardian_style = guardian
+	arena.guarding = true
+	arena.aim = Vector2.RIGHT
+	arena.combat.invulnerable = 0.0
+	arena.combat.stamina = 100.0
+	arena._apply_enemy_hit(arena.player + Vector2(10, 0), Vector2.RIGHT, arena.SPIT_DAMAGE, arena.SPIT_GUARD_COST, true, {}, true)
+	return 100.0 - arena.combat.stamina
+
+func _test_guardian_projectile_cost(arena) -> void:
+	var base_cost := _guarded_spit(arena, false)
+	var guardian_cost := _guarded_spit(arena, true)
+	check(is_equal_approx(base_cost, arena.SPIT_GUARD_COST * arena.Combat.BLOCK_STAMINA_RATIO), "Bloqueo base: el escupitajo cuesta lo de siempre")
+	check(is_equal_approx(guardian_cost, base_cost * 1.3), "Guardián: bloquear un proyectil cuesta un 30 % más de estamina")
+	arena.guardian_style = false
+	arena.guarding = false
 	arena.restart()
 
 func _counter_parry(arena, foe: Dictionary, choices: Array) -> void:
