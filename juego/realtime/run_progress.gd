@@ -10,9 +10,10 @@ const WATER_VERSION := 3
 const GALE_VERSION := 4
 const ICE_VERSION := 5
 const STYLE_VERSION := 6  # tres estilos y elementos al azar, sin guion
-const VERSION := 6
+const GUARDIAN_VERSION := 7  # el Guardián recibe la tanda 2 de mejoras
+const VERSION := 7
 const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS]
-const WATER_SOURCES := [Upgrade.WATER_PULSE]
+const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL]
 
 static func fresh() -> Dictionary:
 	return {"v": VERSION, "xp": 0, "choices": [], "drops": []}
@@ -33,7 +34,7 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 		if choices.size() == 1:
 			return [Upgrade.GALE_CUT]
 	if version >= STYLE_VERSION:
-		return _style_offer(seed_value, choices, counter_style, guardian_style)
+		return _style_offer(seed_value, choices, counter_style, guardian_style, version)
 	var remaining := Upgrade.LEVEL_NAMES.keys()
 	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT]:
 		remaining.erase(elemental)
@@ -65,7 +66,7 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 	return [first, remaining[rng.randi_range(0, remaining.size() - 1)]]
 
 ## Una propia del estilo y una genérica; los elementos salen al azar, y lo que depende de uno pide su fuente.
-static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool) -> Array:
+static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int) -> Array:
 	var own: Array = Upgrade.COUNTER_NAMES.keys() if counter_style else (Upgrade.GUARDIAN_NAMES.keys() if guardian_style else [])
 	var generic: Array = Upgrade.LEVEL_NAMES.keys()
 	var fire := choices.any(func(id: String) -> bool: return FIRE_SOURCES.has(id))
@@ -75,6 +76,10 @@ static func _style_offer(seed_value: int, choices: Array, counter_style: bool, g
 		generic.erase(Upgrade.EMBER_SPREAD)
 	if not fire and not water:
 		generic.erase(Upgrade.GALE_CUT)
+	if guardian_style and version < GUARDIAN_VERSION:
+		own = own.filter(func(id: String) -> bool: return Upgrade.GUARDIAN_V6.has(id))
+	if not water:
+		own.erase(Upgrade.FROST_SHIELD)
 	if counter_style:
 		generic.erase(Upgrade.STEADY_GUARD)
 	for choice in choices:

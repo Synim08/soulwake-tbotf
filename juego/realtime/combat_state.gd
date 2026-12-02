@@ -22,6 +22,7 @@ const STAMINA_RECOVERY := 30.0
 const STAMINA_REST_RECOVERY := 60.0
 const STAMINA_DELAY := 0.55
 const BLOCK_DAMAGE_RATIO := 0.40
+const BLOCK_STAMINA_RATIO := 0.60 # el bloqueo gasta un 40 % menos de lo que pide cada golpe
 
 var hp: int = HEALTH_MAX
 var pact := ""
@@ -111,7 +112,7 @@ func receive_hit(damage: int, block_cost: float, blocking: bool, full: bool = fa
 	if blocking and can_block():
 		blocked = true
 		incoming = 0 if full else maxi(1, int(ceil(damage * BLOCK_DAMAGE_RATIO)))
-		_spend_stamina(block_cost)
+		_spend_stamina(block_cost * BLOCK_STAMINA_RATIO)
 		if stamina <= 0.0:
 			broken = true
 			guard_break = GUARD_BREAK_TIME

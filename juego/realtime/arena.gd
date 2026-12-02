@@ -331,6 +331,7 @@ var counter_style := false
 var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
 var guard_parries := 0  # golpes parados en el bloqueo actual (Onda de guardia)
 var guard_wave_cooldown := 0.0
+var shield_bash_time := 0.0  # Golpe de escudo: ventana para el ligero reforzado
 var guard_wave: Dictionary = {}  # {position}; la vista lo marca con "vista" al pintarlo
 const GUARDIAN_PACE := 0.45
 const GUARDIAN_FIRE_COST := 8.0
@@ -1626,20 +1627,70 @@ func _guard_pace() -> float:
 func _guard_released() -> void:
 	var paradas := guard_parries
 	guard_parries = 0
+	if paradas > 0 and _level_upgrade(Upgrade.SHIELD_BASH):
+		shield_bash_time = Upgrade.SHIELD_BASH_WINDOW
 	if paradas <= 0 or guard_wave_cooldown > 0.0 or not _level_upgrade(Upgrade.GUARD_WAVE):
 		return
 	guard_wave_cooldown = Upgrade.GUARD_WAVE_COOLDOWN
 	guard_wave = {"position": player}
+	var empuje := Upgrade.GUARD_WAVE_PUSH * (Upgrade.GALE_WAVE_MULTIPLIER if _synergy("Onda de vendaval") else 1.0)
 	for index in enemies.size():
 		var enemy := enemies[index]
 		if _enemy_available(index) and _enemy_in_zone(index) and player.distance_to(enemy.position) <= Upgrade.GUARD_WAVE_RADIUS:
-			enemy.position = _slide(enemy.position, player.direction_to(enemy.position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
-			if _level_upgrade(Upgrade.GUARD_EMBERS):  # sinergia Onda de ascuas
+			enemy.position = _slide(enemy.position, player.direction_to(enemy.position) * empuje, ENEMY_RADIUS)
+			if _synergy("Onda de ascuas"):
 				_apply_burn(index)
+			if _synergy("Onda helada") and wet_enemies.has(index):
+				_apply_ice(index)
+			elif _synergy("Onda de marea"):
+				wet_enemies[index] = WET_DURATION
 			if _heavy_interrupts(enemy):  # corta el ataque que estaba preparando, como un pesado
-				enemy.phase = "stun"
-				enemy.time = HEAVY_STUN
-				enemy.duration = HEAVY_STUN
+				_stun_enemy(index, HEAVY_STUN)
+
+
+func _synergy(nombre: String) -> bool:
+	return Upgrade.SYNERGIES[nombre].all(func(id: String) -> bool: return _level_upgrade(id))
+
+
+func _stun_enemy(index: int, time: float) -> void:
+	enemies[index].phase = "stun"
+	enemies[index].time = time
+	enemies[index].duration = time
+
+
+## Muro de viento: el proyectil parado sale hacia el enemigo más cercano a la vista.
+func _deflect_shot(at: Vector2) -> void:
+	var target := -1
+	var best := Upgrade.WIND_WALL_REACH
+	for index in enemies.size():
+		var to: Vector2 = enemies[index].position
+		if _enemy_available(index) and enemies[index].hp > 0 and at.distance_to(to) < best and not _path_blocked(at, to):
+			best = at.distance_to(to)
+			target = index
+	if target >= 0:
+		projectiles.append({"position": at, "direction": at.direction_to(enemies[target].position), "time": SPIT_LIFETIME, "deflected": true})
+
+
+func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2) -> bool:
+	var length := from.distance_to(to)
+	var nearest := INF
+	var victim := -1
+	for index in enemies.size():
+		if not _enemy_available(index) or enemies[index].hp <= 0:
+			continue
+		var distance := _spit_contact_distance(from, direction, length, enemies[index].position, ENEMY_RADIUS + SPIT_RADIUS)
+		if distance < nearest:
+			nearest = distance
+			victim = index
+	if victim == -1:
+		return false
+	var defeated_now: Array[int] = []
+	_damage_enemy_with_element(victim, SPIT_DAMAGE, &"viento", defeated_now)
+	if _synergy("Viento de brasas") and enemies[victim].hp > 0:
+		_apply_burn(victim)
+	impact_sparks.append({"position": enemies[victim].position, "time": HIT_FLASH_DURATION})
+	_finish_element_damage(defeated_now)
+	return true
 
 
 ## Aguante de roca: bloqueando sin moverse se recupera estamina.
@@ -1740,6 +1791,7 @@ func _physics_process(delta: float) -> void:
 	var was_guarding := guarding
 	guarding = not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
 	guard_wave_cooldown = maxf(0.0, guard_wave_cooldown - delta)
+	shield_bash_time = maxf(0.0, shield_bash_time - delta)
 	if was_guarding and not guarding:
 		_guard_released()
 	var was_drinking := combat.is_drinking()
@@ -2318,18 +2370,23 @@ func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius
 func _resolve_attack() -> void:
 	var light_second := light_combo_step == 2
 	var reach := 92.0 if attack_heavy else (LIGHT_SECOND_REACH if light_second else LIGHT_FIRST_REACH)
-	var damage := HEAVY_DAMAGE if attack_heavy else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE)
-	if attack_heavy and _level_upgrade(Upgrade.HEAVY_EDGE):
+	# Golpe de escudo: el ligero sigue siendo ligero (alcance, animación), pero pega y activa lo del pesado.
+	var bash := not attack_heavy and shield_bash_time > 0.0
+	if bash:
+		shield_bash_time = 0.0
+	var heavy_effects := attack_heavy or bash
+	var damage := HEAVY_DAMAGE if heavy_effects else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE)
+	if heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
 		damage += Upgrade.HEAVY_EDGE_DAMAGE
-	elif not attack_heavy and _level_upgrade(Upgrade.LIGHT_EDGE):
+	elif not heavy_effects and _level_upgrade(Upgrade.LIGHT_EDGE):
 		damage += Upgrade.LIGHT_EDGE_DAMAGE
-	if attack_heavy and grove_cache_found:
+	if heavy_effects and grove_cache_found:
 		damage += Upgrade.ROOT_EDGE_DAMAGE
 	var echo := not attack_heavy and attack_has_echo
 	attack_has_echo = false
 	if echo:
 		damage = roundi(damage * Upgrade.ECHO_DAMAGE_MULTIPLIER)
-	var retaliation := attack_heavy and combat.pact_charged
+	var retaliation := heavy_effects and combat.pact_charged
 	if retaliation:
 		damage = roundi(damage * Combat.PACT_DAMAGE_MULTIPLIER)
 		combat.pact_charged = false
@@ -2380,6 +2437,8 @@ func _resolve_attack() -> void:
 		var planted: bool = enemy.phase == "beetle_guard"
 		var armored: bool = facing_player and stone and enemy.phase != "stone_recover"
 		var dealt := maxi(1, roundi(damage * STONE_ARMOR_RATIO)) if armored else damage
+		if bash and enemy.phase == "stun" and _synergy("Golpe tras la onda"):
+			dealt = roundi(dealt * Upgrade.BASH_AFTER_WAVE_MULTIPLIER)
 		var shatters_ice := frozen_targets.has(index)
 		if shatters_ice:
 			dealt = roundi(dealt * ICE_SHATTER_DAMAGE_MULTIPLIER)
@@ -2393,7 +2452,7 @@ func _resolve_attack() -> void:
 			enemy.time = 0.48
 		enemy.hit_flash = HIT_FLASH_DURATION
 		# Retroceso lejos del jugador, sujeto a los bordes y al tronco.
-		var push := KNOCKBACK_HEAVY if attack_heavy else KNOCKBACK_LIGHT
+		var push := KNOCKBACK_HEAVY if heavy_effects else KNOCKBACK_LIGHT
 		var old_position: Vector2 = enemy.position
 		if not stone and zone != Zones.RIDGE and enemy.phase not in ["dash_tell", "dash"]:
 			enemy.position = _slide(old_position, player.direction_to(old_position) * push, ENEMY_RADIUS)
@@ -2406,7 +2465,7 @@ func _resolve_attack() -> void:
 			"time": INTERRUPT_FLASH_DURATION if interrupted else HIT_FLASH_DURATION,
 			"heavy_interrupt": interrupted,
 		})
-		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_HEAVY if attack_heavy else HITSTOP_LIGHT)
+		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_HEAVY if heavy_effects else HITSTOP_LIGHT)
 		_alert_enemy(index, exploration)
 		if exploration:
 			quiet_time = 0.0
@@ -2650,10 +2709,11 @@ func _gale_reaches(index: int, aim_threshold: float) -> bool:
 	var at: Vector2 = enemies[index].position
 	return player.distance_to(at) <= GALE_REACH and attack_direction.dot(player.direction_to(at)) >= aim_threshold and not _path_blocked(player, at) and _beetle_guard_blocking(index, player).is_empty()
 
-func _apply_ice(index: int) -> void:
-	var elite := _is_stone_sentinel(index) or _is_lookout_watch(index)
-	var boss := campaign_route and (index == BOSS_INDEX or zone == Zones.RIDGE)
-	var freezes := not elite and not boss
+func _elite_or_boss(index: int) -> bool:
+	return _is_stone_sentinel(index) or _is_lookout_watch(index) or (campaign_route and (index == BOSS_INDEX or zone == Zones.RIDGE))
+
+func _apply_ice(index: int, slow_only := false) -> void:
+	var freezes := not slow_only and not _elite_or_boss(index)
 	wet_enemies.erase(index)
 	chilled_enemies[index] = {
 		"time": ICE_FREEZE_DURATION if freezes else ICE_SLOW_DURATION,
@@ -3946,6 +4006,14 @@ func _step_projectiles(delta: float) -> void:
 		var speed := SPIT_SPEED if shot.get("slime_spit", false) else WATCH_PROJECTILE_SPEED
 		var to := from + direction * speed * minf(delta, shot.time)
 		shot.time -= delta
+		if shot.get("deflected", false):
+			if _deflected_shot_hits(from, to, direction) or shot.time <= 0.0 or not FIELD.has_point(to) or _path_blocked(from, to, SPIT_RADIUS):
+				projectiles.remove_at(index)
+				if combat.status != "active":
+					return
+			else:
+				shot.position = to
+			continue
 		if shot.get("slime_spit", false) and _slime_spit_hits_jumper(from, to, direction):
 			projectiles.remove_at(index)
 			continue
@@ -4108,8 +4176,18 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 	if guardian_style and result.blocked:
 		guard_parries += 1
 		var atacante := enemies.find(attacker) if not attacker.is_empty() and not projectile else -1
-		if atacante >= 0 and _level_upgrade(Upgrade.GUARD_EMBERS):
-			_apply_burn(atacante)
+		if atacante >= 0:
+			var mojado := wet_enemies.has(atacante)
+			if _level_upgrade(Upgrade.GUARD_EMBERS):
+				_apply_burn(atacante)
+			if mojado and _synergy("Escudo de vapor") and not _elite_or_boss(atacante):
+				_stun_enemy(atacante, Upgrade.STEAM_STUN)
+			if mojado and _level_upgrade(Upgrade.FROST_SHIELD) and not chilled_enemies.has(atacante):
+				_apply_ice(atacante, true)
+			if _level_upgrade(Upgrade.TIDE_WALL) and not chilled_enemies.has(atacante):
+				wet_enemies[atacante] = WET_DURATION
+		elif projectile and _level_upgrade(Upgrade.WIND_WALL):
+			_deflect_shot(center)
 	if _has_upgrade(Upgrade.RESONANT_GUARD) and result.blocked and not result.broken and combat.status == "active":
 		combat.gain_mana(Upgrade.GUARD_MANA)
 	# El tambaleo es independiente del retroceso físico existente.

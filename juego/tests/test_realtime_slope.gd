@@ -439,7 +439,7 @@ func _test_sentinel() -> void:
 	var stamina: float = route.combat.stamina
 	route._start_enemy_attack(enemy, index, false)
 	route._step_stone_strike(enemy, route.STONE_TELL)
-	_check(route.combat.stamina == stamina - route.STONE_GUARD_COST and route.combat.hp < health, "La guardia frontal puede bloquear el golpe con el coste previsto.")
+	_check(is_equal_approx(route.combat.stamina, stamina - route.STONE_GUARD_COST * route.Combat.BLOCK_STAMINA_RATIO) and route.combat.hp < health, "La guardia frontal puede bloquear el golpe con el coste previsto.")
 	route._step_stone_strike(enemy, route.STONE_IMPACT_TIME)
 	route._step_stone_strike(enemy, route.STONE_RECOVERY)
 	_check(enemy.phase == "chase", "Al terminar la apertura recupera su guardia.")

@@ -1366,10 +1366,90 @@ func _test_guardian_style(arena) -> void:
 		var stamina: float = arena.combat.stamina
 		arena.fire_pulse = 0.0
 		arena._step_fire(0.01)
-		check(arena.combat.hp == hp and is_equal_approx(arena.combat.stamina, stamina - 8.0), "Guardián para el fuego de la hierba por 8 de estamina")
+		check(arena.combat.hp == hp and is_equal_approx(arena.combat.stamina, stamina - 8.0 * arena.Combat.BLOCK_STAMINA_RATIO), "Guardián para el fuego de la hierba con estamina")
 	arena.guarding = false
 	arena.guardian_style = false
 	arena.restart()
+
+func _guardian_block(arena, foe: Dictionary, choices: Array) -> void:
+	arena.run_progress.choices = choices
+	arena.combat.invulnerable = 0.0
+	arena.combat.stamina = arena.Combat.STAMINA_MAX
+	arena.guarding = true
+	foe.position = arena.player + Vector2(30, 0)
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 10.0, false, foe)
+
+func _test_guardian_tanda_2(arena, foe: Dictionary) -> void:
+	var upgrade = arena.Upgrade
+	arena.wet_enemies.clear()
+	arena.chilled_enemies.clear()
+	arena.burns.clear()
+	_guardian_block(arena, foe, [upgrade.TIDE_WALL])
+	check(arena.wet_enemies.has(0), "Muralla de marea moja al atacante")
+	_guardian_block(arena, foe, [upgrade.FROST_SHIELD, upgrade.WATER_PULSE])
+	check(arena.chilled_enemies.has(0) and is_equal_approx(arena.chilled_enemies[0].rate, arena.ICE_SLOW_MULTIPLIER), "Escudo escarchado ralentiza al mojado, sin congelarlo")
+	arena.chilled_enemies.clear()
+	arena.wet_enemies[0] = arena.WET_DURATION
+	foe.phase = "chase"
+	_guardian_block(arena, foe, [upgrade.GUARD_EMBERS, upgrade.TIDE_WALL])
+	check(foe.phase == "stun" and is_equal_approx(float(foe.time), upgrade.STEAM_STUN), "Escudo de vapor aturde al mojado que paras")
+	foe.phase = "chase"
+	arena.burns.clear()
+	arena.projectiles.clear()
+	arena.run_progress.choices = [upgrade.WIND_WALL]
+	arena.combat.invulnerable = 0.0
+	foe.position = arena.player + Vector2(110, 0)
+	var vida: int = foe.hp
+	arena._apply_enemy_hit(arena.player + Vector2(12, 0), Vector2.RIGHT, 7, 22.0, true, {}, true)
+	check(arena.projectiles.size() == 1 and arena.projectiles[0].get("deflected", false), "Muro de viento desvía el proyectil parado")
+	arena.run_progress.choices = [upgrade.WIND_WALL, upgrade.GUARD_EMBERS]
+	for i in 30:
+		arena._step_projectiles(0.03)
+	check(arena.projectiles.is_empty() and foe.hp < vida and arena.burns.has(0), "El proyectil desviado daña y, con Viento de brasas, quema")
+	arena.run_progress.choices = [upgrade.SHIELD_BASH]
+	arena.guard_parries = 0
+	arena._guard_released()
+	check(arena.shield_bash_time == 0.0, "Golpe de escudo pide haber parado algo")
+	arena.guard_parries = 1
+	arena._guard_released()
+	check(arena.shield_bash_time > 0.0, "Golpe de escudo se carga al soltar tras parar")
+	arena.guarding = false
+	foe.position = arena.player + Vector2(30, 0)
+	foe.phase = "chase"
+	foe.hp = 200
+	arena.attack_heavy = false
+	arena.light_combo_step = 1
+	arena.attack_direction = Vector2.RIGHT
+	arena._resolve_attack()
+	check(foe.hp == 200 - arena.HEAVY_DAMAGE and arena.shield_bash_time == 0.0, "Golpe de escudo: el ligero hace daño de pesado una vez")
+	check(foe.phase == "chase" and not arena.attack_heavy, "Golpe de escudo: el ligero no aturde ni se vuelve pesado")
+	arena.run_progress.choices = [upgrade.SHIELD_BASH, upgrade.HEAVY_EDGE]
+	arena.shield_bash_time = 1.0
+	foe.phase = "chase"
+	foe.hp = 200
+	arena._resolve_attack()
+	check(foe.hp == 200 - arena.HEAVY_DAMAGE - upgrade.HEAVY_EDGE_DAMAGE, "Golpe de escudo activa Filo pesado")
+	arena.run_progress.choices = [upgrade.SHIELD_BASH, upgrade.GUARD_WAVE]
+	arena.shield_bash_time = 1.0
+	foe.phase = "stun"
+	foe.hp = 200
+	arena._resolve_attack()
+	check(foe.hp == 200 - roundi(arena.HEAVY_DAMAGE * upgrade.BASH_AFTER_WAVE_MULTIPLIER), "Golpe tras la onda: más daño al aturdido")
+	foe.phase = "chase"
+	for caso in [[upgrade.TIDE_WALL, false], [upgrade.FROST_SHIELD, true], [upgrade.GALE_CUT, false]]:
+		arena.run_progress.choices = [upgrade.GUARD_WAVE, caso[0]]
+		arena.wet_enemies.clear()
+		arena.chilled_enemies.clear()
+		if caso[1]:
+			arena.wet_enemies[0] = arena.WET_DURATION
+		arena.guard_wave_cooldown = 0.0
+		arena.guard_parries = 1
+		foe.position = arena.player + Vector2(60, 0)
+		arena._guard_released()
+		match caso[0]:
+			upgrade.TIDE_WALL: check(arena.wet_enemies.has(0), "Onda de marea moja a los empujados")
+			upgrade.FROST_SHIELD: check(arena.chilled_enemies.has(0) and arena.chilled_enemies[0].rate == 0.0, "Onda helada congela al mojado")
+			upgrade.GALE_CUT: check(arena.player.distance_to(foe.position) > 60.0 + upgrade.GUARD_WAVE_PUSH + 1.0, "Onda de vendaval empuja más lejos")
 
 func _test_guardian_upgrades(arena) -> void:
 	var upgrade = arena.Upgrade
@@ -1422,6 +1502,7 @@ func _test_guardian_upgrades(arena) -> void:
 	arena.combat.stamina = arena.Combat.STAMINA_MAX - 1.0
 	arena._rock_stamina(1.0, 0.0)
 	check(arena.combat.stamina == arena.Combat.STAMINA_MAX, "Aguante de roca no pasa del máximo")
+	_test_guardian_tanda_2(arena, foe)
 	arena.guarding = false
 	arena.guardian_style = false
 	arena.restart()

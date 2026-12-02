@@ -62,7 +62,7 @@ Se activan solas al tener las dos mejoras (decidido por el usuario), sin ocupar 
 
 | Sinergia | Pide | Efecto |
 |---|---|---|
-| Onda de ascuas | Onda + Escudo de ascuas | La onda da una carga de quemadura a cada empujado. Hecha. |
+| Onda de ascuas | Onda + Escudo de ascuas | La onda da una carga de quemadura a cada empujado. |
 | Onda de marea | Onda + Muralla de marea | Moja a los empujados. |
 | Onda helada | Onda + Escudo escarchado | Congela a los empujados que ya estaban mojados. |
 | Onda de vendaval | Onda + Corte de vendaval | Empuje el doble de largo. |
@@ -78,11 +78,15 @@ Cada sinergia se hace en la tanda de su segunda mejora.
 ## Orden de trabajo
 
 1. Los tres estilos, el reparto sin guion y las cuatro primeras del Guardián (Escudo de ascuas, Paso de muralla, Onda de guardia, Aguante de roca).
-2. Las otras diez del Guardián.
+2. Muralla de marea, Escudo escarchado, Muro de viento y Golpe de escudo, con sus sinergias (decidido por el usuario: las otras seis del Guardián esperan a ver si hacen falta). Versión 7 del progreso.
 3. Las diez nuevas de Contraataque.
 
 Cada tanda se prueba jugando antes de la siguiente.
 
 ## Decisiones del constructor (cifras de prueba)
+
+- El bloqueo gasta el 60 % del coste de cada golpe (pedido por el usuario: se perdía demasiado rápido).
+- Golpe de escudo, como la Onda, pide haber parado algún golpe; dura 1,5 s tras soltar. El ligero sigue siendo ligero (alcance, animación, maná) pero cuenta como pesado para el daño y lo que cuelga de él: Peso contundente, el filo de raíz, la Represalia, el empuje y la pausa del golpe; no aturde (decidido por el usuario).
+- Escudo de vapor «ciega» aturdiendo 1 s; no afecta a élites ni jefes. Golpe tras la onda vale contra cualquier aturdido.
 
 Las cifras de la tabla que el usuario no fijó son valores de prueba: 70 % de Paso de muralla, 4 s de espera de la Onda, 10 por segundo de Aguante de roca, y las de Contraataque. Se ajustan al jugar.
