@@ -23,6 +23,7 @@ var material: ShaderMaterial
 
 
 func _ready() -> void:
+	preload("res://realtime/sonido.gd").tocar(self, "gota-de-tinta", -3.0, 0.03)
 	layer = 100
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var lienzo := get_viewport().get_visible_rect().size

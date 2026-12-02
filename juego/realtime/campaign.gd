@@ -193,6 +193,7 @@ func _open_botica() -> void:
 	if is_instance_valid(route):
 		return
 	botica_menu.show()
+	preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
 	pueblo.enabled = false
 	_sync_village()
 	var button: Button = kit_buttons[state.potion_kit] if state.botica else build_button
@@ -572,6 +573,7 @@ func _madera_al_almacen(cantidad: int) -> void:
 			trozo.scale = Vector2.ONE * lerpf(1.3, 0.8, k), 0.0, 1.0, 0.55) 			.set_delay(0.09 * i).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 		vuelo.tween_callback(func():
 			trozo.queue_free()
+			preload("res://realtime/sonido.gd").tocar(self, "madera", -20.0, 0.12)
 			bank_label.text = "Almacén · %d madera" % (final - cantidad + hasta_ahora)
 			var pulso := create_tween()
 			pulso.tween_property(bank_label, "scale", Vector2.ONE * 1.12, 0.06)

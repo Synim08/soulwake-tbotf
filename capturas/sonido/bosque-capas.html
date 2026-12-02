@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Soulwake · música del bosque en capas</title>
+<style>
+body{background:#281820;color:#d9cbb0;font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem}
+h1{color:#e0b85a;font-weight:600}h2{color:#53cfc0;margin-top:2rem;font-weight:600}
+.caja{background:#3a2630;border:2px solid #d9cbb0;border-radius:6px;padding:.8rem 1rem;margin:.6rem 0}
+.caja h3{margin:.1rem 0 .3rem;font-size:1rem}audio{width:100%}small{color:#b9a98c}
+.mesa{display:flex;gap:1rem;flex-wrap:wrap;align-items:center}
+.mesa label{background:#281820;border:2px solid #d9cbb0;border-radius:6px;padding:.35rem .7rem;cursor:pointer}
+.mesa label:has(input:checked){border-color:#53cfc0;color:#53cfc0}
+button{background:#e0b85a;color:#281820;border:0;border-radius:6px;padding:.5rem 1.1rem;font-weight:600;cursor:pointer}
+</style></head><body>
+<h1>Música del bosque: tres capas</h1>
+<p>El tema del pueblo en si menor, a 88 bpm, 16 compases (unos 44 s en bucle). Las tres capas duran lo mismo: en el juego sonarían siempre juntas y cada una sube o baja según lo que pase.</p>
+
+<h2>Mesa de mezcla</h2>
+<div class="caja">
+<div class="mesa">
+<button id="tocar">▶ Tocar</button>
+<label><input type="checkbox" data-capa="base" checked> Base · explorar</label>
+<label><input type="checkbox" data-capa="pulso"> Pulso · hay enemigos</label>
+<label><input type="checkbox" data-capa="combate"> Combate · pelea</label>
+</div>
+<small>Activa o quita capas mientras suena: así cambiaría en el juego, con un fundido de un segundo.</small>
+</div>
+
+<h2>Cada capa sola</h2>
+<div class="caja"><h3>Base</h3><audio controls src="bosque-base.ogg"></audio>
+<small>Pedal grave de cuerdas en si, y piano lento que deja caer el acorde nota a nota.</small></div>
+<div class="caja"><h3>Pulso</h3><audio controls src="bosque-pulso.ogg"></audio>
+<small>Piano grave en semicorcheas que empuja, y pizzicato en cada tiempo.</small></div>
+<div class="caja"><h3>Combate</h3><audio controls src="bosque-combate.ogg"></audio>
+<small>Tambor de marco y madera, trémolo grave, y el violín con trozos del tema que nunca termina la frase.</small></div>
+
+<h2>Mezclas</h2>
+<div class="caja"><h3>Base + pulso (sala con enemigos)</h3><audio controls src="bosque-base+pulso.ogg"></audio></div>
+<div class="caja"><h3>Todo (pelea)</h3><audio controls src="bosque-todo.ogg"></audio></div>
+<div class="caja"><h3>Para comparar: el pueblo</h3><audio controls src="propio-musica-pueblo.ogg"></audio></div>
+
+<script>
+const capas = {};
+for (const nombre of ["base", "pulso", "combate"]) {
+  const a = new Audio(`bosque-${nombre}.ogg`);
+  a.loop = true;
+  a.volume = 0;
+  capas[nombre] = a;
+}
+const objetivo = n => document.querySelector(`[data-capa="${n}"]`).checked ? 1 : 0;
+let sonando = false;
+document.getElementById("tocar").onclick = async e => {
+  if (sonando) {
+    Object.values(capas).forEach(a => a.pause());
+    e.target.textContent = "▶ Tocar";
+  } else {
+    Object.values(capas).forEach(a => { a.currentTime = capas.base.currentTime; });
+    Object.entries(capas).forEach(([n, a]) => { a.volume = objetivo(n); });
+    await Promise.all(Object.values(capas).map(a => a.play()));
+    e.target.textContent = "❚❚ Parar";
+  }
+  sonando = !sonando;
+};
+setInterval(() => {  // fundido hacia el estado de cada casilla, y las capas se mantienen a la par
+  for (const [n, a] of Object.entries(capas)) {
+    const meta = objetivo(n);
+    a.volume = Math.min(1, Math.max(0, a.volume + Math.sign(meta - a.volume) * 0.05));
+    if (sonando && n !== "base" && Math.abs(a.currentTime - capas.base.currentTime) > 0.05) a.currentTime = capas.base.currentTime;
+  }
+}, 50);
+</script>
+</body></html>

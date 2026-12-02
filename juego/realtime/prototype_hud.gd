@@ -348,6 +348,8 @@ func _refresh_overlay() -> void:
 		return
 	var was_visible := _overlay.visible
 	_overlay.show()
+	if not was_visible:
+		preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
 	_upgrade_choices.visible = upgrade_prompt
 	_spring_choices.visible = spring_prompt
 	_altar_choices.visible = altar_prompt

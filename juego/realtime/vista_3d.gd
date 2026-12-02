@@ -35,6 +35,17 @@ const LIBRE := Vector2(4.6, 2.0)  # cuánto puede desplazarse el encuadre desde 
 var arena: Node2D
 var camara: Camera3D
 const CartelTinta = preload("res://hud/cartel_tinta.gd")
+const Sonido = preload("res://realtime/sonido.gd")
+var musica: Array[AudioStreamPlayer] = []  # base, pulso y combate (tools/musica_bosque.py)
+var carga := -1  # madera y mineral que lleva Caelan: si sube, suena el trozo al guardarlo
+var pelea := 0.0  # s que quedan de «estamos peleando» desde el último golpe dado o recibido
+const PELEA_DURA := 4.0
+const CARTEL_CERCA := 110.0  # px de arena: estando así de encima del rótulo se levanta su cartel
+var gotas: Array[Dictionary] = []  # marcas pequeñas de los carteles plegados: {en, color}
+const BORDE_SALIDA := 130.0  # px de arena: un rótulo así de cerca del borde del terreno es de una salida
+const CARTELES_AL_ENTRAR := 2.5  # s que se ven todos al llegar a la sala, para saber qué hay
+var sala_t := 0.0
+const PELEA_CERCA := 160.0  # px de arena: un enemigo vivo así de cerca ya es pelea
 var carteles := {}  # texto -> cartel de tinta (hud/cartel_tinta.gd) de los mensajes sobre la maqueta
 var sala: Node3D
 var clave_sala := ""
@@ -74,6 +85,11 @@ func _ready() -> void:
 	caelan = AnimatedSprite3D.new()
 	_como_pixel_art(caelan)
 	add_child(caelan)
+	var oido := AudioListener3D.new()  # se oye desde Caelan, no desde la cámara (que está a 25 m)
+	caelan.add_child(oido)
+	oido.make_current.call_deferred()
+	Sonido.ambiente(self, "bosque", -24.0)
+	musica = Sonido.capas(self, ["bosque-base", "bosque-pulso", "bosque-combate"], -16.0)
 	peana_caelan = _peana()
 	arma = ImmediateMesh.new()
 	var m := StandardMaterial3D.new()
@@ -270,6 +286,7 @@ func _pasar_pagina() -> void:
 		figura.visible = false
 	pagina_t = 0.0
 	pagina_piezas = _ola_de_piezas(sala, camara.position - CAMARA_DESDE, ESCALONADO_PLEGAR)
+	Sonido.tocar(self, "pagina-pasar", -4.0, 0.03)
 
 
 ## Cada cuadro mientras se pasa la página.
@@ -353,6 +370,7 @@ func _caja(nodo: Node, base: Transform3D) -> AABB:
 
 func _montar_sala() -> void:
 	zona_sala = arena.zone
+	sala_t = 0.0  # los carteles de la sala nueva se ven todos un momento
 	var solidos: Array[Rect2] = arena._solid_terrain()
 	donde_disparos.clear()  # los escupitajos de la sala anterior no dejan mancha en esta
 	vp_suelo.render_target_update_mode = SubViewport.UPDATE_ONCE  # caminos de la sala nueva
@@ -561,6 +579,11 @@ func _matas(solidos: Array[Rect2], permitido := Callable(), de_papel := false) -
 func _process(_delta: float) -> void:
 	if not is_instance_valid(arena):
 		return
+	_musica(_delta)
+	var ahora: int = arena.cargo_count() + arena.ore_count()
+	if carga >= 0 and ahora > carga:
+		Sonido.tocar(self, "madera", -18.0, 0.1)
+	carga = ahora
 	if pasando_pagina:
 		_avanzar_pagina(_delta)
 	else:
@@ -581,16 +604,85 @@ func _process(_delta: float) -> void:
 	_carteles(_delta)
 
 
+## La música del bosque sube por capas: base siempre, pulso si quedan enemigos en la sala y
+## combate mientras se pelea (un golpe dado o recibido, o un enemigo encima) y un rato después.
+func _musica(delta: float) -> void:
+	if musica.is_empty():
+		return
+	var enemigos := false
+	for index in arena.enemies.size():
+		if arena._enemy_available(index):
+			enemigos = true
+			if arena.player.distance_to(arena.enemies[index].position) < PELEA_CERCA:
+				pelea = PELEA_DURA
+	pelea = maxf(0.0, pelea - delta)
+	var combate := 1.0 if pelea > 0.0 else 0.0
+	Sonido.fundir(musica, [1.0, 1.0 if enemigos or combate > 0.0 else 0.0, combate], delta, 0.6 if combate > 0.0 else 2.0)
+
+
 ## Los mensajes sobre la maqueta (salidas, qué tecla pulsar, pistas) y el consejo del golpe
 ## pesado van en carteles de tinta, como en el pueblo.
 func _carteles(delta: float) -> void:
 	var mensajes := {}
+	sala_t += delta
+	gotas.clear()
+	var en_pelea := pelea > 0.0
+	for index in arena.enemies.size():
+		en_pelea = en_pelea or arena._enemy_available(index)
+	# Ningún nombre flota sobre el terreno de juego: lo que tienes al lado sale en un hueco fijo abajo
+	# en el centro; las salidas, en el borde del bosque (fuera del terreno); lo demás es una gotita.
+	var pantalla := textos.get_viewport_rect().size
+	var cercano: Dictionary = {}
 	for rotulo in arena.ground_labels:
-		mensajes[rotulo.text] = {"pie": _en_pantalla(rotulo.at, 0.0) + Vector2(0, 8), "color": rotulo.color}
+		var d: float = arena.player.distance_to(rotulo.at)
+		if d < CARTEL_CERCA and (cercano.is_empty() or d < arena.player.distance_to(cercano.at)):
+			cercano = rotulo
+	for rotulo in arena.ground_labels:
+		var borde := _al_borde(rotulo.at)
+		if rotulo == cercano:
+			# otra clave (espacio final, no se ve) para que el cartel del borde se pliegue y este se levante
+			mensajes[rotulo.text + " "] = {"pie": Vector2(pantalla.x / 2.0, pantalla.y - 40.0), "color": rotulo.color}
+		elif borde != Vector2.INF and (not en_pelea or sala_t < CARTELES_AL_ENTRAR):
+			mensajes[rotulo.text] = {"pie": _en_pantalla(borde, 0.0), "color": rotulo.color}
+		else:
+			gotas.append({"en": _en_pantalla(rotulo.at, 0.0) - Vector2(0, 2), "color": rotulo.color})
 	var consejo: String = arena.heavy_hint_text()
 	if not consejo.is_empty():
 		mensajes[consejo] = {"pie": Vector2(textos.get_viewport_rect().size.x / 2.0, 168), "color": Color("fff1cb"), "tam": 18}
 	CartelTinta.sincronizar(carteles, textos.get_parent(), mensajes, delta)
+	# si una mancha cae encima de Caelan o de un enemigo, se vuelve casi transparente
+	var figuras: Array[Rect2] = [Rect2(_en_pantalla(arena.player, 36.0) - Vector2(40, 70), Vector2(80, 120))]
+	for index in arena.enemies.size():
+		if arena._enemy_available(index):
+			figuras.append(Rect2(_en_pantalla(arena.enemies[index].position, 20.0) - Vector2(45, 50), Vector2(90, 90)))
+	for cartel in carteles.values():
+		var tapa := false
+		for figura in figuras:
+			tapa = tapa or cartel.get_global_rect().intersects(figura)
+		cartel.modulate.a = move_toward(cartel.modulate.a, 0.22 if tapa else 1.0, delta * 5.0)
+
+
+## Si el rótulo está junto al borde del terreno (una salida), el punto fuera del terreno donde va
+## su cartel: sobre el bosque que lo rodea. Si no, Vector2.INF.
+func _al_borde(p: Vector2) -> Vector2:
+	var f: Rect2 = arena.FIELD
+	var distancias := [p.x - f.position.x, f.end.x - p.x, p.y - f.position.y, f.end.y - p.y]
+	var lado: int = distancias.find(distancias.min())
+	if distancias[lado] > BORDE_SALIDA:
+		return Vector2.INF
+	match lado:
+		0: return Vector2(f.position.x - 30.0, p.y)
+		1: return Vector2(f.end.x + 30.0, p.y)
+		2: return Vector2(p.x, f.position.y - 4.0)
+		_: return Vector2(p.x, f.end.y + 64.0)  # el cartel crece hacia arriba: abajo hay que bajarlo más
+
+
+## La gotita de tinta que marca una salida o un objeto cuando su cartel está plegado.
+func _dibujar_gotas() -> void:
+	for g in gotas:
+		textos.draw_circle(g.en, 7.0, Color("d9cbb0"))  # el filo de papel
+		textos.draw_circle(g.en, 5.5, Color("2a1c22"))
+		textos.draw_circle(g.en + Vector2(-1.5, -1.5), 2.0, g.color)  # el color de lo que marca
 
 
 func _seguir(peso: float) -> void:
@@ -657,6 +749,7 @@ func _efectos_de_caelan() -> void:
 	var delta := get_process_delta_time()
 	if arena.hurt_visual_time > dolor_previo + 0.001:  # acaba de recibir un golpe
 		temblor = 0.0
+		pelea = PELEA_DURA
 		_mancha_pasajera(arena.player, 64.0, Color("#c42b3c"), Color("#6b1020"), 0.12, 0.5, 0.6)
 	dolor_previo = arena.hurt_visual_time
 	temblor += delta
@@ -814,6 +907,7 @@ func _florecer(en: Vector2, index: int, animado: bool) -> void:
 		flores.append(s)
 	if not animado:
 		return
+	Sonido.tocar(self, "florecer", -22.0, 0.08)
 	var t := mancha.create_tween()
 	t.tween_method(func(v: float) -> void: m.set_shader_parameter("progreso", v), 0.0, 1.0, 0.9).set_delay(0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var destello := luz.create_tween()
@@ -1126,8 +1220,10 @@ func _impactos(delta: float) -> void:
 		chispa["vista"] = true  # marca de la vista: cada golpe se pinta una sola vez
 		var pesado: bool = arena.attack_heavy
 		var en := a_3d(chispa.position, 0.45)
+		pelea = PELEA_DURA
 		_borron(en, pesado)
 		_confeti(en, arena.attack_direction, pesado)
+		Sonido.tocar(self, "pincelada-pesada" if pesado else "pincelada-ligera", -4.0)
 		if pesado and _es_maqueta():
 			golpe_mesa = 0.0
 	golpe_mesa += delta
@@ -1279,6 +1375,7 @@ func _rotulo(texto: String, en: Vector2, color: Color, tam := 15) -> void:
 
 
 func _dibujar_textos() -> void:
+	_dibujar_gotas()
 	for index in arena.enemies.size():
 		if not arena._enemy_available(index):
 			continue
@@ -1510,6 +1607,7 @@ func _campamento(p: Vector2) -> void:
 	brasa.omni_range = 2.0
 	brasa.position = a_3d(p + Vector2(40, 34), 0.2)
 	sala.add_child(brasa)
+	Sonido.en_bucle(sala, "fogata", brasa.position, -10.0)
 	_malla(_caja_mesh(Vector3(0.2, 0.05, 0.2)), _material(Color("#ff8a3a"), 2.0), a_3d(p + Vector2(40, 34), 0.03))
 
 
@@ -2066,6 +2164,7 @@ func _farol(p: Vector2) -> void:
 	luz.shadow_enabled = false
 	luz.position = a_3d(p + Vector2(0, 6), 1.0)
 	sala.add_child(luz)
+	Sonido.en_bucle(sala, "fogata", luz.position, -20.0, 6.0)  # un farol: la fogata, bajita
 
 
 func _luciernagas() -> void:

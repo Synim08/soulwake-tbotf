@@ -341,6 +341,8 @@ func set_bag_open(open: bool) -> void:
 	var changed: bool = $BagPopup.visible != open
 	$BagPopup.visible = open
 	$Bag.set_pressed_no_signal(open)
+	if changed and open:
+		preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
 	if open:
 		_layout()
 	if changed:

@@ -4,6 +4,7 @@ signal route_changed
 signal heavy_hint_requested
 
 const Combat = preload("res://realtime/combat_state.gd")
+const Sonido = preload("res://realtime/sonido.gd")
 const Store = preload("res://realtime/run_store.gd")
 const Hud = preload("res://realtime/prototype_hud.gd")
 const CompactHud = preload("res://hud/compact_hud.tscn")
@@ -1289,6 +1290,8 @@ func _interact_sendero_event() -> bool:
 		combat.mana = previous_mana
 	else:
 		combat.message = message
+		if flag == "niche_used":
+			Sonido.tocar(self, "mana", -16.0, 0.04)
 	_sync()
 	return true
 
@@ -1420,6 +1423,8 @@ func choose_spring(choice: String) -> bool:
 		spring_choice = ""
 		_sync()
 		return false
+	if choice != Fork.HEALTH:
+		Sonido.tocar(self, "mana", -16.0, 0.04)
 	spring_open = false
 	combat.message = "La fuente se ha agotado."
 	_sync()
@@ -1476,6 +1481,7 @@ func choose_upgrade(choice: String) -> bool:
 			_sync()
 			return false
 		combat.message = "Mejora obtenida · " + Upgrade.COUNTER_NAMES.get(choice, Upgrade.LEVEL_NAMES.get(choice, choice))
+		Sonido.tocar(self, "pagina-abrir", -16.0, 0.05)  # solo el menú que se va, sin fanfarria
 		_sync()
 		return true
 	# La campaña confirma el guardado de la selección de forma síncrona.
@@ -1495,6 +1501,7 @@ func choose_upgrade(choice: String) -> bool:
 	combat.message = "Las dos mejoras están activas. Avanza al Umbral." if trial_reward else "Elige ribera o linde, o vuelve por la extracción."
 	if not trial_reward and not forest_room.is_empty():
 		combat.message = "Sigue por el sendero o vuelve por la extracción."
+	Sonido.tocar(self, "pagina-abrir", -16.0, 0.05)  # solo el menú que se va, sin fanfarria
 	_sync()
 	return true
 

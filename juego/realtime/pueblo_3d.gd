@@ -48,6 +48,11 @@ func _ready() -> void:
 	caelan.sprite_frames = load("res://realtime/caelan_simple_frames.tres")
 	caelan.pixel_size = K * 4.0 / 3.0
 	add_child(caelan)
+	var oido := AudioListener3D.new()  # se oye desde Caelan, no desde la cámara (que está a 25 m)
+	caelan.add_child(oido)
+	oido.make_current.call_deferred()
+	Sonido.ambiente(self, "bosque", -28.0)  # el pueblo está en el claro: el bosque, más lejos
+	Sonido.ambiente(self, "musica-pueblo", -16.0, false)  # tools/musica.py
 	peana_caelan = _peana()
 	aro = MeshInstance3D.new()
 	var disco := TorusMesh.new()
@@ -299,19 +304,30 @@ func _process(_delta: float) -> void:
 	textos.queue_redraw()
 
 
-## El cartel de tinta (hud/cartel_tinta.gd) sobre el objeto al que te acercas: se levanta con un
-## rebote y se pliega al alejarte.
+## El cartel de tinta (hud/cartel_tinta.gd) del objeto al que te acercas, siempre en el mismo hueco
+## de abajo: entre el panel del sendero y «Iniciar expedición», sin tapar la maqueta.
 func _cartel_cercano(delta: float) -> void:
 	var mensajes := {}
+	var pantalla := textos.get_viewport_rect().size
+	# shortcut: copia los bordes del pie (636) y del botón de salir (272 desde la derecha) de campaign.gd; si se mueven, cambiar aquí
+	var hueco := Vector2((636.0 + pantalla.x - 272.0) / 2.0, pantalla.y - 50.0)
 	for item in mapa.objects():
 		if item.id == mapa.nearest and obra.is_empty():  # durante la obra, nada tapa la casa
-			mensajes["E  " + str(item.name)] = {"pie": camara.unproject_position(a_3d(item.at, 1.6)) + Vector2(0, 8)}
+			mensajes["E  " + str(item.name)] = {"pie": hueco}
 	CartelTinta.sincronizar(carteles, textos.get_parent(), mensajes, delta)
 
 
+## La salida lleva su nombre (ya está en el borde, no estorba); lo demás, una gotita de tinta.
 func _rotulos() -> void:
+	gotas.clear()
 	if not obra.is_empty():
 		return
 	for item in mapa.objects():
-		if not carteles.has("E  " + str(item.name)):  # el cercano lleva su cartel de tinta
-			_rotulo(str(item.name), camara.unproject_position(a_3d(item.at, 1.6)), Color("eee1c5"), 15)
+		if carteles.has("E  " + str(item.name)):  # el cercano ya sale abajo
+			continue
+		var en := camara.unproject_position(a_3d(item.at, 1.6))
+		if item.kind == "exit":
+			_rotulo(str(item.name), en, Color("eee1c5"), 15)
+		else:
+			gotas.append({"en": en, "color": Color("eee1c5")})
+	_dibujar_gotas()

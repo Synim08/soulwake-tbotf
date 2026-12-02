@@ -51,6 +51,7 @@ static func sincronizar(carteles: Dictionary, padre: Node, mensajes: Dictionary,
 			var nuevo = new(texto, m.get("color", Color("e2d4b8")), m.get("tam", 16))
 			padre.add_child(nuevo)
 			carteles[texto] = nuevo
+			preload("res://realtime/sonido.gd").tocar(padre, "pagina-abrir", -14.0, 0.1)
 	for texto in carteles.keys():
 		var cartel = carteles[texto]
 		cartel.quiere = mensajes.has(texto)
