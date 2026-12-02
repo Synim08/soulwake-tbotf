@@ -41,10 +41,10 @@ var message: String = ""
 
 var _stamina_delay := 0.0
 
-func spend_attack(heavy: bool, heavy_cost: float = HEAVY_COST) -> bool:
+func spend_attack(heavy: bool, heavy_cost: float = HEAVY_COST, light_cost: float = LIGHT_COST) -> bool:
 	if status != "active" or guard_break > 0.0 or is_drinking():
 		return false
-	var cost := heavy_cost if heavy else LIGHT_COST
+	var cost := heavy_cost if heavy else light_cost
 	if stamina < cost:
 		message = "Estamina insuficiente."
 		return false

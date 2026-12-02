@@ -41,6 +41,7 @@ var forge_button: Button
 var forge_menu: ColorRect
 var forge_note: Label
 var forge_build_button: Button
+var temper_button: Button
 var forge_back: Button
 var addon_buttons: Dictionary = {}
 var notice := ""
@@ -215,7 +216,7 @@ func _build_forge_menu() -> void:
 	forge_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := Panel.new()
 	forge_menu.add_child(panel)
-	Encuadre.anclar(panel, Rect2(316, 178, 520, 412))
+	Encuadre.anclar(panel, Rect2(316, 96, 520, 576))
 	var title := _label("Herrería", 34, GOLD)
 	title.add_theme_font_override("font", DISPLAY)
 	_place_botica(panel, title, Rect2(32, 24, 456, 42))
@@ -225,18 +226,21 @@ func _build_forge_menu() -> void:
 	forge_build_button = Button.new()
 	forge_build_button.text = "Reconstruir · %d madera" % Forge.FORGE_COST
 	forge_build_button.pressed.connect(rebuild_forge)
-	_place_botica(panel, forge_build_button, Rect2(32, 150, 456, 48))
+	_place_botica(panel, forge_build_button, Rect2(32, 146, 456, 44))
+	temper_button = Button.new()
+	temper_button.pressed.connect(temper_forge)
+	_place_botica(panel, temper_button, Rect2(32, 146, 456, 44))  # ocupa el sitio de la obra, que ya no hace falta
 	var index := 0
 	for id: String in Forge.ADDONS:
 		var button := Button.new()
 		button.pressed.connect(_press_addon.bind(id))
-		_place_botica(panel, button, Rect2(32, 150 + index * 57, 456, 48))
+		_place_botica(panel, button, Rect2(32, 200 + index * 50, 456, 44))
 		addon_buttons[id] = button
 		index += 1
 	forge_back = Button.new()
 	forge_back.text = "Volver al pueblo"
 	forge_back.pressed.connect(_close_forge)
-	_place_botica(panel, forge_back, Rect2(32, 333, 456, 44))
+	_place_botica(panel, forge_back, Rect2(32, 510, 456, 44))
 	forge_menu.hide()
 
 func _open_forge() -> void:
@@ -257,6 +261,22 @@ func _close_forge() -> void:
 
 func _menu_open() -> bool:
 	return botica_menu.visible or (is_instance_valid(forge_menu) and forge_menu.visible)
+
+func _temper_cost() -> int:
+	return Forge.TEMPER_COSTS[int(state.slots) - 1] if int(state.slots) < Forge.MAX_SLOTS else 0
+
+## Templar abre el siguiente hueco; no sube ningún número.
+func temper_forge() -> bool:
+	if not _can_prepare() or not state.forge or int(state.slots) >= Forge.MAX_SLOTS or int(state.get("bank_ore", 0)) < _temper_cost():
+		return false
+	var candidate := state.duplicate(true)
+	candidate.bank_ore -= _temper_cost()
+	candidate.slots += 1
+	var saved := _commit(candidate)
+	if saved:
+		notice = ""
+	_sync_village()
+	return saved
 
 ## El mismo botón fabrica el añadido y, ya fabricado, lo pone o lo quita.
 func _press_addon(id: String) -> void:
@@ -281,12 +301,20 @@ func rebuild_forge() -> bool:
 	_sync_village()
 	return saved
 
+func _can_afford_addon(id: String) -> bool:
+	if Forge.ELEMENTS.has(id):
+		return int(state.get("bank_essences", {}).get(id, 0)) >= Forge.ADDON_COST
+	return int(state.bank) >= Forge.STAT_WOOD_COST and int(state.get("bank_ore", 0)) >= Forge.STAT_ORE_COST
+
 func craft_addon(id: String) -> bool:
-	var banked: Dictionary = state.get("bank_essences", {})
-	if not _can_prepare() or not state.forge or not Forge.ADDONS.has(id) or state.addons.has(id) or int(banked.get(id, 0)) < Forge.ADDON_COST:
+	if not _can_prepare() or not state.forge or not Forge.ADDONS.has(id) or state.addons.has(id) or not _can_afford_addon(id):
 		return false
 	var candidate := state.duplicate(true)
-	candidate.bank_essences[id] -= Forge.ADDON_COST
+	if Forge.ELEMENTS.has(id):
+		candidate.bank_essences[id] -= Forge.ADDON_COST
+	else:
+		candidate.bank -= Forge.STAT_WOOD_COST
+		candidate.bank_ore -= Forge.STAT_ORE_COST
 	candidate.addons.append(id)
 	var saved := _commit(candidate)
 	if saved:
@@ -294,11 +322,18 @@ func craft_addon(id: String) -> bool:
 	_sync_village()
 	return saved
 
+## Pone el añadido si queda hueco, o lo quita si ya está puesto.
 func equip_addon(id: String) -> bool:
 	if not _can_prepare() or not state.addons.has(id):
 		return false
+	var worn: bool = state.weapon_addons.has(id)
+	if not worn and state.weapon_addons.size() >= int(state.slots):
+		return false
 	var candidate := state.duplicate(true)
-	candidate.weapon_addon = "" if state.weapon_addon == id else id
+	if worn:
+		candidate.weapon_addons.erase(id)
+	else:
+		candidate.weapon_addons.append(id)
 	var saved := _commit(candidate)
 	if saved:
 		notice = ""
@@ -422,26 +457,32 @@ func _sync_village() -> void:
 	guardian_toggle.disabled = counter_toggle.disabled
 	pueblo.botica = state.botica
 	pueblo.forge = state.forge
-	forge_button.text = "Herrería · " + Forge.ADDONS[state.weapon_addon] if not state.weapon_addon.is_empty() else "Herrería"
+	forge_button.text = " · ".join(["Herrería"] + state.weapon_addons.map(func(id: String) -> String: return Forge.ADDONS[id]))
 	forge_build_button.visible = not state.forge
 	forge_build_button.disabled = not _can_prepare() or int(state.bank) < Forge.FORGE_COST
+	temper_button.visible = state.forge
+	temper_button.text = "Templar · %d mineral · hueco %d de %d" % [_temper_cost(), int(state.slots) + 1, Forge.MAX_SLOTS] if int(state.slots) < Forge.MAX_SLOTS else "Temple completo · %d huecos" % Forge.MAX_SLOTS
+	temper_button.disabled = not _can_prepare() or int(state.slots) >= Forge.MAX_SLOTS or int(state.get("bank_ore", 0)) < _temper_cost()
+	var full: bool = state.weapon_addons.size() >= int(state.slots)
 	if active:
-		forge_note.text = "Puedes cambiar el añadido cuando termine tu expedición activa."
+		forge_note.text = "Puedes cambiar los añadidos cuando termine tu expedición activa."
 	elif not notice.is_empty():
 		forge_note.text = notice
 	elif state.forge:
-		forge_note.text = "Un hueco en la espada. Fabrica un añadido con esencias y póntelo; cambiarlo no cuesta nada."
+		forge_note.text = "Huecos · %d de %d ocupados. Ponerlos y quitarlos no cuesta nada; templar con mineral abre más." % [state.weapon_addons.size(), int(state.slots)]
 	else:
 		forge_note.text = "Almacén · %d / %d madera. Reconstruye la herrería para forjar añadidos." % [state.bank, Forge.FORGE_COST]
 	for id: String in addon_buttons:
 		var button: Button = addon_buttons[id]
 		button.visible = state.forge
+		var worn: bool = state.weapon_addons.has(id)
 		if state.addons.has(id):
-			button.text = "%s · %s" % [Forge.ADDONS[id], "puesto" if state.weapon_addon == id else "poner"]
-			button.disabled = not _can_prepare()
+			button.text = "%s · %s" % [Forge.ADDONS[id], "puesto · quitar" if worn else "poner"]
+			button.disabled = not _can_prepare() or (not worn and full)
 		else:
-			button.text = "%s · fabricar · %d / %d esencias" % [Forge.ADDONS[id], int(banked_essences.get(id, 0)), Forge.ADDON_COST]
-			button.disabled = not _can_prepare() or int(banked_essences.get(id, 0)) < Forge.ADDON_COST
+			var price := "%d / %d esencias" % [int(banked_essences.get(id, 0)), Forge.ADDON_COST] if Forge.ELEMENTS.has(id) else "%d madera · %d mineral" % [Forge.STAT_WOOD_COST, Forge.STAT_ORE_COST]
+			button.text = "%s · fabricar · %s" % [Forge.ADDONS[id], price]
+			button.disabled = not _can_prepare() or not _can_afford_addon(id)
 	pueblo.refresh()
 	botica_button.text = "Botica · " + Kits.KITS[state.potion_kit].name if state.botica else "Botica de campaña"
 	build_button.visible = not state.botica
@@ -477,7 +518,7 @@ func depart() -> void:
 	next.campaign_route = true
 	if state.active_run.is_empty():
 		next.combat.prepare_kit(state.potion_kit)
-		next.weapon_addon = state.weapon_addon
+		next.weapon_addons = state.weapon_addons.duplicate()
 		next.layout_seed = _next_layout_seed()
 		if int(state.narrow_streak) >= Store.MAX_NARROW_STREAK:
 			next.layout_seed &= ~Layout.LINDE_MASK
@@ -531,7 +572,7 @@ func depart() -> void:
 		next.run_progress = state.active_run.get("run_progress", {})
 		next.counter_style = state.active_run.get("counter_style", false)
 		next.guardian_style = state.active_run.get("guardian_style", false)
-		next.weapon_addon = state.active_run.get("weapon_addon", "")
+		next.weapon_addons = Forge.run_addons(state.active_run).duplicate()
 	add_child(next)
 	if state.active_run.is_empty():
 		var candidate := state.duplicate(true)

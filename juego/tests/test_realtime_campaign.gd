@@ -406,14 +406,13 @@ func _test_forge() -> void:
 	campaign.queue_free()
 	var seeded := Store.fresh()
 	seeded.bank = Forge.FORGE_COST - 1
-	seeded.bank_essences = {"fire": Forge.ADDON_COST - 1, "water": Forge.ADDON_COST}
+	seeded.bank_essences = {"fire": Forge.ADDON_COST - 1, "water": Forge.ADDON_COST, "wind": Forge.ADDON_COST}
 	_check(store.write(seeded), "Herrería: estado de prueba guardado")
 	var old := Store.fresh()
-	_check(not store.read().has("forge") or store.read().forge == false, "Herrería: un guardado sin herrería carga sin ella")
 	_load_campaign()
-	_check(campaign.state.get("weapon_addon", "") == "" and campaign.state.get("addons", []) == [], "Herrería: sin añadidos al principio")
+	_check(campaign.state.weapon_addons == [] and campaign.state.addons == [] and campaign.state.slots == 1, "Herrería: sin añadidos y con un hueco al principio")
 	_check(not campaign.rebuild_forge() and campaign.state.bank == Forge.FORGE_COST - 1, "Herrería: sin madera suficiente no se construye ni cobra")
-	_check(not campaign.craft_addon("water"), "Herrería: sin construirla no se fabrica")
+	_check(not campaign.craft_addon("water") and not campaign.temper_forge(), "Herrería: sin construirla no se fabrica ni se templa")
 	var funds: Dictionary = campaign.state.duplicate(true)
 	funds.bank = Forge.FORGE_COST + 2
 	campaign._commit(funds)
@@ -428,31 +427,65 @@ func _test_forge() -> void:
 	_check(store.read().addons == ["water"] and store.read().bank_essences.water == 0, "Añadido: fabricarlo cuesta sus esencias")
 	_check(not campaign.craft_addon("water"), "Añadido: se fabrica una sola vez")
 	campaign.addon_buttons["water"].pressed.emit()
-	_check(store.read().weapon_addon == "water", "Añadido: el segundo toque lo pone en la espada")
-	_check(campaign.equip_addon("water") and campaign.state.weapon_addon == "", "Añadido: tocar el puesto lo quita")
+	_check(store.read().weapon_addons == ["water"], "Añadido: el segundo toque lo pone en la espada")
+	_check(campaign.equip_addon("water") and campaign.state.weapon_addons == [], "Añadido: tocar el puesto lo quita")
 	campaign.equip_addon("water")
+	campaign.craft_addon("wind")
+	_check(not campaign.equip_addon("wind") and campaign.state.weapon_addons == ["water"], "Huecos: con el único hueco lleno no se pone otro")
+	# Temple: 2 y 4 de mineral abren el 2.º y el 3.º hueco.
+	var ore: Dictionary = campaign.state.duplicate(true)
+	ore.bank_ore = Forge.TEMPER_COSTS[0] + Forge.TEMPER_COSTS[1] - 1
+	ore.bank = Forge.STAT_WOOD_COST * 2
+	campaign._commit(ore)
+	campaign.temper_button.pressed.emit()
+	_check(store.read().slots == 2 and store.read().bank_ore == Forge.TEMPER_COSTS[1] - 1, "Temple: abre el 2.º hueco por 2 de mineral")
+	_check(not campaign.temper_forge() and campaign.state.slots == 2, "Temple: sin mineral suficiente no abre el 3.º")
+	_check(campaign.equip_addon("wind") and campaign.state.weapon_addons == ["water", "wind"], "Huecos: con dos huecos se combinan dos elementos")
+	ore = campaign.state.duplicate(true)
+	ore.bank_ore = Forge.TEMPER_COSTS[1] + Forge.STAT_ORE_COST
+	campaign._commit(ore)
+	_check(campaign.temper_forge() and campaign.state.slots == Forge.MAX_SLOTS and not campaign.temper_forge(), "Temple: el 3.º hueco es el último")
+	_check(campaign.craft_addon("edge") and campaign.state.bank == Forge.STAT_WOOD_COST and campaign.state.bank_ore == 0, "Filo: cuesta madera y mineral")
+	_check(not campaign.craft_addon("stamina"), "Aguante: sin mineral no se fabrica")
+	_check(campaign.equip_addon("edge") and campaign.state.weapon_addons == ["water", "wind", "edge"], "Huecos: tres añadidos a la vez")
 	var tampered: Dictionary = store.read()
-	tampered.weapon_addon = "fire"
+	tampered.weapon_addons = ["water", "fire"]
 	_check(not store._valid_state(tampered), "Añadido: no se acepta uno puesto sin fabricar")
-	tampered.weapon_addon = ""
+	tampered.weapon_addons = ["water", "water"]
+	_check(not store._valid_state(tampered), "Huecos: no se acepta el mismo añadido dos veces")
+	tampered.weapon_addons = ["water", "wind", "edge"]
+	tampered.slots = 2
+	_check(not store._valid_state(tampered), "Huecos: no se aceptan más añadidos que huecos")
+	tampered.slots = 4
+	_check(not store._valid_state(tampered), "Temple: no se aceptan más de tres huecos")
+	tampered.slots = 3
 	tampered.addons = ["water", "water"]
 	_check(not store._valid_state(tampered), "Añadido: no se aceptan repetidos")
 	tampered.addons = ["tierra"]
 	_check(not store._valid_state(tampered), "Añadido: no se aceptan ids desconocidos")
 	campaign._close_forge()
 	_depart()
-	_check(campaign.route.weapon_addon == "water" and store.read().active_run.get("weapon_addon", "") == "water", "Añadido: la expedición sale con él y lo guarda")
-	_check(not campaign.equip_addon("water") and not campaign.craft_addon("fire"), "Añadido: con expedición activa no se cambia")
+	_check(campaign.route.weapon_addons == ["water", "wind", "edge"] and store.read().active_run.get("weapon_addons", []) == ["water", "wind", "edge"], "Añadido: la expedición sale con ellos y los guarda")
+	_check(not campaign.equip_addon("water") and not campaign.craft_addon("fire") and not campaign.temper_forge(), "Añadido: con expedición activa no se cambia nada")
 	campaign.route._save()
 	root.remove_child(campaign)
 	campaign.queue_free()
 	_load_campaign()
 	_depart()
-	_check(campaign.route.weapon_addon == "water", "Añadido: al reanudar la expedición lo conserva")
+	_check(campaign.route.weapon_addons == ["water", "wind", "edge"], "Añadido: al reanudar la expedición los conserva")
 	var invalid_run: Dictionary = store.read()
-	invalid_run.active_run.weapon_addon = "tierra"
+	invalid_run.active_run.weapon_addons = ["tierra"]
 	_check(not store._valid_state(invalid_run), "Añadido: la expedición rechaza un id desconocido")
-	_check(old.forge == false, "Herrería: el estado nuevo empieza sin herrería")
+	# Guardados de la herrería de un hueco: el texto se convierte en lista.
+	var legacy := Store.fresh()
+	legacy.erase("weapon_addons")
+	legacy.erase("slots")
+	legacy.forge = true
+	legacy.addons = ["fire"]
+	legacy.weapon_addon = "fire"
+	_check(store._decode_state(JSON.stringify(legacy)).get("weapon_addons", []) == ["fire"], "Guardado antiguo: el añadido puesto pasa a la lista")
+	_check(store._decode_state(JSON.stringify(legacy)).get("slots", 0) == 1 and not store._decode_state(JSON.stringify(legacy)).has("weapon_addon"), "Guardado antiguo: un hueco y sin el campo viejo")
+	_check(old.forge == false and old.slots == 1, "Herrería: el estado nuevo empieza sin herrería y con un hueco")
 
 func _seed_linde(mixed: bool) -> void:
 	var oracle := RandomNumberGenerator.new()

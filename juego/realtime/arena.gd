@@ -18,6 +18,7 @@ const BranchLayout = preload("res://realtime/branch_layout.gd")
 const EntryLayout = preload("res://realtime/entry_layout.gd")
 const SenderoEvents = preload("res://realtime/sendero_events.gd")
 const RunProgress = preload("res://realtime/run_progress.gd")
+const Forge = preload("res://realtime/forge.gd")
 const Vista3D = preload("res://realtime/vista_3d.gd")
 const WET_DURATION := 4.0
 const ICE_FREEZE_DURATION := 1.0
@@ -346,13 +347,14 @@ var sendero_events: Dictionary = {}
 var run_progress: Dictionary = {}
 var counter_style := false
 var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
-var weapon_addon := ""  # añadido de la herrería puesto en la espada: "fire", "water", "wind" o ""
+var weapon_addons: Array = []  # añadidos de la herrería puestos en la espada (ids de Forge.ADDONS)
 var guard_parries := 0  # golpes parados en el bloqueo actual (Onda de guardia)
 var guard_wave_cooldown := 0.0
 var shield_bash_time := 0.0  # Golpe de escudo: ventana para el ligero reforzado
 var guard_wave: Dictionary = {}  # {position}; la vista lo marca con "vista" al pintarlo
 const GUARDIAN_PACE := 0.45
 const GUARDIAN_FIRE_COST := 8.0
+const GUARDIAN_PROJECTILE_COST_RATIO := 1.3  # parar proyectiles en 360° no puede salir gratis
 var heavy_hint_seen := false
 var heavy_hint_time := 0.0
 var parry_time := 0.0
@@ -792,8 +794,8 @@ func snapshot_run() -> Dictionary:
 			snapshot["counter_style"] = true
 		if guardian_style:
 			snapshot["guardian_style"] = true
-	if not weapon_addon.is_empty():  # la espada lo lleva aunque la expedición no tenga mejoras de nivel
-		snapshot["weapon_addon"] = weapon_addon
+	if not weapon_addons.is_empty():  # la espada los lleva aunque la expedición no tenga mejoras de nivel
+		snapshot["weapon_addons"] = weapon_addons.duplicate()
 	if trial_enabled:
 		snapshot["trial_enabled"] = true
 		snapshot["second_upgrade"] = second_upgrade
@@ -865,7 +867,7 @@ func restore_run(run: Dictionary) -> void:
 	run_progress = run.get("run_progress", {}).duplicate(true)
 	counter_style = run.get("counter_style", false)
 	guardian_style = run.get("guardian_style", false)
-	weapon_addon = run.get("weapon_addon", "")
+	weapon_addons = Forge.run_addons(run).duplicate()
 	var saved_essences: Dictionary = run.get("essences", {})
 	for key in essences:
 		essences[key] = int(saved_essences.get(key, 0))
@@ -1480,7 +1482,7 @@ func _story_upgrade_pending() -> bool:
 
 func _current_upgrade_offer() -> Array:
 	if _level_offer_pending():
-		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addon)
+		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons)
 	return Upgrade.offer_for_seed(layout_seed, run_upgrade) if zone == Zones.TRIAL else upgrade_offer
 
 func _level_offer_pending() -> bool:
@@ -1525,7 +1527,7 @@ func choose_upgrade(choice: String) -> bool:
 	return true
 
 func _level_upgrade(id: String) -> bool:
-	if id == Upgrade.GALE_CUT and weapon_addon == "wind":
+	if id == Upgrade.GALE_CUT and weapon_addons.has("wind"):
 		return true
 	return not run_progress.is_empty() and run_progress.choices.has(id)
 
@@ -2328,7 +2330,8 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	var heavy_cost := Upgrade.IMPULSE_HEAVY_COST if impulse else Combat.HEAVY_COST
 	if heavy and follow_up:
 		heavy_cost = Combat.HEAVY_COST * HEAVY_SECOND_COST_RATIO
-	if not combat.spend_attack(heavy, heavy_cost):
+	var endurance := Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0
+	if not combat.spend_attack(heavy, heavy_cost * endurance, Combat.LIGHT_COST * endurance):
 		return false
 	attack_has_echo = not heavy and _upgrade_is_charged(Upgrade.SAP_ECHO)
 	var spent_upgrade := impulse or attack_has_echo
@@ -2458,6 +2461,8 @@ func _resolve_attack() -> void:
 		damage += Upgrade.LIGHT_EDGE_DAMAGE
 	if heavy_effects and grove_cache_found:
 		damage += Upgrade.ROOT_EDGE_DAMAGE
+	if weapon_addons.has("edge"):  # Filo: lo mismo que Filo ligero o Peso contundente
+		damage += Upgrade.HEAVY_EDGE_DAMAGE if heavy_effects else Upgrade.LIGHT_EDGE_DAMAGE
 	var echo := not attack_heavy and attack_has_echo
 	attack_has_echo = false
 	if echo:
@@ -2468,7 +2473,7 @@ func _resolve_attack() -> void:
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
 	var aim_threshold := 0.44 if attack_heavy else (FINISHER_AIM_THRESHOLD if finisher else (LIGHT_SECOND_AIM_THRESHOLD if light_second else LIGHT_FIRST_AIM_THRESHOLD))
-	var embers := attack_has_embers or (weapon_addon == "fire" and (finisher or (attack_heavy and heavy_combo_step == 2)))
+	var embers := attack_has_embers or (weapon_addons.has("fire") and (finisher or (attack_heavy and heavy_combo_step == 2)))
 	attack_has_embers = false
 	if embers:
 		for index in fire_grass.size():
@@ -2559,7 +2564,7 @@ func _resolve_attack() -> void:
 		else:
 			if embers:
 				burned.append(index)
-			if weapon_addon == "water":
+			if weapon_addons.has("water"):
 				wet_enemies[index] = WET_DURATION
 	var was_broken := trunk_broken
 	var grove_was_broken := grove_trunk_broken
@@ -2580,7 +2585,7 @@ func _resolve_attack() -> void:
 			_set_upgrade_charge(Upgrade.IMPULSE, true)
 			combat.message = "Impulso listo: tu próximo pesado cuesta 35 de estamina."
 		combat.register_effective_attack()
-		combat.gain_mana((10.0 if attack_heavy else 5.0) + minf(hits - 1, 2.0) * 2.0)
+		combat.gain_mana((10.0 if attack_heavy else 5.0) + minf(hits - 1, 2.0) * 2.0 + (Forge.SAP_MANA if weapon_addons.has("sap") else 0.0))
 		if _register_defeats(defeated_now):
 			return
 		for index in burned:
@@ -4284,6 +4289,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 	var facing := aim.dot(to_source) >= 0.5
 	if _level_upgrade(Upgrade.STEADY_GUARD):
 		guard_cost *= Upgrade.STEADY_GUARD_MULTIPLIER
+	if projectile and guardian_style:
+		guard_cost *= GUARDIAN_PROJECTILE_COST_RATIO
 	var result: Dictionary = combat.receive_hit(damage, guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return

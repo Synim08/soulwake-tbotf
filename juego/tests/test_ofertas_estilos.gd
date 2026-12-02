@@ -18,10 +18,10 @@ func _check(condition: bool, label: String) -> void:
 		failures += 1
 		push_error(label)
 
-func _todas(choices: Array, counter: bool, guardian: bool, addon: String = "") -> Array:
+func _todas(choices: Array, counter: bool, guardian: bool, addons: Array = []) -> Array:
 	var ofertas := []
 	for semilla in SEMILLAS:
-		ofertas.append(P.offer(semilla, choices, counter, P.VERSION, false, guardian, addon))
+		ofertas.append(P.offer(semilla, choices, counter, P.VERSION, false, guardian, addons))
 	return ofertas
 
 func _nunca(ofertas: Array, ids: Array) -> bool:
@@ -55,9 +55,9 @@ func _run() -> void:
 	_check(_alguna(con_fuego, U.EMBER_PULSE), "Con Escudo de ascuas ya se ofrece Pulso de ascuas")
 	_check(_nunca(con_fuego, [U.GUARD_EMBERS]), "Nunca se ofrece una mejora ya elegida")
 	_check(_alguna(_todas([U.WATER_PULSE], false, false), U.GALE_CUT), "Con agua ya se ofrece Corte de vendaval")
-	_check(_alguna(_todas([], false, false, "fire"), U.EMBER_PULSE), "El añadido de fuego cuenta como fuente de fuego")
-	_check(_alguna(_todas([], true, false, "water"), U.FROST_PARRY), "El añadido de agua cuenta como fuente de agua")
-	_check(_nunca(_todas([U.WATER_PULSE], false, false, "wind"), [U.GALE_CUT]), "Con el añadido de viento no se ofrece Corte de vendaval")
+	_check(_alguna(_todas([], false, false, ["fire"]), U.EMBER_PULSE), "El añadido de fuego cuenta como fuente de fuego")
+	_check(_alguna(_todas([], true, false, ["water"]), U.FROST_PARRY), "El añadido de agua cuenta como fuente de agua")
+	_check(_nunca(_todas([U.WATER_PULSE], false, false, ["wind", "edge"]), [U.GALE_CUT]), "Con el añadido de viento no se ofrece Corte de vendaval")
 	var v6 := []
 	for semilla in SEMILLAS:
 		v6.append(P.offer(semilla, [], false, P.STYLE_VERSION, false, true))
@@ -75,10 +75,10 @@ func _run() -> void:
 	var helada := {"v": 5, "xp": 0, "choices": [], "drops": [], "ice_trial": true}
 	var vacio: Array[int] = []
 	_check(Store._valid_progress(helada, 19, vacio, false), "Una expedición de la prueba del hielo guardada en la versión 5 sigue valiendo")
-	var semilla_fuego: int = range(SEMILLAS).filter(func(s: int) -> bool: return P.offer(s, [], false, P.VERSION, false, false, "fire").has(U.EMBER_PULSE))[0]
+	var semilla_fuego: int = range(SEMILLAS).filter(func(s: int) -> bool: return P.offer(s, [], false, P.VERSION, false, false, ["fire"]).has(U.EMBER_PULSE))[0]
 	var con_pulso := {"v": P.VERSION, "xp": P.THRESHOLDS[0], "choices": [U.EMBER_PULSE], "drops": []}
 	var cuatro: Array[int] = [0, 1, 2, 3]
-	_check(Store._valid_progress(con_pulso, semilla_fuego, cuatro, false, false, "fire"), "El guardado acepta una mejora que solo ofrece el añadido")
+	_check(Store._valid_progress(con_pulso, semilla_fuego, cuatro, false, false, ["fire"]), "El guardado acepta una mejora que solo ofrece el añadido")
 	_check(not Store._valid_progress(con_pulso, semilla_fuego, cuatro, false, false), "Sin el añadido esa misma mejora se rechaza")
 	_check(U.display_name(U.GUARD_WAVE) == "Onda de guardia" and U.display_name(U.EMBER_HEAVY) == "Contraataque de brasas", "Nombres de todas las mejoras")
 	print("Ofertas por estilo: %d comprobaciones, %d fallos." % [checks, failures])
