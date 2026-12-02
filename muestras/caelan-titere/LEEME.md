@@ -22,3 +22,14 @@ La hoja anterior (A, B, C) no convenció: el aspecto chocaba. `tools/caelan_boce
 - `esbelto-titere.gif`: el títere en movimiento.
 
 Cada pieza lleva su contorno de tinta para que se lean los cortes. Brazo y antebrazo van bajo la capa, como en el boceto de frente.
+
+## Frente y espalda
+
+`tools/caelan_titere_esbelto.py` despieza también el boceto 2 de frente: cabeza, torso, capa, dos brazos bajo la capa y dos piernas (muslo y pierna con bota). La espalda usa las mismas piezas recoloreadas: pelo en la cabeza, capa sobre el torso y una vaina cruzada. Las dos vistas comparten esqueleto; solo cambia qué pieza va encima. `tools/caelan_titere_atlas.py` les da poses propias:
+
+- Carrera: un balanceo de piernas y brazos.
+- Golpe: de frente con el brazo izquierdo de la pantalla, de espaldas con el derecho, como en la hoja anterior.
+- Guardia, poción, pulso y daño.
+- Caída: de lado hasta quedar tumbado.
+
+`frente-en-el-diorama.png` lo muestra en el juego.

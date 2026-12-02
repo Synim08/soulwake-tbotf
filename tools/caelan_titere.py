@@ -177,13 +177,13 @@ def anillo_de_tinta(arr):
     return np.pad(out, ((1, 1), (1, 1), (0, 0)))  # mismo tamaño que con el margen de 2
 
 
-def montar(P, pose, oscuro_atras=True, raiz=(32.0, 40.0), recortar=True, cartulina=True):
+def montar(P, pose, oscuro_atras=True, raiz=(32.0, 40.0), recortar=True, cartulina=True, esqueleto=None):
     """Compone el títere en una pose; devuelve una imagen RGBA a la resolución del diseño.
     Con recortar=False devuelve el lienzo entero (64 + 2 de margen por lado) y dónde quedó cada pivote."""
     lienzo = Image.new("RGBA", (64, 64))
     mundo = {}  # nombre -> (posición del pivote, ángulo)
     capas = []
-    for nombre, padre, union, z in ESQUELETO:
+    for nombre, padre, union, z in esqueleto or ESQUELETO:
         base = nombre.replace("_atras", "")
         pieza = P[base]
         ang = pose.get(nombre, 0)
@@ -209,7 +209,7 @@ def montar(P, pose, oscuro_atras=True, raiz=(32.0, 40.0), recortar=True, cartuli
         caja.alpha_composite(img, (lado // 2 - pieza.pivote[0], lado // 2 - pieza.pivote[1]))
         caja = caja.rotate(total, resample=Image.Resampling.NEAREST, center=(lado // 2, lado // 2))
         lienzo.alpha_composite(caja, (round(pos[0]) - lado // 2, round(pos[1]) - lado // 2))
-        if nombre not in ("torso", "espada", "capa") and not nombre.endswith("_atras"):
+        if not nombre.startswith(("torso", "espada", "capa", "vaina")) and not nombre.endswith("_atras"):
             pines.append((round(pos[0]), round(pos[1])))
     for px, py in pines:  # los encuadernadores de las articulaciones que se ven
         lienzo.putpixel((px, py), ORO + (255,))

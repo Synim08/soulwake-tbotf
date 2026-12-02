@@ -2,19 +2,16 @@
 
 Mantiene el contrato de caelan_simple_frames.tres (mismos nombres, direcciones y número de
 cuadros, celdas de 64 px): solo reescribe la imagen y los agarres de la espada. El perfil es
-el títere articulado; frente y espalda usan por ahora el boceto 2 quieto (aún no tienen piezas).
+el títere articulado de tools/caelan_titere_esbelto.py; frente y espalda, el boceto 2 despiezado.
 Uso: python tools/caelan_titere_atlas.py
 """
 from math import sin, pi
 from pathlib import Path
 import re
 import sys
-import numpy as np
 from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import caelan_titere_esbelto as E
-from caelan_bocetos import COLORES as _C, esbelto, BASE
-from recortables import TINTA
 from animate_caelan_simple import MOVEMENT_FRAMES
 
 ROOT = Path(__file__).resolve().parents[1] / "juego/realtime"
@@ -80,9 +77,63 @@ def poses_de(accion, n):
     raise KeyError(accion)
 
 
-def mano(pose_mundo):
-    (px, py), ang = pose_mundo["antebrazo"]
-    a = P["antebrazo"]
+# Frente y espalda: los brazos giran hacia fuera (izquierdo: ángulo negativo) y las piernas se
+# balancean. De frente golpea el brazo izquierdo de la pantalla; de espaldas, el derecho
+# (los mismos lados que usaba la hoja anterior).
+PF, PE = E.piezas_frente(), E.piezas_espalda()
+PLANO = {
+    "reposo": dict(brazo_i=-4, brazo_d=4, vaina=-35),
+    "preparar": dict(torso=-4, brazo_i=40, brazo_d=10, vaina=-35),
+    "golpe": dict(torso=6, cabeza=-4, capa=6, brazo_i=-100, brazo_d=20, muslo_i=-10, muslo_d=6, vaina=-35),
+    "pulso": dict(torso=4, brazo_i=-90, brazo_d=10, muslo_i=-6, vaina=-35),
+    "guardia": dict(brazo_i=55, brazo_d=-55, muslo_i=-6, muslo_d=6, vaina=-35),
+    "beber": dict(cabeza=6, brazo_i=-4, brazo_d=150, vaina=-35),
+    "daño": dict(torso=-8, cabeza=12, capa=-6, brazo_i=-40, brazo_d=40, muslo_i=-8, muslo_d=8, vaina=-35),
+}
+
+
+def espejar(pose):
+    """De espaldas el golpe va al otro lado: se intercambian los brazos y se invierten los giros."""
+    cambio = {"brazo_i": "brazo_d", "brazo_d": "brazo_i", "muslo_i": "muslo_d", "muslo_d": "muslo_i"}
+    return {cambio.get(k, k): (v if k == "vaina" else -v) for k, v in pose.items()}
+
+
+def paso(i, n=8):
+    s = sin(2 * pi * i / n)
+    return dict(torso=3 * s, cabeza=-2 * s, capa=-6 * s, brazo_i=-6 - 18 * s, brazo_d=6 - 18 * s,
+                muslo_i=10 * s, muslo_d=10 * s, pierna_i=-6 * s, pierna_d=-6 * s, vaina=-35)
+
+
+def poses_plano(accion, n, atras):
+    L = {k: (espejar(v) if atras else v) for k, v in PLANO.items()}
+    R, D = L["reposo"], L["daño"]
+    if accion == "idle":
+        return [dict(R, cabeza=(1 if i % 4 >= 2 else 0)) for i in range(n)]
+    if accion == "run":
+        return [paso(i) for i in range(n)]
+    if accion in MOVEMENT_FRAMES:
+        return [paso(MOVEMENT_FRAMES[accion][i]) for i in range(n)]
+    if accion in GOLPE:
+        g = GOLPE[accion]
+        fin = L["pulso"] if accion == "pulse" else L["golpe"]
+        return tramo([(0, R), (max(g - 1, 0), L["preparar"]), (g, fin), (g + 1, fin), (n - 1, R)], n)
+    if accion == "guard":
+        return tramo([(0, R), (2, L["guardia"]), (n - 1, L["guardia"])], n)
+    if accion == "guard_break":
+        return tramo([(0, L["guardia"]), (2, D), (n - 1, R)], n)
+    if accion == "drink":
+        return tramo([(0, R), (2, L["beber"]), (4, L["beber"]), (n - 1, R)], n)
+    if accion == "hurt":
+        return tramo([(0, R), (1, D), (n - 1, R)], n)
+    if accion == "fall":  # cae de lado hasta quedar tumbado
+        lado = -1 if atras else 1
+        return [dict(E.mezcla(R, D, min(i / 2, 1)), torso=lado * 90 * i / (n - 1)) for i in range(n)]
+    raise KeyError(accion)
+
+
+def mano(pose_mundo, piezas=None, brazo="antebrazo"):
+    (px, py), ang = pose_mundo[brazo]
+    a = (piezas or P)[brazo]
     u = a.uniones["mano"]
     dx, dy = E.T.girar((u[0] - a.pivote[0], u[1] - a.pivote[1]), ang)
     return px + dx, py + dy
@@ -98,37 +149,11 @@ def a_la_celda(img, punto):
     return celda, (punto[0] + dx, punto[1] + dy)
 
 
-def plano(filas):
-    """Frente y espalda provisionales: el boceto quieto, sin piezas."""
-    a = np.zeros((len(filas), len(filas[0]), 4), np.uint8)
-    for y, f in enumerate(filas):
-        for x, ch in enumerate(f):
-            if ch != ".":
-                c = _C[ch]
-                a[y, x] = (*(tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) if isinstance(c, str) else c), 255)
-    img = Image.fromarray(E.T.anillo_de_tinta(E.T.anillo_de_tinta(a)[1:-1, 1:-1]), "RGBA")
-    manos = [(x, y) for y, f in enumerate(filas) for x, c in enumerate(f) if c == "s" and y > 13]
-    hx, hy = max(manos) if manos else (15, 20)
-    return img, (hx + 3, hy + 3)  # +2 de los dos anillos de tinta y +1 del relleno
-
-
-def espalda(filas):
-    out = []
-    for y, f in enumerate(filas):
-        if y < 13:
-            f = f.translate(str.maketrans("sSk", "hHh"))
-        elif y < 22:
-            f = f.translate(str.maketrans("wWaos", "gGgGg"))
-        out.append(f)
-    return out
-
-
 def main():
     plantilla = (ROOT / "caelan_simple_frames.tres").read_text(encoding="utf-8")
     regiones = dict(re.findall(r'id="(frame_\d+_\d+)"\]\s*atlas = [^\n]+\nregion = Rect2\((\d+, \d+), 64, 64\)', plantilla))
     clips = re.findall(r'"frames":\s*\[(.*?)\]\s*,\s*"loop":.*?"name": &"([^"]+)"', plantilla, re.S)
     atlas = Image.new("RGBA", (1024, 2176))
-    frente, espalda_img = plano(esbelto(BASE)), plano(espalda(esbelto(BASE)))
     agarres = []
     for clip, nombre in clips:
         accion, lado = nombre.rsplit("_", 1)
@@ -143,14 +168,11 @@ def main():
                     celda = celda.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
                     gx = CELDA - 1 - gx
             else:
-                img, punto = frente if lado == "front" else espalda_img
-                rebote = 1 if accion in ("run", "start", "stop", "turn", "backstep", "sidestep", "guard_step") and i % 2 else 0
-                celda, (gx, gy) = a_la_celda(img, punto)
-                if rebote:
-                    celda = celda.transform(celda.size, Image.Transform.AFFINE, (1, 0, 0, 0, 1, 1))
-                    gy -= 1
-                if lado == "back":
-                    gx = CELDA - 1 - gx
+                atras = lado == "back"
+                pz, esq = (PE, E.ESQ_ESPALDA) if atras else (PF, E.ESQ_FRENTE)
+                pose = poses_plano(accion, len(ids), atras)[i]
+                img, mundo = E.T.montar(pz, pose, recortar=False, cartulina=False, esqueleto=esq)
+                celda, (gx, gy) = a_la_celda(img, mano(mundo, pz, "brazo_d" if atras else "brazo_i"))
             x, y = map(int, regiones[fid].split(", "))
             atlas.alpha_composite(celda, (x, y))
             anclas.append(f"Vector2({int(gx)}, {int(gy)})")

@@ -230,3 +230,63 @@ def hoja():
 if __name__ == "__main__":
     hoja()
     animacion()
+
+
+# --- Frente y espalda: el boceto 2 despiezado (mismas filas que caelan_bocetos.esbelto) ---
+# Las dos vistas comparten nombres de pieza y esqueleto; cambia qué se dibuja encima.
+FR = esbelto(BASE)
+
+
+def _mapa(filas, tabla):
+    return [f.translate(str.maketrans(*tabla)) for f in filas]
+
+
+def _espejo(filas):
+    return [f[::-1] for f in filas]
+
+
+BRAZO_I = [".gg.", "gGgg", "gGgg", "gGgg", "gGgg", "gGgg", "gGgg", "gGgg", ".ss.", ".ss."]
+TORSO_F = [f[4:16] for f in FR[13:25]]
+TORSO_F = [f[0] + f[1:].replace("s", "g") if i > 5 else f for i, f in enumerate(TORSO_F)]  # las manos van en los brazos
+CAPA = [("".join("." if c == "." else ("G" if c == "G" else "g") for c in f)) for f in FR[14:26]]
+CABEZA_F = [f[2:18] for f in FR[0:13]]
+UNIONES_TORSO = {"cuello": (6, 0), "espalda": (6, 1), "hombro_i": (-1, 3), "hombro_d": (13, 3),
+                 "cadera_i": (4, 12), "cadera_d": (9, 12), "vaina": (10, 0)}
+VAINA = [".o.", "ooo", ".b.", ".b.", ".b.", ".b.", ".b.", ".b.", ".b.", ".b.", ".b.", ".R."]
+
+
+def _comunes():
+    return {
+        "capa": (CAPA, (10, 0), {}),
+        "muslo_i": (["pppp"] * 6, (2, 0), {"rodilla": (2, 6)}),
+        "muslo_d": (["pppp"] * 6, (2, 0), {"rodilla": (2, 6)}),
+        "pierna_i": ([".PpPp", ".PpPp", "rrrrr", "rrrrr", "rrrrr"], (3, 0), {}),
+        "pierna_d": (["PpPP.", "PpPP.", "rrrrr", "rrrrr", "rrrrr"], (2, 0), {}),
+        "brazo_i": (BRAZO_I, (2, 1), {"mano": (2, 9)}),
+        "brazo_d": (_espejo(BRAZO_I), (1, 1), {"mano": (1, 9)}),
+    }
+
+
+def piezas_frente():
+    d = dict(_comunes(), torso=(TORSO_F, (6, 12), UNIONES_TORSO), cabeza=(CABEZA_F, (8, 13), {}))
+    P = {n: Pieza(*v) for n, v in d.items()}
+    P["vaina"] = Pieza(VAINA, (1, 1), {}, vacia=True)  # de frente la espada queda tras la espalda
+    return P
+
+
+def piezas_espalda():
+    torso = _mapa(TORSO_F, ("wWaobsS", "gGgGGgg"))
+    cabeza = _mapa(CABEZA_F, ("sSk", "hHh"))
+    d = dict(_comunes(), torso=(torso, (6, 12), UNIONES_TORSO), cabeza=(cabeza, (8, 13), {}),
+             vaina=(VAINA, (1, 1), {}))
+    return {n: Pieza(*v) for n, v in d.items()}
+
+
+_PIERNAS = [("muslo_i", "torso", "cadera_i", 1), ("pierna_i", "muslo_i", "rodilla", 2),
+            ("muslo_d", "torso", "cadera_d", 1), ("pierna_d", "muslo_d", "rodilla", 2)]
+ESQ_FRENTE = [("torso", None, None, 3), ("capa", "torso", "espalda", 0)] + _PIERNAS + [
+    ("brazo_i", "torso", "hombro_i", 4), ("brazo_d", "torso", "hombro_d", 4),
+    ("vaina", "torso", "vaina", 0), ("cabeza", "torso", "cuello", 6)]
+ESQ_ESPALDA = [("torso", None, None, 3), ("capa", "torso", "espalda", 4)] + _PIERNAS + [
+    ("brazo_i", "torso", "hombro_i", 2.5), ("brazo_d", "torso", "hombro_d", 2.5),
+    ("vaina", "torso", "vaina", 5), ("cabeza", "torso", "cuello", 6)]
