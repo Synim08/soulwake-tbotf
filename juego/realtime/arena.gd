@@ -328,6 +328,12 @@ var entry_layout: Dictionary = {}
 var sendero_events: Dictionary = {}
 var run_progress: Dictionary = {}
 var counter_style := false
+var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
+var guard_parries := 0  # golpes parados en el bloqueo actual (Onda de guardia)
+var guard_wave_cooldown := 0.0
+var guard_wave: Dictionary = {}  # {position}; la vista lo marca con "vista" al pintarlo
+const GUARDIAN_PACE := 0.45
+const GUARDIAN_FIRE_COST := 8.0
 var heavy_hint_seen := false
 var heavy_hint_time := 0.0
 var parry_time := 0.0
@@ -749,6 +755,8 @@ func snapshot_run() -> Dictionary:
 		snapshot["run_progress"] = run_progress.duplicate(true)
 		if counter_style:
 			snapshot["counter_style"] = true
+		if guardian_style:
+			snapshot["guardian_style"] = true
 	if trial_enabled:
 		snapshot["trial_enabled"] = true
 		snapshot["second_upgrade"] = second_upgrade
@@ -819,6 +827,7 @@ func restore_run(run: Dictionary) -> void:
 	sendero_events = run.get("sendero_events", {}).duplicate(true)
 	run_progress = run.get("run_progress", {}).duplicate(true)
 	counter_style = run.get("counter_style", false)
+	guardian_style = run.get("guardian_style", false)
 	_reset_positions()
 	trunk_broken = run.trunk_broken
 	grove_trunk_broken = run.get("grove_trunk_broken", false)
@@ -1427,7 +1436,7 @@ func _story_upgrade_pending() -> bool:
 
 func _current_upgrade_offer() -> Array:
 	if _level_offer_pending():
-		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false))
+		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style)
 	return Upgrade.offer_for_seed(layout_seed, run_upgrade) if zone == Zones.TRIAL else upgrade_offer
 
 func _level_offer_pending() -> bool:
@@ -1443,7 +1452,10 @@ func choose_upgrade(choice: String) -> bool:
 			run_progress.choices.pop_back()
 			_sync()
 			return false
-		combat.message = "Mejora obtenida · " + Upgrade.COUNTER_NAMES.get(choice, Upgrade.LEVEL_NAMES.get(choice, choice))
+		combat.message = "Mejora obtenida · " + Upgrade.display_name(choice)
+		var sinergia := Upgrade.synergy_completed(run_progress.choices, choice)
+		if not sinergia.is_empty():
+			combat.message += " · Sinergia: " + sinergia
 		Sonido.tocar(self, "pagina-abrir", -16.0, 0.05)  # solo el menú que se va, sin fanfarria
 		_sync()
 		return true
@@ -1604,6 +1616,38 @@ func _probar_efectos_elementales() -> void:
 		chilled_enemies[b] = {"time": 1.0, "lock": 2.0, "rate": 0.0}
 
 
+func _guard_pace() -> float:
+	if not guardian_style:
+		return 0.58
+	return Upgrade.WALL_STEP_PACE if _level_upgrade(Upgrade.WALL_STEP) else GUARDIAN_PACE
+
+
+## Al soltar el bloqueo: con Onda de guardia, si se paró algún golpe, empuja a los cercanos y corta sus ataques.
+func _guard_released() -> void:
+	var paradas := guard_parries
+	guard_parries = 0
+	if paradas <= 0 or guard_wave_cooldown > 0.0 or not _level_upgrade(Upgrade.GUARD_WAVE):
+		return
+	guard_wave_cooldown = Upgrade.GUARD_WAVE_COOLDOWN
+	guard_wave = {"position": player}
+	for index in enemies.size():
+		var enemy := enemies[index]
+		if _enemy_available(index) and _enemy_in_zone(index) and player.distance_to(enemy.position) <= Upgrade.GUARD_WAVE_RADIUS:
+			enemy.position = _slide(enemy.position, player.direction_to(enemy.position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
+			if _level_upgrade(Upgrade.GUARD_EMBERS):  # sinergia Onda de ascuas
+				_apply_burn(index)
+			if _heavy_interrupts(enemy):  # corta el ataque que estaba preparando, como un pesado
+				enemy.phase = "stun"
+				enemy.time = HEAVY_STUN
+				enemy.duration = HEAVY_STUN
+
+
+## Aguante de roca: bloqueando sin moverse se recupera estamina.
+func _rock_stamina(delta: float, moved: float) -> void:
+	if guardian_style and guarding and moved < 0.5 and _level_upgrade(Upgrade.ROCK_STAMINA):
+		combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Upgrade.ROCK_STAMINA_RATE * delta)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if OS.is_debug_build() and event is InputEventKey and event.pressed and event.keycode == KEY_F9:
 		_probar_efectos_elementales()
@@ -1693,7 +1737,11 @@ func _physics_process(delta: float) -> void:
 	_update_aim()
 	_advance_parry(delta)
 	pulse_time = maxf(0.0, pulse_time - delta)
+	var was_guarding := guarding
 	guarding = not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
+	guard_wave_cooldown = maxf(0.0, guard_wave_cooldown - delta)
+	if was_guarding and not guarding:
+		_guard_released()
 	var was_drinking := combat.is_drinking()
 	var stamina_multiplier := Upgrade.SECOND_WIND_MULTIPLIER if _level_upgrade(Upgrade.SECOND_WIND) else 1.0
 	combat.tick(delta, guarding, attack_time > 0.0 or pulse_time > 0.0, exploration and _exit_open(), stamina_multiplier)
@@ -1705,7 +1753,7 @@ func _physics_process(delta: float) -> void:
 	if _level_upgrade(Upgrade.QUICK_STEP):
 		pace *= Upgrade.QUICK_STEP_MULTIPLIER
 	if combat.is_drinking(): pace *= DRINK_MOVE_MULTIPLIER
-	elif guarding: pace *= 0.58
+	elif guarding: pace *= _guard_pace()
 	elif pulse_time > 0.0: pace *= 0.60
 	elif attack_time > 0.0: pace *= 0.45 if attack_heavy else 0.76
 	var before_movement: Vector2 = player
@@ -1720,6 +1768,7 @@ func _physics_process(delta: float) -> void:
 	# La cadencia de los pasos usa SOLO el movimiento real del jugador,
 	# antes de separaciones o retrocesos causados por los enemigos.
 	var moved_distance: float = player.distance_to(before_movement)
+	_rock_stamina(delta, moved_distance)
 	visual_movement = before_movement.direction_to(player)
 	guard_visual_time = minf(GUARD_RAISE_TIME, guard_visual_time + delta) if guarding else 0.0
 	guard_visual_distance = fposmod(guard_visual_distance + moved_distance, 56.0) if guarding else 0.0
@@ -2703,14 +2752,15 @@ func _step_fire(delta: float) -> void:
 				return
 	if not _touches_grass_fire(player):
 		return
-	var result := combat.receive_hit(2, 0.0, false)
+	var result := combat.receive_hit(2, GUARDIAN_FIRE_COST, guarding and guardian_style, true)
 	if result.ignored:
 		return
 	_float_damage(player, result.damage, Color("ff9b58"))
 	if combat.status == "lost":
 		_finish_route("lost")
 	else:
-		combat.message = "La hierba en llamas te quema."
+		if not result.blocked:
+			combat.message = "La hierba en llamas te quema."
 		_save()
 		_sync()
 
@@ -4049,12 +4099,17 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 	var facing := aim.dot(to_source) >= 0.5
 	if _level_upgrade(Upgrade.STEADY_GUARD):
 		guard_cost *= Upgrade.STEADY_GUARD_MULTIPLIER
-	var result: Dictionary = combat.receive_hit(damage, guard_cost, guarding and facing)
+	var result: Dictionary = combat.receive_hit(damage, guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return
 	if parry_time > 0.0 and int(result.damage) > 0:
 		parry_time = 0.0
 		parry_recovery = PARRY_RECOVERY
+	if guardian_style and result.blocked:
+		guard_parries += 1
+		var atacante := enemies.find(attacker) if not attacker.is_empty() and not projectile else -1
+		if atacante >= 0 and _level_upgrade(Upgrade.GUARD_EMBERS):
+			_apply_burn(atacante)
 	if _has_upgrade(Upgrade.RESONANT_GUARD) and result.blocked and not result.broken and combat.status == "active":
 		combat.gain_mana(Upgrade.GUARD_MANA)
 	# El tambaleo es independiente del retroceso físico existente.
@@ -4112,7 +4167,7 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 	return true
 
 func _float_damage(position_at: Vector2, amount: int, color: Color) -> void:
-	if damage_numbers:
+	if damage_numbers and amount > 0:  # un golpe parado del todo no deja un «0» flotando
 		floating_text.append({"position": position_at + Vector2(-8,-36), "amount": amount, "color": color, "time": 0.75})
 
 func _advance_hit_effects(delta: float) -> void:

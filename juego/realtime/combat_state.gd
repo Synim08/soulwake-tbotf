@@ -100,7 +100,8 @@ func accept_retaliation_pact() -> void:
 	pact = RETALIATION_PACT
 	hp = mini(hp, max_hp())
 
-func receive_hit(damage: int, block_cost: float, blocking: bool) -> Dictionary:
+## `full`: el bloqueo del Guardián, que para todo el daño (también el del golpe que rompe la guardia).
+func receive_hit(damage: int, block_cost: float, blocking: bool, full: bool = false) -> Dictionary:
 	if status != "active" or invulnerable > 0.0 or damage <= 0:
 		return {"damage": 0, "blocked": false, "broken": false, "ignored": true}
 
@@ -109,7 +110,7 @@ func receive_hit(damage: int, block_cost: float, blocking: bool) -> Dictionary:
 	var incoming := damage
 	if blocking and can_block():
 		blocked = true
-		incoming = maxi(1, int(ceil(damage * BLOCK_DAMAGE_RATIO)))
+		incoming = 0 if full else maxi(1, int(ceil(damage * BLOCK_DAMAGE_RATIO)))
 		_spend_stamina(block_cost)
 		if stamina <= 0.0:
 			broken = true

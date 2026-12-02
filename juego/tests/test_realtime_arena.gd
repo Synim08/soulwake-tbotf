@@ -999,6 +999,8 @@ func run() -> void:
 	_test_elemental_resistance(arena)
 	_test_ice_trial(arena)
 	_test_ice_shatter(arena)
+	_test_guardian_style(arena)
+	_test_guardian_upgrades(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -1128,7 +1130,7 @@ func _test_counter_combat(arena) -> void:
 func _test_elemental_trial(arena) -> void:
 	var progress = arena.RunProgress
 	var upgrade = arena.Upgrade
-	check(progress.offer(19, [], true)[0] == upgrade.EMBER_HEAVY and not progress.offer(19, [], true, progress.LEGACY_VERSION).has(upgrade.EMBER_HEAVY), "New counter runs offer embers first without changing legacy offers")
+	check(progress.offer(19, [], true, progress.ICE_VERSION)[0] == upgrade.EMBER_HEAVY and not progress.offer(19, [], true, progress.LEGACY_VERSION).has(upgrade.EMBER_HEAVY), "New counter runs offer embers first without changing legacy offers")
 	arena.restart()
 	arena.counter_style = true
 	arena.run_progress = progress.fresh()
@@ -1172,11 +1174,11 @@ func _test_elemental_builds(arena) -> void:
 	var upgrade = arena.Upgrade
 	var progress = arena.RunProgress
 	var choices := [upgrade.EMBER_HEAVY]
-	check(progress.offer(71, choices, true) == [upgrade.EMBER_PULSE, upgrade.EMBER_SPREAD], "A fire source unlocks the two burn paths")
-	var no_fire: Array = progress.offer(71, [upgrade.LIGHT_EDGE], true)
+	check(progress.offer(71, choices, true, progress.ICE_VERSION) == [upgrade.EMBER_PULSE, upgrade.EMBER_SPREAD], "A fire source unlocks the two burn paths")
+	var no_fire: Array = progress.offer(71, [upgrade.LIGHT_EDGE], true, progress.ICE_VERSION)
 	check(no_fire.has(upgrade.WATER_PULSE) and not no_fire.has(upgrade.EMBER_PULSE) and not no_fire.has(upgrade.EMBER_SPREAD), "Water introduces an element while dependent fire offers stay hidden")
 	choices.append(upgrade.EMBER_PULSE)
-	check(progress.offer(71, choices, true).has(upgrade.WATER_PULSE), "Water can join the fire build at level three")
+	check(progress.offer(71, choices, true, progress.ICE_VERSION).has(upgrade.WATER_PULSE), "Water can join the fire build at level three")
 	check(not progress.offer(71, [upgrade.EMBER_HEAVY], true, progress.EMBER_VERSION).has(upgrade.EMBER_PULSE), "The earlier version retains its offer pool")
 
 	arena.restart()
@@ -1228,9 +1230,9 @@ func _test_gale_cut(arena) -> void:
 	var upgrade = arena.Upgrade
 	var progress = arena.RunProgress
 	var build := [upgrade.EMBER_HEAVY, upgrade.EMBER_PULSE, upgrade.WATER_PULSE]
-	check(progress.offer(71, build, true).has(upgrade.GALE_CUT), "The fourth offer gives an established fire build a source of wind")
+	check(progress.offer(71, build, true, progress.ICE_VERSION).has(upgrade.GALE_CUT), "The fourth offer gives an established fire build a source of wind")
 	check(not progress.offer(71, build, true, progress.WATER_VERSION).has(upgrade.GALE_CUT), "Earlier expeditions retain their fourth offer")
-	check(not progress.offer(71, [upgrade.LIGHT_EDGE, upgrade.QUICK_STEP, upgrade.WATER_PULSE], true).has(upgrade.GALE_CUT), "A build without fire is not offered this combination")
+	check(not progress.offer(71, [upgrade.LIGHT_EDGE, upgrade.QUICK_STEP, upgrade.WATER_PULSE], true, progress.ICE_VERSION).has(upgrade.GALE_CUT), "A build without fire is not offered this combination")
 	arena.restart()
 	arena.counter_style = true
 	arena.run_progress = progress.fresh()
@@ -1345,3 +1347,81 @@ func _test_ice_shatter(arena) -> void:
 	foe.position = arena.player + Vector2(35, 0)
 	arena._resolve_attack()
 	check(foe.hp == before - arena.LIGHT_FIRST_DAMAGE, "The next hit deals its ordinary damage after shattering")
+
+func _test_guardian_style(arena) -> void:
+	arena.restart()
+	arena.guardian_style = true
+	arena.aim = Vector2.RIGHT
+	arena.guarding = true
+	var hp: int = arena.combat.hp
+	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
+	check(arena.combat.hp == hp and arena.combat.stamina < arena.Combat.STAMINA_MAX, "Guardián para un golpe por la espalda y paga estamina")
+	arena.combat.tick(0.3)
+	arena.zone = arena.Zones.FOREST
+	arena._configure_fire_trial()
+	if arena.fire_grass.size() > 0:
+		arena.zone = ""
+		arena.player = arena.fire_grass[0]
+		arena._ignite_grass(0)
+		var stamina: float = arena.combat.stamina
+		arena.fire_pulse = 0.0
+		arena._step_fire(0.01)
+		check(arena.combat.hp == hp and is_equal_approx(arena.combat.stamina, stamina - 8.0), "Guardián para el fuego de la hierba por 8 de estamina")
+	arena.guarding = false
+	arena.guardian_style = false
+	arena.restart()
+
+func _test_guardian_upgrades(arena) -> void:
+	var upgrade = arena.Upgrade
+	arena.restart()
+	arena.guardian_style = true
+	arena.run_progress = arena.RunProgress.fresh()
+	arena.aim = Vector2.RIGHT
+	arena.guarding = true
+	var foe: Dictionary = arena.enemies[0]
+	foe.position = arena.player + Vector2(30, 0)
+	arena.run_progress.choices = [upgrade.GUARD_EMBERS]
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 10.0, false, foe)
+	check(arena.burns.has(0) and int(arena.burns[0].stacks) == 1, "Escudo de ascuas quema al atacante cuerpo a cuerpo")
+	arena.burns.clear()
+	arena.combat.tick(0.3)
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 8, 10.0, true, {}, true)
+	check(not arena.burns.has(0), "Escudo de ascuas no quema con proyectiles")
+	check(is_equal_approx(arena._guard_pace(), 0.45), "Guardián bloquea al 45 %")
+	arena.run_progress.choices = [upgrade.WALL_STEP]
+	check(is_equal_approx(arena._guard_pace(), 0.70), "Paso de muralla: bloqueando al 70 %")
+	arena.run_progress.choices = [upgrade.GUARD_WAVE]
+	arena.guard_parries = 0
+	foe.position = arena.player + Vector2(60, 0)
+	arena._guard_released()
+	check(foe.position == arena.player + Vector2(60, 0), "Onda de guardia: soltar sin parar nada no empuja")
+	arena.guard_parries = 1
+	foe.phase = "tell"
+	arena._guard_released()
+	check(arena.player.distance_to(foe.position) > 60.0 and arena.guard_parries == 0, "Onda de guardia: tras parar un golpe, soltar empuja")
+	check(foe.phase == "stun", "Onda de guardia: corta el ataque que el enemigo preparaba")
+	check(not arena.burns.has(0), "Onda de guardia sola no quema")
+	check(upgrade.synergy_completed([upgrade.GUARD_EMBERS, upgrade.GUARD_WAVE], upgrade.GUARD_WAVE) == "Onda de ascuas"
+		and upgrade.synergy_completed([upgrade.GUARD_WAVE], upgrade.GUARD_WAVE) == "", "Sinergia Onda de ascuas al juntar las dos")
+	var lejos: Vector2 = foe.position
+	foe.position = arena.player + Vector2(60, 0)
+	arena.guard_parries = 1
+	arena._guard_released()
+	check(foe.position == arena.player + Vector2(60, 0), "Onda de guardia: espera 4 s entre ondas")
+	arena.run_progress.choices = [upgrade.GUARD_WAVE, upgrade.GUARD_EMBERS]
+	arena.guard_wave_cooldown = 0.0
+	arena.guard_parries = 1
+	arena._guard_released()
+	check(arena.burns.has(0), "Onda de ascuas: la onda quema a los empujados")
+	arena.run_progress.choices = [upgrade.ROCK_STAMINA]
+	arena.combat.stamina = 50.0
+	arena._rock_stamina(1.0, 0.0)
+	check(is_equal_approx(arena.combat.stamina, 60.0), "Aguante de roca: quieto recupera 10 por segundo")
+	arena._rock_stamina(1.0, 5.0)
+	check(is_equal_approx(arena.combat.stamina, 60.0), "Aguante de roca: moviéndote no recupera")
+	arena.combat.stamina = arena.Combat.STAMINA_MAX - 1.0
+	arena._rock_stamina(1.0, 0.0)
+	check(arena.combat.stamina == arena.Combat.STAMINA_MAX, "Aguante de roca no pasa del máximo")
+	arena.guarding = false
+	arena.guardian_style = false
+	arena.restart()

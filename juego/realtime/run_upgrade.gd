@@ -26,6 +26,21 @@ const COUNTER_NAMES := {
 	SIDESTEP_PARRY: "Paso de costado",
 	REMOTE_PULSE: "Pulso desde el rival",
 }
+const GUARD_EMBERS := "guard_embers"
+const WALL_STEP := "wall_step"
+const GUARD_WAVE := "guard_wave"
+const ROCK_STAMINA := "rock_stamina"
+const GUARDIAN_NAMES := {
+	GUARD_EMBERS: "Escudo de ascuas",
+	WALL_STEP: "Paso de muralla",
+	GUARD_WAVE: "Onda de guardia",
+	ROCK_STAMINA: "Aguante de roca",
+}
+const WALL_STEP_PACE := 0.70
+const GUARD_WAVE_COOLDOWN := 4.0
+const GUARD_WAVE_RADIUS := 90.0
+const GUARD_WAVE_PUSH := 40.0
+const ROCK_STAMINA_RATE := 10.0
 const LIGHT_EDGE_DAMAGE := 2
 const HEAVY_EDGE_DAMAGE := 4
 const QUICK_STEP_MULTIPLIER := 1.08
@@ -66,6 +81,25 @@ static func offer_for_seed(layout_seed: int, equipped: String = "") -> Array:
 	var first: String = pool.pop_at(rng.randi_range(0, pool.size() - 1))
 	return [first, pool[rng.randi_range(0, pool.size() - 1)]]
 
+## Sinergias: se activan solas al tener las dos mejoras.
+const SYNERGIES := {
+	"Onda de ascuas": [GUARD_WAVE, GUARD_EMBERS],
+}
+
+## Nombre de la sinergia que completa `choice` con las ya elegidas, o "".
+static func synergy_completed(choices: Array, choice: String) -> String:
+	for nombre in SYNERGIES:
+		var par: Array = SYNERGIES[nombre]
+		if par.has(choice) and choices.has(par[0]) and choices.has(par[1]):
+			return nombre
+	return ""
+
+static func display_name(id: String) -> String:
+	for nombres in [NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES]:
+		if nombres.has(id):
+			return nombres[id]
+	return id
+
 static func description(id: String) -> String:
 	match id:
 		RESONANT_GUARD: return "Recupera %d de maná al bloquear sin que se rompa la guardia." % int(GUARD_MANA)
@@ -86,5 +120,9 @@ static func description(id: String) -> String:
 		EMBER_SPREAD: return "La explosión de quemadura prende a los enemigos cercanos que aún no arden."
 		GALE_CUT: return "El segundo ligero lanza una ráfaga. Si alcanza fuego en un enemigo, genera una descarga que salta entre enemigos mojados."
 		WATER_PULSE: return "R moja a los enemigos durante 4 s y apaga las llamas del suelo a su alcance."
+		GUARD_EMBERS: return "Al parar un golpe cuerpo a cuerpo, el atacante recibe una carga de quemadura."
+		WALL_STEP: return "Bloqueando te mueves al %d %% de tu velocidad en vez del 45 %%." % roundi(WALL_STEP_PACE * 100.0)
+		GUARD_WAVE: return "Al soltar el bloqueo tras parar algún golpe, una onda empuja a los enemigos cercanos. Espera de %d s." % int(GUARD_WAVE_COOLDOWN)
+		ROCK_STAMINA: return "Bloqueando sin moverte recuperas %d de estamina por segundo." % int(ROCK_STAMINA_RATE)
 		REMOTE_PULSE: return "Tras un parry cuerpo a cuerpo, el pulso sale del atacante en la dirección que apuntes."
 	return ""

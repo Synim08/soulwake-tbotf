@@ -101,6 +101,10 @@ func _run() -> void:
 		quit(1)
 		return
 	_load_campaign()
+	campaign.guardian_toggle.button_pressed = true
+	campaign.counter_toggle.button_pressed = true
+	_check(not campaign.guardian_toggle.button_pressed, "Guardián y Contraataque se excluyen; sin ninguno, el Guerrero base")
+	campaign.counter_toggle.button_pressed = false
 	_check(not campaign.rebuild_botica() and not campaign.select_kit(Kits.FRACTIONATED), "La Botica necesita madera y el kit requiere reconstruirla")
 	_check(campaign.bank_label.text.contains("0 madera") and campaign.pueblo.enabled, "Arranca en el pueblo con almacén vacío")
 	_check(campaign.pueblo.objects()[0].id == "depart", "El pueblo tiene la salida al bosque")

@@ -245,11 +245,13 @@ static func _valid_run(run: Dictionary) -> bool:
 	var combat := Combat.new()
 	if not combat.restore(snapshot, health_caps.size(), true):
 		return false
+	if not run.get("guardian_style", false) is bool:
+		return false
 	var counter_style: Variant = run.get("counter_style", false)
 	if not counter_style is bool or (counter_style and not run.has("run_progress")):
 		return false
 	if run.has("run_progress"):
-		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style):
+		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style, run.get("guardian_style", false)):
 			return false
 	if run.get("grove_cache_found", false) and not combat.defeated.has(expanded_first + Zones.SENDERO_EXTRA_ZONES.size() + 1):
 		return false
@@ -350,11 +352,11 @@ static func _valid_run(run: Dictionary) -> bool:
 			return false
 	return true
 
-static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool) -> bool:
+static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool, guardian_style: bool = false) -> bool:
 	if not progress is Dictionary or not integer(progress.get("v"), RunProgress.LEGACY_VERSION, RunProgress.VERSION):
 		return false
 	var ice_trial: Variant = progress.get("ice_trial", false)
-	if not ice_trial is bool or (ice_trial and int(progress.v) < RunProgress.VERSION):
+	if not ice_trial is bool or (ice_trial and int(progress.v) < RunProgress.ICE_VERSION):
 		return false
 	var choices: Variant = progress.get("choices")
 	var drops: Variant = progress.get("drops")
@@ -365,7 +367,7 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 		return false
 	var previous: Array = []
 	for choice in choices:
-		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
+		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial, guardian_style).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
 			return false
 		previous.append(choice)
 	var pending_xp := 0

@@ -166,7 +166,7 @@ func _build_overlay() -> void:
 	_restart.pressed.connect(_on_restart)
 	_upgrade_choices = Control.new()
 	_put(_upgrade_choices, container, Rect2(0, 0, 520, 414))
-	var choices := Upgrade.NAMES.merged(Upgrade.LEVEL_NAMES).merged(Upgrade.COUNTER_NAMES)
+	var choices := Upgrade.NAMES.merged(Upgrade.LEVEL_NAMES).merged(Upgrade.COUNTER_NAMES).merged(Upgrade.GUARDIAN_NAMES)
 	for id: String in choices:
 		var card := Control.new()
 		_put(card, _upgrade_choices, Rect2(0, 0, 520, 414))
@@ -278,7 +278,7 @@ func sync(state: Dictionary) -> void:
 		var level_choices: Array = state.get("run_progress", {}).get("choices", [])
 		var names := PackedStringArray()
 		for id: String in level_choices:
-			names.append(Upgrade.COUNTER_NAMES.get(id, Upgrade.LEVEL_NAMES.get(id, id)))
+			names.append(Upgrade.display_name(id))
 		_active_upgrade.tooltip_text = ", ".join(names)
 		if not names.is_empty():
 			_active_upgrade.text += " · +%d por nivel" % names.size()

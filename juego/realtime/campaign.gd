@@ -29,6 +29,7 @@ var result_label: Label
 var notice_label: Label
 var depart_button: Button
 var counter_toggle: CheckButton
+var guardian_toggle: CheckButton
 var botica_button: Button
 var botica_menu: ColorRect
 var botica_note: Label
@@ -142,12 +143,20 @@ func _build_village() -> void:
 	counter_toggle.text = "Contraataque · prueba"
 	counter_toggle.tooltip_text = "Reemplaza el bloqueo por un parry e incluye mejoras de contraataque."
 	_place(counter_toggle, Rect2(880, 570, 236, 32))  # separado del botón: dos manchas pegadas se pisan
+	guardian_toggle = CheckButton.new()
+	guardian_toggle.name = "GuardianStyle"
+	guardian_toggle.text = "Guardián · prueba"
+	guardian_toggle.tooltip_text = "El bloqueo para todo el daño en todas direcciones, pero cada golpe parado cuesta estamina."
+	_place(guardian_toggle, Rect2(880, 474, 236, 32))  # más arriba: las manchas de tinta no se tocan
+	# Sin ninguno de los dos, el Guerrero base; son excluyentes.
+	counter_toggle.toggled.connect(func(on: bool) -> void: if on: guardian_toggle.button_pressed = false)
+	guardian_toggle.toggled.connect(func(on: bool) -> void: if on: counter_toggle.button_pressed = false)
 	botica_button = Button.new()
 	botica_button.name = "Apothecary"
 	botica_button.text = "Botica de campaña"
 	botica_button.pressed.connect(_open_botica)
 	_place(botica_button, Rect2(892, 110, 224, 34))
-	for suelto: Control in [botica_button, counter_toggle, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
+	for suelto: Control in [botica_button, counter_toggle, guardian_toggle, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
 		for estado in estados:
 			suelto.add_theme_stylebox_override(estado, EstiloTinta.new(estados[estado]))
 	_build_botica_menu()
@@ -286,6 +295,8 @@ func _sync_village() -> void:
 	depart_button.disabled = blocked or botica_menu.visible
 	counter_toggle.visible = generate_sendero and not active
 	counter_toggle.disabled = blocked or botica_menu.visible
+	guardian_toggle.visible = counter_toggle.visible
+	guardian_toggle.disabled = counter_toggle.disabled
 	pueblo.botica = state.botica
 	pueblo.refresh()
 	botica_button.text = "Botica · " + Kits.KITS[state.potion_kit].name if state.botica else "Botica de campaña"
@@ -351,6 +362,7 @@ func depart() -> void:
 			if ice_trial_enabled and not state.get("ice_trial_used", false):
 				next.run_progress.ice_trial = true
 			next.counter_style = counter_toggle.button_pressed
+			next.guardian_style = guardian_toggle.button_pressed
 		next.zone = next.Zones.ENTRY
 		next.spitter_enabled = true
 		next.trial_enabled = true
@@ -373,6 +385,7 @@ func depart() -> void:
 		next.sendero_events = state.active_run.get("sendero_events", {})
 		next.run_progress = state.active_run.get("run_progress", {})
 		next.counter_style = state.active_run.get("counter_style", false)
+		next.guardian_style = state.active_run.get("guardian_style", false)
 	add_child(next)
 	if state.active_run.is_empty():
 		var candidate := state.duplicate(true)

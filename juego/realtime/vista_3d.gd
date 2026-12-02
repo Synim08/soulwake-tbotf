@@ -1354,6 +1354,9 @@ func _ataques_elementales() -> void:
 		_efecto("efecto_tinta", 0, a_3d(arena.fire_water, tam * 0.275), Vector2.ONE * tam, Color("5bb8ec"), 0.6)  # la corona nace a ras de suelo
 		_efecto("mancha_suelo", 1, a_3d(arena.fire_water, 0.04), Vector2.ONE * tam * 0.6, Color("5bb8ec"), 1.4)
 	salpicando = arena.splash_time > 0.0
+	if not arena.guard_wave.is_empty() and not arena.guard_wave.has("vista"):  # Onda de guardia: un borrón de tinta que se abre
+		arena.guard_wave["vista"] = true
+		_borron(a_3d(arena.guard_wave.position, 0.2), true, Color("2a1c22"), arena.Upgrade.GUARD_WAVE_RADIUS * 2.0 * K)
 	rayos.clear_surfaces()
 	vertices_arma.clear()
 	var trazos: Array = []  # [desde, hasta, ancho_px, color]: primero todo el contorno de tinta, luego el color encima
@@ -1391,6 +1394,12 @@ func _ataques_elementales() -> void:
 			for k in puntos.size() - 1:
 				var ancho := (1.5 + 5.0 * sin(PI * (k + 0.5) / (puntos.size() - 1))) * (1.0 - 0.2 * j)  # pincelada: fina en las puntas
 				trazos.append([a_3d(puntos[k], 0.45), a_3d(puntos[k + 1], 0.45), ancho, color])
+	if arena.guarding and arena.guardian_style:  # Guardián: un aro de tinta alrededor, porque para en todas direcciones
+		var radio := 30.0 * minf(1.0, arena.guard_visual_time / arena.GUARD_RAISE_TIME)
+		for k in 20:
+			var desde: Vector2 = arena.player + Vector2.from_angle(TAU * k / 20.0) * Vector2(radio, radio * 0.8)
+			var hasta: Vector2 = arena.player + Vector2.from_angle(TAU * (k + 1) / 20.0) * Vector2(radio, radio * 0.8)
+			trazos.append([a_3d(desde, 0.08), a_3d(hasta, 0.08), 3.0 + 1.5 * sin(k * 1.7), Color("d9cbb0").srgb_to_linear()])
 	for t in trazos:
 		_cinta(t[0], t[1], t[2] + 5.0, Color(Color("281820").srgb_to_linear(), t[3].a))  # los colores de vértice van en lineal
 	for t in trazos:
