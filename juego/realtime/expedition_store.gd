@@ -22,6 +22,8 @@ const MAX_BANK := 2147483647
 const MAX_LAYOUT_SEED := 2147483647
 const MAX_NARROW_STREAK := 2
 const MAX_RUN_WOOD := 6
+const MAX_RUN_ESSENCE := 99
+const ESSENCES := ["fire", "water", "wind"]
 const ENEMY_MAX_HP := [48, 58, 48, 84]
 const BOSS_INDEX := 3
 const CHECKPOINT_MIN := Vector2(66, 97)
@@ -90,6 +92,8 @@ func _valid_state(state: Dictionary) -> bool:
 		return false
 	if not integer(state.get("bank_ore", 0), 0, MAX_BANK):
 		return false
+	if state.has("bank_essences") and not valid_essences(state.bank_essences, MAX_BANK):
+		return false
 	if not integer(state.get("narrow_streak", MAX_NARROW_STREAK), 0, MAX_NARROW_STREAK):
 		return false
 	if not integer(state.get("last_entry_route", -1), -1, 1):
@@ -124,6 +128,9 @@ func _decode_state(text: String) -> Dictionary:
 	state.bank = int(state.bank)
 	if state.has("bank_ore"):
 		state.bank_ore = int(state.bank_ore)
+	if state.has("bank_essences"):
+		for key in state.bank_essences:
+			state.bank_essences[key] = int(state.bank_essences[key])
 	state["narrow_streak"] = int(state.get("narrow_streak", MAX_NARROW_STREAK))
 	state["botica"] = state.get("botica", false)
 	state["potion_kit"] = state.get("potion_kit", Kits.CONCENTRATED)
@@ -146,6 +153,9 @@ func _decode_state(text: String) -> Dictionary:
 					return {}
 		if run.has("layout_seed"):
 			run.layout_seed = int(run.layout_seed)
+		if run.has("essences"):
+			for key in run.essences:
+				run.essences[key] = int(run.essences[key])
 		var combat := Combat.new()
 		combat.restore(run.combat, run.enemy_health.size(), true)
 		run.combat = combat.snapshot()
@@ -246,6 +256,8 @@ static func _valid_run(run: Dictionary) -> bool:
 	if not combat.restore(snapshot, health_caps.size(), true):
 		return false
 	if not run.get("guardian_style", false) is bool:
+		return false
+	if run.has("essences") and not valid_essences(run.essences, MAX_RUN_ESSENCE):
 		return false
 	var counter_style: Variant = run.get("counter_style", false)
 	if not counter_style is bool or (counter_style and not run.has("run_progress")):
@@ -386,6 +398,14 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 
 static func _valid_coordinate(value: Variant, minimum: float, maximum: float) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value >= minimum and value <= maximum
+
+static func valid_essences(value: Variant, maximum: int) -> bool:
+	if not value is Dictionary:
+		return false
+	for key in value:
+		if not ESSENCES.has(key) or not integer(value[key], 0, maximum):
+			return false
+	return true
 
 static func integer(value: Variant, minimum: int = 0, maximum: int = 999999) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floor(float(value)) and value >= minimum and value <= maximum

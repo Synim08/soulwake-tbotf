@@ -278,6 +278,10 @@ func _sync_village() -> void:
 	var ore_bank: int = state.get("bank_ore", 0)
 	if ore_bank > 0:
 		bank_label.text += " · %d mineral" % ore_bank
+	var banked_essences: Dictionary = state.get("bank_essences", {})
+	for key in Store.ESSENCES:
+		if int(banked_essences.get(key, 0)) > 0:
+			bank_label.text += " · %d esencia de %s" % [int(banked_essences[key]), {"fire": "fuego", "water": "agua", "wind": "viento"}[key]]
 	var result: Dictionary = state.last_result
 	if result.is_empty():
 		result_label.text = "Sendero del bosque"
@@ -474,6 +478,13 @@ func _on_route_changed() -> void:
 			ore = mini(ore, Store.MAX_BANK - banked_ore)
 			if ore > 0:
 				candidate["bank_ore"] = banked_ore + ore
+			var carried: Dictionary = route.essence_counts()
+			var banked_essences: Dictionary = candidate.get("bank_essences", {}).duplicate()
+			for key in carried:
+				if carried[key] > 0:
+					banked_essences[key] = mini(int(banked_essences.get(key, 0)) + carried[key], Store.MAX_BANK)
+			if not banked_essences.is_empty():
+				candidate["bank_essences"] = banked_essences
 		candidate.last_result = {"outcome": outcome, "wood": wood}
 		if ore > 0:
 			candidate.last_result["ore"] = ore

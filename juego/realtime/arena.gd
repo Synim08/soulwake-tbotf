@@ -379,6 +379,12 @@ var sap_pulse_flash := 0.0
 var sap_haste: Dictionary[int, float] = {}
 var grass_fires: Dictionary = {}
 var burns: Dictionary = {}
+# Esencias de la expedición: caen solas según el estado en que muere cada enemigo y viajan en riesgo.
+const ESSENCE_NAMES := {"fire": "fuego", "water": "agua", "wind": "viento"}
+const ESSENCE_COLORS := {"fire": Color("ff9b58"), "water": Color("5bb8ec"), "wind": Color("d9cbb0")}
+var essences := {"fire": 0, "water": 0, "wind": 0}
+const GALE_ESSENCE_WINDOW := 1.5
+var gale_marks: Dictionary = {}  # índice → segundos desde que lo alcanzó la ráfaga del vendaval que aún cuentan para soltar viento
 var burn_blast_cooldowns: Dictionary = {}
 var wet_enemies: Dictionary = {}
 var chilled_enemies: Dictionary = {}
@@ -737,6 +743,7 @@ func restart() -> void:
 		return
 	combat = Combat.new()
 	trunk_broken = false
+	essences = {"fire": 0, "water": 0, "wind": 0}
 	_reset_positions()
 	paused = false
 	hud.set_paused(false)
@@ -758,6 +765,8 @@ func snapshot_run() -> Dictionary:
 		"branch": branch,
 		"spring": spring_choice,
 	}
+	if essences.values().any(func(n: int) -> bool: return n > 0):
+		snapshot["essences"] = essences.duplicate()
 	if _has_procedural_layout():
 		snapshot["layout_seed"] = layout_seed
 	if not forest_room.is_empty():
@@ -853,6 +862,9 @@ func restore_run(run: Dictionary) -> void:
 	run_progress = run.get("run_progress", {}).duplicate(true)
 	counter_style = run.get("counter_style", false)
 	guardian_style = run.get("guardian_style", false)
+	var saved_essences: Dictionary = run.get("essences", {})
+	for key in essences:
+		essences[key] = int(saved_essences.get(key, 0))
 	_reset_positions()
 	trunk_broken = run.trunk_broken
 	grove_trunk_broken = run.get("grove_trunk_broken", false)
@@ -2575,6 +2587,23 @@ func _resolve_attack() -> void:
 		grove_trunk_broken = grove_was_broken
 		paths_dirty = true
 
+func essence_counts() -> Dictionary:
+	return essences.duplicate()
+
+func _drop_essences(index: int) -> void:
+	var dropped: Array[String] = []
+	if burns.has(index):
+		dropped.append("fire")
+	if wet_enemies.has(index):
+		dropped.append("water")
+	if gale_marks.has(index):
+		dropped.append("wind")
+	gale_marks.erase(index)
+	for i in dropped.size():
+		var key := dropped[i]
+		essences[key] += 1
+		floating_text.append({"position": enemies[index].position + Vector2(-14, -54 - 16 * i), "amount": "+1 " + ESSENCE_NAMES[key], "color": ESSENCE_COLORS[key], "time": 0.9})
+
 func _register_defeats(defeated_now: Array[int]) -> bool:
 	if defeated_now.is_empty():
 		return false
@@ -2583,6 +2612,7 @@ func _register_defeats(defeated_now: Array[int]) -> bool:
 	var slope_was_cleared := _slope_cleared()
 	var guardian_was_cleared := _guardian_cleared()
 	for index in defeated_now:
+		_drop_essences(index)
 		burns.erase(index)
 		burn_blast_cooldowns.erase(index)
 		wet_enemies.erase(index)
@@ -2644,6 +2674,7 @@ func _configure_fire_trial() -> void:
 	burns.clear()
 	burn_blast_cooldowns.clear()
 	wet_enemies.clear()
+	gale_marks.clear()
 	chilled_enemies.clear()
 	duel_marks.clear()
 	fire_blasts.clear()
@@ -2717,8 +2748,7 @@ func _damage_enemy_with_element(index: int, damage: int, element: StringName, de
 	quiet_time = 0.0
 	_float_damage(enemy.position, applied, Color("ff9b58") if element == ELEMENT_FIRE else Color("a5deff"))
 	if enemy.hp == 0:
-		burns.erase(index)
-		defeated_now.append(index)
+		defeated_now.append(index)  # su quemadura se borra al registrar la muerte, después de soltar la esencia
 
 func _finish_element_damage(defeated_now: Array[int]) -> void:
 	if _register_defeats(defeated_now):
@@ -2730,6 +2760,9 @@ func _finish_element_damage(defeated_now: Array[int]) -> void:
 
 func _resolve_gale_cut(aim_threshold: float) -> void:
 	gale_flash = {"position": player, "angle": attack_direction.angle(), "time": ELEMENT_FLASH_TIME}
+	for index in enemies.size():
+		if _enemy_available(index) and _gale_reaches(index, aim_threshold):
+			gale_marks[index] = GALE_ESSENCE_WINDOW
 	var struck: Array[int] = []
 	var defeated_now: Array[int] = []
 	for index in enemies.size():
@@ -2821,6 +2854,10 @@ func _step_fire(delta: float) -> void:
 		wet_enemies[index] -= delta
 		if wet_enemies[index] <= 0.0:
 			wet_enemies.erase(index)
+	for index: int in gale_marks.keys():
+		gale_marks[index] -= delta
+		if gale_marks[index] <= 0.0:
+			gale_marks.erase(index)
 	if fire_water != Vector2.INF:
 		for index in enemies.size():
 			if _enemy_available(index) and _enemy_ice_rate(index) == 1.0 and _in_fire_trial_water(enemies[index].position):
@@ -4416,6 +4453,8 @@ func _compact_hud_state(s: Dictionary) -> Dictionary:
 	var materials := []
 	if cargo_count() > 0: materials.append({"name": "Madera", "amount": cargo_count()})
 	if ore_count() > 0: materials.append({"name": "Mineral", "amount": ore_count()})
+	for key in essences:
+		if essences[key] > 0: materials.append({"name": "Esencia de " + ESSENCE_NAMES[key], "amount": essences[key]})
 	return {
 		"hp": s.hp, "max_hp": s.max_hp, "sp": s.stamina, "max_sp": s.max_stamina,
 		"mp": s.mana, "max_mp": s.max_mana, "potions": s.potions,

@@ -1002,6 +1002,7 @@ func run() -> void:
 	_test_guardian_style(arena)
 	_test_guardian_upgrades(arena)
 	_test_counter_tanda_3(arena)
+	_test_essences(arena)
 	_test_sword_combo(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
@@ -1452,6 +1453,46 @@ func _test_guardian_tanda_2(arena, foe: Dictionary) -> void:
 			upgrade.TIDE_WALL: check(arena.wet_enemies.has(0), "Onda de marea moja a los empujados")
 			upgrade.FROST_SHIELD: check(arena.chilled_enemies.has(0) and arena.chilled_enemies[0].rate == 0.0, "Onda helada congela al mojado")
 			upgrade.GALE_CUT: check(arena.player.distance_to(foe.position) > 60.0 + upgrade.GUARD_WAVE_PUSH + 1.0, "Onda de vendaval empuja más lejos")
+
+func _test_essences(arena) -> void:
+	const Store = preload("res://realtime/expedition_store.gd")
+	arena.restart()
+	arena.set_physics_process(false)
+	check(arena.essence_counts() == {"fire": 0, "water": 0, "wind": 0}, "Esencias: se empieza sin ninguna")
+	var defeated: Array[int] = []
+	arena.burns[0] = {"stacks": 1, "tick": 1.0, "time": 3.0}
+	arena.wet_enemies[0] = arena.WET_DURATION
+	arena.enemies[0].hp = 1
+	arena._damage_enemy_with_element(0, 5, arena.ELEMENT_FIRE, defeated)
+	arena._finish_element_damage(defeated)
+	check(arena.essences.fire == 1 and arena.essences.water == 1, "Esencias: muere quemado y mojado, suelta fuego y agua")
+	arena.enemies[1].hp = 1
+	arena.burns[1] = {"stacks": 1, "tick": 0.01, "time": 3.0}
+	arena._step_fire(0.02)
+	check(arena.combat.defeated.has(1) and arena.essences.fire == 2, "Esencias: la quemadura que mata suelta fuego")
+	var snapshot: Dictionary = arena.snapshot_run()
+	check(snapshot.get("essences", {}) == {"fire": 2, "water": 1, "wind": 0}, "Esencias: se guardan con la expedición")
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(290, 430)
+	arena.attack_direction = Vector2.RIGHT
+	arena.enemies[0].position = arena.player + Vector2(95, 0)
+	arena.enemies[1].position = arena.player + Vector2(95, 30)
+	arena._resolve_gale_cut(0.5)
+	defeated = []
+	arena.enemies[0].hp = 1
+	arena._damage_enemy_with_element(0, 5, arena.ELEMENT_FIRE, defeated)
+	arena._finish_element_damage(defeated)
+	check(arena.essences.wind == 1 and arena.essences.fire == 0, "Esencias: muere poco después de la ráfaga, suelta viento y reiniciar vacía la mochila")
+	arena._step_fire(arena.GALE_ESSENCE_WINDOW + 0.1)
+	defeated = []
+	arena.enemies[1].hp = 1
+	arena._damage_enemy_with_element(1, 5, arena.ELEMENT_FIRE, defeated)
+	arena._finish_element_damage(defeated)
+	check(arena.essences.wind == 1, "Esencias: pasada la ventana de la ráfaga ya no suelta viento")
+	check(Store.valid_essences({"fire": 3}, Store.MAX_RUN_ESSENCE) and not Store.valid_essences({"fire": -1}, 99)
+		and not Store.valid_essences({"tierra": 1}, 99) and not Store.valid_essences([1], 99), "Esencias: los guardados inválidos se rechazan")
+	arena.restart()
 
 func _press(arena, action: String) -> void:
 	arena.pending_attack = action
