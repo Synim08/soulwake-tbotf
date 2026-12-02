@@ -387,11 +387,3 @@ static func _valid_coordinate(value: Variant, minimum: float, maximum: float) ->
 
 static func integer(value: Variant, minimum: int = 0, maximum: int = 999999) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floor(float(value)) and value >= minimum and value <= maximum
-
-static func fields(value: Variant, required: Array) -> bool:
-	if not value is Dictionary:
-		return false
-	for key in required:
-		if not value.has(key):
-			return false
-	return true

@@ -126,8 +126,7 @@ if __name__ == "__main__":
     # Flores del jardín que deja cada caída: margen de 1 px, para que el color pese más que el papel.
     hechos.append(guardar("flor_magenta_jardin", con_margen(magenta, 1, tinta=False)))
     hechos += [guardar(f"{n}_jardin", con_margen(cargar(DIORAMA / f"{n}.png"), 1, tinta=False)) for n in ["flor_lila", "flor_vortice"]]
-    # Flores y restos son acentos o memoria: conservan su color.
-    for nombre in ["mata", "flor_blanca", "flor_amarilla", "flor_lila", "flor_vortice", "estandarte", "espada_a", "espada_b", "casco"]:
-        hechos.append(guardar(f"{nombre}_papel", con_margen(cargar(DIORAMA / f"{nombre}.png"), tinta=not nombre.startswith(("flor", "mata")))))
+    # Las flores del borde conservan su color (las demás piezas sueltas se usan sin margen).
+    hechos += [guardar(f"{n}_papel", con_margen(cargar(DIORAMA / f"{n}.png"), tinta=False)) for n in ["flor_lila", "flor_vortice"]]
     Image.fromarray(canto(), "RGBA").save(DIORAMA / "canto.png")
     print(len(hechos) + 1, "piezas en", DIORAMA)

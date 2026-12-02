@@ -295,11 +295,6 @@ const HEAVY_PREPARATION := 0.225
 const HEAVY_SWEEP_TIME := 0.185
 const HEAVY_VISUAL_RADIUS := 90.0
 # Beber poción · opción 2 «rápido desde el cinturón».
-# Solo cambia la animación: saca el frasco desde el cinto, lo sube con
-# decisión, bebe un instante y lo guarda antes de volver a neutral.
-const DRINK_DRAW_TIME := 0.07
-const DRINK_RAISE_TIME := 0.11
-const DRINK_SIP_TIME := 0.13
 const DRINK_MOVE_MULTIPLIER := 0.32 # movimiento reducido mientras bebe
 # 0.1.18: reacción mínima al daño (solo visual, no desplaza al jugador).
 const HURT_VISUAL_DURATION := 0.10 # 100 ms, sin aturdimiento nuevo
@@ -1936,75 +1931,6 @@ func _motion_transition_pose(kind: String, elapsed: float, old_direction: Vector
 
 # El movimiento de torso, hombros y capa no altera las filas de los pies.
 func _motion_transition_sprite_offset(pose: Dictionary, row: int, column: int) -> Vector2:
-	if row < 8:
-		return (pose.head as Vector2).round()
-	if row < 12:
-		return (pose.torso as Vector2).round()
-	if row < 14:
-		var cloth: Vector2 = (pose.fabric as Vector2) if column <= 3 or column >= 8 else Vector2.ZERO
-		return ((pose.torso as Vector2) + cloth).round()
-	if row < 16:
-		return (pose.hips as Vector2).round()
-	return Vector2.ZERO
-
-func _drink_pose(elapsed: float, facing_right: bool) -> Dictionary:
-	var total: float = float(Combat.POTION_DRINK_TIME)
-	var time: float = clampf(elapsed, 0.0, total)
-	var flip: float = 1.0 if facing_right else -1.0
-	var body: Vector2 = Vector2.ZERO
-	var head: Vector2 = Vector2.ZERO
-	var hips: Vector2 = Vector2.ZERO
-	var fabric: Vector2 = Vector2.ZERO
-	var bottle: Vector2 = Vector2(8.0 * flip, -8.0)
-	var bottle_angle: float = 0.95 * flip
-	var bottle_alpha: float = 0.0
-	var draw_end: float = DRINK_DRAW_TIME
-	var raise_end: float = draw_end + DRINK_RAISE_TIME
-	var sip_end: float = raise_end + DRINK_SIP_TIME
-	if time < draw_end:
-		var t: float = _light_ease(time / draw_end)
-		body = Vector2(0.8 * flip, 0.5) * t
-		head = Vector2(0.5 * flip, 0.2) * t
-		hips = Vector2(-0.4 * flip, 0.0) * t
-		fabric = Vector2(-1.1 * flip, 0.6) * t
-		bottle = Vector2(8.0 * flip, -8.0).lerp(Vector2(11.0 * flip, -14.0), t)
-		bottle_angle = lerpf(1.05 * flip, 0.42 * flip, t)
-		bottle_alpha = t
-	elif time < raise_end:
-		var t: float = _light_ease((time - draw_end) / DRINK_RAISE_TIME)
-		body = Vector2(1.5 * flip, 1.0) * t
-		head = Vector2(1.1 * flip, 0.8) * t
-		hips = Vector2(-0.6 * flip, 0.4) * t
-		fabric = Vector2(-1.6 * flip, 1.0) * t
-		bottle = Vector2(11.0 * flip, -14.0).lerp(Vector2(15.0 * flip, -22.0), t)
-		bottle_angle = lerpf(0.42 * flip, -0.28 * flip, t)
-		bottle_alpha = 1.0
-	elif time < sip_end:
-		var t: float = _light_ease((time - raise_end) / DRINK_SIP_TIME)
-		body = Vector2(1.8 * flip, 1.4) + Vector2(0.5 * flip, 0.4) * sin(PI * t)
-		head = Vector2(1.2 * flip, 1.7) + Vector2(0.2 * flip, 0.3) * sin(PI * t)
-		hips = Vector2(-0.5 * flip, 0.8)
-		fabric = Vector2(-1.8 * flip, 1.2)
-		bottle = Vector2(15.0 * flip, -22.0) + Vector2(0.6 * flip, -0.2) * sin(PI * t)
-		bottle_angle = -0.28 * flip
-		bottle_alpha = 1.0
-	else:
-		var recover_time: float = maxf(0.001, total - sip_end)
-		var t: float = _light_ease((time - sip_end) / recover_time)
-		body = Vector2(1.8 * flip, 1.4).lerp(Vector2.ZERO, t)
-		head = Vector2(1.2 * flip, 1.7).lerp(Vector2.ZERO, t)
-		hips = Vector2(-0.5 * flip, 0.8).lerp(Vector2.ZERO, t)
-		fabric = Vector2(-1.8 * flip, 1.2).lerp(Vector2.ZERO, t)
-		bottle = Vector2(15.0 * flip, -22.0).lerp(Vector2(8.0 * flip, -8.0), t)
-		bottle_angle = lerpf(-0.28 * flip, 0.95 * flip, t)
-		bottle_alpha = 1.0 - t * 0.15
-	return {
-		"head": head, "torso": body, "hips": hips,
-		"feet": Vector2.ZERO, "fabric": fabric,
-		"bottle": bottle, "bottle_angle": bottle_angle, "bottle_alpha": bottle_alpha,
-	}
-
-func _drink_sprite_offset(pose: Dictionary, row: int, column: int) -> Vector2:
 	if row < 8:
 		return (pose.head as Vector2).round()
 	if row < 12:
@@ -4947,14 +4873,6 @@ func _light_sprite_row_offset(pose: Dictionary, facing: Vector2, row: int) -> Ve
 	if row < 14: # hombros y torso, transmiten el impulso principal
 		return (sideways * float(pose.torso_twist) + Vector2(0.0, float(pose.body_dip))).round()
 	return (-facing * float(pose.foot_lag)).round() # apoyo de los pies
-
-func _heavy_sprite_row_offset(pose: Dictionary, facing: Vector2, row: int) -> Vector2:
-	var sideways: Vector2 = Vector2(-facing.y, facing.x)
-	if row < 8:
-		return (sideways * float(pose.torso_twist) * 0.46 + Vector2(0.0, float(pose.body_dip) * 0.32)).round()
-	if row < 14:
-		return (sideways * float(pose.torso_twist) * 0.88 + Vector2(0.0, float(pose.body_dip) * 0.85)).round()
-	return (-facing * float(pose.foot_lag)).round()
 
 func _swing_action(step: int) -> String:
 	if step == 0:

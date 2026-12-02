@@ -178,5 +178,7 @@ if __name__ == "__main__":
     juego = Path(__file__).resolve().parent.parent / "juego/realtime/assets/sonido"
     juego.mkdir(parents=True, exist_ok=True)
     for nombre in hechos:
+        if "pagina" in nombre:
+            continue  # en el juego van las de Sonniss (tools/sonidos_sonniss.py); estas quedan para comparar
         (juego / (nombre.removeprefix("propio-") + ".wav")).write_bytes((SALIDA / f"{nombre}.wav").read_bytes())
     print(len(hechos), "sonidos en", SALIDA)
