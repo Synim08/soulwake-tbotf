@@ -14,6 +14,7 @@ const HOUSES := {"patio": Rect2(256, 128, 256, 128), "botica": Rect2(704, 128, 2
 
 var enabled := true
 var botica := false  # la Botica reconstruida enciende su casa
+var forge := false  # la Herrería reconstruida ocupa la casa del patio
 var slope_test_visible := false
 var at := START
 var facing := Vector2.DOWN
@@ -25,6 +26,7 @@ func objects() -> Array:
 	var items := [
 		{"id": "depart", "name": "Salir al bosque", "at": Vector2(992, 416), "kind": "exit"},
 		{"id": "projects", "name": "Botica de campaña", "at": Vector2(800, 288), "kind": "building"},
+		{"id": "forge", "name": "Herrería", "at": Vector2(352, 288), "kind": "building"},
 	]
 	if slope_test_visible:
 		items.append({"id": "slope_test", "name": "Laderas · prueba", "at": Vector2(672, 480), "kind": "exit"})

@@ -11,6 +11,7 @@ const Upgrade = preload("res://realtime/run_upgrade.gd")
 const Fork = preload("res://realtime/route_fork.gd")
 const Zones = preload("res://realtime/route_zones.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
+const Forge = preload("res://realtime/forge.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const ForestRoom = preload("res://realtime/forest_room.gd")
 const BranchLayout = preload("res://realtime/branch_layout.gd")
@@ -85,7 +86,7 @@ func path() -> String:
 	return REALTIME_PATH
 
 static func fresh() -> Dictionary:
-	return {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK}
+	return {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK, "forge": false, "addons": [], "weapon_addon": ""}
 
 func _valid_state(state: Dictionary) -> bool:
 	if not integer(state.get("schema"), 1, 1) or not integer(state.get("bank"), 0, MAX_BANK):
@@ -109,6 +110,16 @@ func _valid_state(state: Dictionary) -> bool:
 	var botica: Variant = state.get("botica", false)
 	var kit: Variant = state.get("potion_kit", Kits.CONCENTRATED)
 	if not botica is bool or not kit is String or not Kits.KITS.has(kit) or (not botica and kit != Kits.CONCENTRATED):
+		return false
+	var forge: Variant = state.get("forge", false)
+	var addons: Variant = state.get("addons", [])
+	var addon: Variant = state.get("weapon_addon", "")
+	if not forge is bool or not addons is Array or not addon is String or (not forge and not addons.is_empty()):
+		return false
+	for index in addons.size():
+		if not Forge.ADDONS.has(addons[index]) or addons.find(addons[index]) != index:
+			return false
+	if not addon.is_empty() and not addons.has(addon):
 		return false
 	if not result.is_empty():
 		if result.get("outcome") not in ["retired", "won", "lost"] or not integer(result.get("wood"), 0, MAX_RUN_WOOD):
@@ -134,6 +145,9 @@ func _decode_state(text: String) -> Dictionary:
 	state["narrow_streak"] = int(state.get("narrow_streak", MAX_NARROW_STREAK))
 	state["botica"] = state.get("botica", false)
 	state["potion_kit"] = state.get("potion_kit", Kits.CONCENTRATED)
+	state["forge"] = state.get("forge", false)
+	state["addons"] = state.get("addons", [])
+	state["weapon_addon"] = state.get("weapon_addon", "")
 	if not state.last_result.is_empty():
 		state.last_result.wood = int(state.last_result.wood)
 		if state.last_result.has("ore"):
@@ -259,11 +273,13 @@ static func _valid_run(run: Dictionary) -> bool:
 		return false
 	if run.has("essences") and not valid_essences(run.essences, MAX_RUN_ESSENCE):
 		return false
+	if run.has("weapon_addon") and not (run.weapon_addon is String and Forge.ADDONS.has(run.weapon_addon)):
+		return false
 	var counter_style: Variant = run.get("counter_style", false)
 	if not counter_style is bool or (counter_style and not run.has("run_progress")):
 		return false
 	if run.has("run_progress"):
-		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style, run.get("guardian_style", false)):
+		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style, run.get("guardian_style", false), str(run.get("weapon_addon", ""))):
 			return false
 	if run.get("grove_cache_found", false) and not combat.defeated.has(expanded_first + Zones.SENDERO_EXTRA_ZONES.size() + 1):
 		return false
@@ -364,7 +380,7 @@ static func _valid_run(run: Dictionary) -> bool:
 			return false
 	return true
 
-static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool, guardian_style: bool = false) -> bool:
+static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool, guardian_style: bool = false, addon: String = "") -> bool:
 	if not progress is Dictionary or not integer(progress.get("v"), RunProgress.LEGACY_VERSION, RunProgress.VERSION):
 		return false
 	var ice_trial: Variant = progress.get("ice_trial", false)
@@ -379,7 +395,7 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 		return false
 	var previous: Array = []
 	for choice in choices:
-		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial, guardian_style).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
+		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial, guardian_style, addon).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
 			return false
 		previous.append(choice)
 	var pending_xp := 0

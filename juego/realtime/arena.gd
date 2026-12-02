@@ -346,6 +346,7 @@ var sendero_events: Dictionary = {}
 var run_progress: Dictionary = {}
 var counter_style := false
 var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
+var weapon_addon := ""  # añadido de la herrería puesto en la espada: "fire", "water", "wind" o ""
 var guard_parries := 0  # golpes parados en el bloqueo actual (Onda de guardia)
 var guard_wave_cooldown := 0.0
 var shield_bash_time := 0.0  # Golpe de escudo: ventana para el ligero reforzado
@@ -791,6 +792,8 @@ func snapshot_run() -> Dictionary:
 			snapshot["counter_style"] = true
 		if guardian_style:
 			snapshot["guardian_style"] = true
+	if not weapon_addon.is_empty():  # la espada lo lleva aunque la expedición no tenga mejoras de nivel
+		snapshot["weapon_addon"] = weapon_addon
 	if trial_enabled:
 		snapshot["trial_enabled"] = true
 		snapshot["second_upgrade"] = second_upgrade
@@ -862,6 +865,7 @@ func restore_run(run: Dictionary) -> void:
 	run_progress = run.get("run_progress", {}).duplicate(true)
 	counter_style = run.get("counter_style", false)
 	guardian_style = run.get("guardian_style", false)
+	weapon_addon = run.get("weapon_addon", "")
 	var saved_essences: Dictionary = run.get("essences", {})
 	for key in essences:
 		essences[key] = int(saved_essences.get(key, 0))
@@ -1476,7 +1480,7 @@ func _story_upgrade_pending() -> bool:
 
 func _current_upgrade_offer() -> Array:
 	if _level_offer_pending():
-		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style)
+		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addon)
 	return Upgrade.offer_for_seed(layout_seed, run_upgrade) if zone == Zones.TRIAL else upgrade_offer
 
 func _level_offer_pending() -> bool:
@@ -1521,6 +1525,8 @@ func choose_upgrade(choice: String) -> bool:
 	return true
 
 func _level_upgrade(id: String) -> bool:
+	if id == Upgrade.GALE_CUT and weapon_addon == "wind":
+		return true
 	return not run_progress.is_empty() and run_progress.choices.has(id)
 
 func _collect_experience() -> void:
@@ -2462,7 +2468,7 @@ func _resolve_attack() -> void:
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
 	var aim_threshold := 0.44 if attack_heavy else (FINISHER_AIM_THRESHOLD if finisher else (LIGHT_SECOND_AIM_THRESHOLD if light_second else LIGHT_FIRST_AIM_THRESHOLD))
-	var embers := attack_has_embers
+	var embers := attack_has_embers or (weapon_addon == "fire" and (finisher or (attack_heavy and heavy_combo_step == 2)))
 	attack_has_embers = false
 	if embers:
 		for index in fire_grass.size():
@@ -2550,8 +2556,11 @@ func _resolve_attack() -> void:
 		_float_damage(enemy.position, applied, Color("c8f0ff") if shatters_ice else damage_color)
 		if enemy.hp == 0:
 			defeated_now.append(index)
-		elif embers:
-			burned.append(index)
+		else:
+			if embers:
+				burned.append(index)
+			if weapon_addon == "water":
+				wet_enemies[index] = WET_DURATION
 	var was_broken := trunk_broken
 	var grove_was_broken := grove_trunk_broken
 	var trunk := _trunk_bounds()

@@ -75,7 +75,7 @@ func _ready() -> void:
 func _edificios() -> Array:
 	## Las casas del pueblo y si están restauradas.
 	return [
-		{"id": "patio", "area": Pueblo.HOUSES.patio, "restaurado": false},
+		{"id": "patio", "area": Pueblo.HOUSES.patio, "restaurado": mapa.forge},
 		{"id": "botica", "area": Pueblo.HOUSES.botica, "restaurado": mapa.botica},
 	]
 

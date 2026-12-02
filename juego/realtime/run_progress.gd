@@ -28,14 +28,14 @@ static func has_offer(progress: Dictionary) -> bool:
 	var threshold := next_threshold(progress.choices)
 	return threshold > 0 and int(progress.xp) >= threshold
 
-static func offer(seed_value: int, choices: Array, counter_style: bool = false, version: int = VERSION, ice_trial: bool = false, guardian_style: bool = false) -> Array:
+static func offer(seed_value: int, choices: Array, counter_style: bool = false, version: int = VERSION, ice_trial: bool = false, guardian_style: bool = false, addon: String = "") -> Array:
 	if ice_trial:
 		if choices.is_empty():
 			return [Upgrade.WATER_PULSE]
 		if choices.size() == 1:
 			return [Upgrade.GALE_CUT]
 	if version >= STYLE_VERSION:
-		return _style_offer(seed_value, choices, counter_style, guardian_style, version)
+		return _style_offer(seed_value, choices, counter_style, guardian_style, version, addon)
 	var remaining := Upgrade.LEVEL_NAMES.keys()
 	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT]:
 		remaining.erase(elemental)
@@ -67,11 +67,13 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 	return [first, remaining[rng.randi_range(0, remaining.size() - 1)]]
 
 ## Una propia del estilo y una genérica; los elementos salen al azar, y lo que depende de uno pide su fuente.
-static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int) -> Array:
+static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int, addon: String = "") -> Array:
 	var own: Array = Upgrade.COUNTER_NAMES.keys() if counter_style else (Upgrade.GUARDIAN_NAMES.keys() if guardian_style else [])
 	var generic: Array = Upgrade.LEVEL_NAMES.keys()
-	var fire := choices.any(func(id: String) -> bool: return FIRE_SOURCES.has(id))
-	var water := choices.any(func(id: String) -> bool: return WATER_SOURCES.has(id))
+	var fire := addon == "fire" or choices.any(func(id: String) -> bool: return FIRE_SOURCES.has(id))
+	var water := addon == "water" or choices.any(func(id: String) -> bool: return WATER_SOURCES.has(id))
+	if addon == "wind":  # la espada ya lanza el vendaval
+		generic.erase(Upgrade.GALE_CUT)
 	if not fire:
 		generic.erase(Upgrade.EMBER_PULSE)
 		generic.erase(Upgrade.EMBER_SPREAD)
