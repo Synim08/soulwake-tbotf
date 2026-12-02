@@ -1388,12 +1388,12 @@ func _dibujar_textos() -> void:
 			"ram": vida_max = arena.Zones.RAM_HP
 			"watch": vida_max = arena.Zones.LOOKOUT_WATCH_HP
 			"prototype", "weaver": vida_max = float(enemigo.spec.hp)
-			_: vida_max = float(enemigo.spec.hp) if enemigo.get("alert", false) and enemigo.has("spec") else 0.0
+			_: vida_max = float(enemigo.spec.hp) if (piedra or enemigo.get("alert", false)) and enemigo.has("spec") else 0.0
 		if vida_max > 0.0:
 			var barra := Rect2(_en_pantalla(enemigo.position, cima) + Vector2(-22, -4), Vector2(44, 5))
 			textos.draw_rect(barra.grow(1), Color("282421"))
 			textos.draw_rect(Rect2(barra.position, Vector2(barra.size.x * float(enemigo.hp) / vida_max, barra.size.y)), Color("e7b27b"))
-		var titulo := ""
+		var titulo := "Centinela de pizarra" if piedra else ""
 		if tipo == "ram":
 			titulo = "Carnero · aturdido" if enemigo.phase == "ram_stagger" else "Carnero del risco"
 		elif tipo == "watch":
@@ -1847,7 +1847,7 @@ var dibujos := {}  # índice de enemigo -> Node2D que lo pinta dentro de su SubV
 
 
 func _tipo_dibujado(index: int) -> String:
-	## Mismo orden de elección que _draw() en arena.gd.
+	## Orden de elección del antiguo dibujo 2D (centinela, carnero, vigía, prototipo, tejedora, slime).
 	if arena._is_stone_sentinel(index):
 		return ""
 	if arena.zone == arena.Zones.RIDGE:

@@ -1,5 +1,5 @@
 extends SceneTree
-## Capturas de la vista diorama 3D (D34) frente a la 2D en el Claro del Sendero.
+## Capturas de la vista diorama 3D (D34) en las salas del Sendero.
 ## Uso (con ventana, no headless): Godot --path juego --script res://tests/capture_vista_3d.gd
 
 const Campaign = preload("res://realtime/campaign.tscn")
@@ -61,10 +61,6 @@ func _run() -> void:
 				route.player = route.enemies[index].position + Vector2(-150, 30)
 				break
 		await _foto(salida + sala[0], 1.4)
-	route.zone = route.Zones.FOREST
-	route._configure_zone()
-	route.set_vista_3d(false)
-	await _foto(salida + "4-claro-2d.png", 0.3)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(store.path()))
 	quit()
 

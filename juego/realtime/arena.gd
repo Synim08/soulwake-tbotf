@@ -316,18 +316,6 @@ const TELL_TRACK_SPEED := 190.0 # velocidad a la que el círculo sigue al jugado
 const LEAP_RANGE := 190.0 # distancia máxima del salto mientras el círculo sigue al jugador
 const RECOVER_TIME := 0.72
 const OVERLAP_WINDOW := 0.45 # un slime puede empezar su aviso cuando al aviso del otro le quedan estos segundos o menos (0 = turnos estrictos)
-const SPRITE := [
-	"....ddddd...", "...ddddddd..", "..ddhddhddd.", "..dhdhdddddd",
-	"..ddssssd...", "...sesesd...", "...ssssss...", "....sss.....",
-	"...CCCCc....", "..sCCCCCs...", "..sCCCCCs...", "...BBBBb....",
-	"...CCCCc....", "...CCCCc....", "....ppp.....", "....p.p.....",
-	"...dd.dd....", "...dd.dd....",
-]
-const SPRITE_COLORS := {
-	"d": Color("262126"), "h": Color("5a4230"), "s": Color("e4be85"),
-	"e": Color("855821"), "C": Color("ebe1af"), "c": Color("bdb079"),
-	"B": Color("91663d"), "b": Color("644631"), "p": Color("424541"),
-}
 
 @export var exploration := false
 var campaign_route := false
@@ -387,7 +375,6 @@ var projectiles: Array[Dictionary] = []
 var zone := ""
 var route_variants := Vector2i.ZERO
 var route_obstacles: Array[Rect2] = []
-var route_ground: Node2D
 var enemy_paths := AStar2D.new()
 var paths_dirty := true
 var paths_trunk_broken := false
@@ -478,18 +465,13 @@ var motion_from_direction := Vector2.ZERO
 var motion_to_direction := Vector2.ZERO
 var hurt_visual_time := 0.0
 var hurt_visual_direction := Vector2.ZERO
-var vista_3d := false # D34, en prueba: la vista diorama representa las mismas reglas
-var vista: Node3D
-var lienzo: CanvasItem = self # dónde se dibujan las marcas de suelo
+var vista: Node3D # D34: la vista diorama representa estas reglas; no existe en --test-mode
+var lienzo: CanvasItem # dónde se dibujan las marcas de suelo: lo fija vista_3d.gd antes de cada _draw_*
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if campaign_route:
 		exploration = true
-		route_ground = Node2D.new()
-		route_ground.z_index = -1
-		route_ground.draw.connect(_draw_route_ground)
-		add_child(route_ground)
 	save_enabled = not campaign_route and not exploration and not OS.get_cmdline_user_args().has("--test-mode")
 	get_tree().auto_accept_quit = false
 	_register_inputs()
@@ -534,21 +516,10 @@ func _ready() -> void:
 	hud.set_preferences(damage_numbers, charge_numbers)
 	_reset_positions()
 	_sync()
+	caelan_view.modulate.a = 0.0  # vista_3d.gd copia su fotograma; el nodo 2D no se ve
 	if campaign_route and not OS.get_cmdline_user_args().has("--test-mode"):
-		set_vista_3d(true)
-
-func set_vista_3d(activa: bool) -> void:
-	vista_3d = activa
-	if activa and not is_instance_valid(vista):
 		vista = Vista3D.new(self)
 		add_child(vista)
-	elif not activa and is_instance_valid(vista):
-		vista.queue_free()
-	if is_instance_valid(route_ground):
-		route_ground.visible = not activa
-	$Paisaje.visible = not activa
-	caelan_view.modulate.a = 0.0 if activa else 1.0
-	queue_redraw()
 
 func _reset_positions() -> void:
 	route_variants = RouteLayout.variants(layout_seed) if _has_procedural_layout() else Vector2i.ZERO
@@ -1158,9 +1129,6 @@ func _configure_zone() -> void:
 			Zones.RIDGE:
 				route_obstacles.assign(Zones.RIDGE_WALLS)
 	paths_dirty = true
-	if is_instance_valid(route_ground):
-		route_ground.queue_redraw()
-	$Paisaje.set_zone(zone, zone == Zones.ENTRY and entry_layout.get("v", 0) == 2)
 	_configure_fire_trial()
 
 func _fork_available() -> bool:
@@ -1586,10 +1554,6 @@ func _bind(action: StringName, keys: Array, mouse: Array, axes: Array, pad: Arra
 		InputMap.action_add_event(action, event)
 
 func _input(event: InputEvent) -> void:
-	if campaign_route and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
-		set_vista_3d(not vista_3d) # comparar la vista 2D y la 3D
-		get_viewport().set_input_as_handled()
-		return
 	if event.is_action_pressed("pause_combat") and not event.is_echo() and combat.status == "active":
 		_toggle_pause()
 		get_viewport().set_input_as_handled()
@@ -1688,7 +1652,6 @@ func _physics_process(delta: float) -> void:
 	# Hitstop real: la pausa de 45-60 ms no avanza ataques, IA ni movimiento.
 	if hitstop_remaining > 0.0:
 		hitstop_remaining = maxf(0.0, hitstop_remaining - delta)
-		queue_redraw()
 		return
 	if combat.status != "active":
 		var falling := is_falling()
@@ -1699,7 +1662,6 @@ func _physics_process(delta: float) -> void:
 		_update_caelan_visual()
 		if falling and not is_falling():
 			_sync()
-		queue_redraw()
 		return
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	_update_aim()
@@ -1758,7 +1720,6 @@ func _physics_process(delta: float) -> void:
 	_advance_run(delta, moved_distance)
 	_advance_motion_transition(delta, player - before_movement)
 	_update_caelan_visual()
-	queue_redraw()
 	hud_timer += delta
 	if hud_timer >= 0.035 or combat.status != "active":
 		hud_timer = 0.0
@@ -2170,7 +2131,7 @@ func _update_aim() -> void:
 	else:
 		var on_screen := get_local_mouse_position()
 		# En la vista 3D el ratón señala un punto del suelo en perspectiva: se convierte a la arena.
-		var target: Vector2 = vista.ground_point(get_viewport().get_mouse_position()) if vista_3d and is_instance_valid(vista) else on_screen
+		var target: Vector2 = vista.ground_point(get_viewport().get_mouse_position()) if is_instance_valid(vista) else on_screen
 		if target.distance_to(player) > 3:  # sin franja inferior: los botones de la HUD ya consumen sus clics
 			aim = player.direction_to(target)
 
@@ -2862,9 +2823,6 @@ func _draw_fire_trial() -> void:
 		for offset in [Vector2(-11, 5), Vector2(-2, -6), Vector2(9, 6)]:
 			var tip: Vector2 = at + offset + Vector2(0, -11 if lit else -7)
 			lienzo.draw_line(at + offset, tip, Color("#ffd17a") if lit else Color("#9cac62"), 3.0, false)
-	if fire_water != Vector2.INF and lienzo == self:  # en 3D es una mancha de acuarela (vista_3d.gd)
-		lienzo.draw_circle(fire_water, WATER_RADIUS, Color("#458b9eaa"))
-		lienzo.draw_arc(fire_water, WATER_RADIUS, 0.0, TAU, 32, Color("#8ac9cb"), 2.0)
 	if not gale_flash.is_empty():
 		var alpha := float(gale_flash.time) / ELEMENT_FLASH_TIME
 		var angle := float(gale_flash.angle)
@@ -3304,10 +3262,6 @@ func _draw_enemy_prototype(enemy: Dictionary) -> void:
 		lienzo.draw_line(at + Vector2(0, -21), neck, Color("#c5d0bb"), 7.0)
 		lienzo.draw_circle(neck, 6.0, Color("#b8cbbb"))
 		lienzo.draw_line(neck + facing * 3.0, neck + facing * 19.0, Color("#d4a65f"), 3.0)
-	var bar_top := -38.0 if is_beetle else -62.0
-	if vista_3d: return
-	lienzo.draw_rect(Rect2(at + Vector2(-16, bar_top), Vector2(32, 4)), Color("#261f18"))
-	lienzo.draw_rect(Rect2(at + Vector2(-16, bar_top), Vector2(32 * float(enemy.hp) / float(enemy.spec.hp), 4)), Color("#e7b27b"))
 
 func _step_weaver(index: int, delta: float, attack_busy: bool) -> void:
 	var enemy := enemies[index]
@@ -3490,9 +3444,6 @@ func _draw_weaver(enemy: Dictionary) -> void:
 			lienzo.draw_line(knee, knee + Vector2(side * 6, 8), Color("9a7450"), 3.0)
 	lienzo.draw_rect(Rect2(at + Vector2(-10, -21), Vector2(20, 26)), Color("694831"))
 	lienzo.draw_rect(Rect2(at + Vector2(-5, -17), Vector2(10, 16)), Color("4ba58a"))
-	if vista_3d: return
-	lienzo.draw_rect(Rect2(at + Vector2(-16, -36), Vector2(32, 4)), Color("261f18"))
-	lienzo.draw_rect(Rect2(at + Vector2(-16, -36), Vector2(32 * float(enemy.hp) / float(enemy.spec.hp), 4)), Color("e7b27b"))
 
 func _plan_slime_strafe(enemy: Dictionary) -> void:
 	var at: Vector2 = enemy.position
@@ -4231,7 +4182,6 @@ func _sync() -> void:
 	hud.sync(hud_state)
 	compact_hud.set_state(_compact_hud_state(hud_state))
 	_update_caelan_visual()
-	queue_redraw()
 
 ## Solo lo necesario para jugar: vida, estamina, maná y pociones; dónde estás y si quedan
 ## enemigos; si puedes retirarte; y qué llevas en riesgo. El resto se quitó de la pantalla.
@@ -4265,9 +4215,6 @@ func _save() -> void:
 	save_pending = not store.write(combat.snapshot(), trunk_broken, damage_numbers, charge_numbers)
 	if save_pending: combat.message = "No se pudo guardar la prueba."
 
-func _draw_route_ground() -> void:
-	_draw_route_ground_on(route_ground)
-
 func _draw_route_ground_on(canvas: CanvasItem) -> void:
 	if _has_procedural_layout():
 		match zone:
@@ -4277,8 +4224,6 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 					EntryLayout.draw_ground(canvas, entry_layout)
 			Zones.FOREST, Zones.CROSSING, Zones.GROVE, Zones.STONES:
 				ForestArt.draw_room(canvas, _forest_plan(), _forest_next_zone().is_empty(), zone)
-				if zone == Zones.FOREST and not sendero_events.is_empty() and canvas == route_ground:
-					ForestArt.draw_root_island(canvas) # en 3D, raíces con volumen
 			Zones.RIVER:
 				if not branch_layout.is_empty():
 					BranchLayout.draw_river(canvas, branch_layout.river)
@@ -4306,88 +4251,11 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 		if branch_layout.is_empty() and _edge_has_spitter():
 			RouteLayout.draw_spitter_cover(canvas)
 
-func _draw() -> void:
-	if vista_3d:
-		return # la vista 3D proyecta las marcas de suelo y pone los mensajes en carteles (vista_3d.gd)
-	lienzo = self
-	_draw_ground_marks_back()
-	for index in enemies.size():
-		if _enemy_available(index):
-			var stone := _is_stone_sentinel(index)
-			if stone:
-				_draw_stone_sentinel(enemies[index])
-			elif zone == Zones.RIDGE:
-				_draw_ram(enemies[index])
-			elif _is_lookout_watch(index):
-				_draw_lookout_watch(enemies[index])
-			elif enemies[index].spec.has("prototype"):
-				_draw_enemy_prototype(enemies[index])
-			elif enemies[index].spec.get("weaver", false):
-				_draw_weaver(enemies[index])
-			else:
-				_draw_slime(index)
-			if enemies[index].spec.has("elemental_resistances"):
-				var at: Vector2 = enemies[index].position + Vector2(-55, -58)
-				var resistance := "Res. fuego %d%%" % _elemental_resistance(index, ELEMENT_FIRE)
-				draw_string_outline(FONT, at, resistance, HORIZONTAL_ALIGNMENT_CENTER, 110, 13, 3, Color("17221d"))
-				draw_string(FONT, at, resistance, HORIZONTAL_ALIGNMENT_CENTER, 110, 13,
-					Color("91d8fa") if wet_enemies.has(index) else Color("ffbd83"))
-			if sap_haste.has(index):
-				var at: Vector2 = enemies[index].position
-				draw_arc(at, 21.0, PI * 0.1, PI * 0.9, 12, Color("#a0df8e"), 2.0, true)
-			var ice_rate := _enemy_ice_rate(index)
-			if ice_rate < 1.0:
-				var at: Vector2 = enemies[index].position
-				var ice_color := Color("#e4f9ff") if ice_rate == 0.0 else Color("#8cc6e9")
-				draw_arc(at, 24.0, 0.0, TAU, 24, ice_color, 3.0, true)
-			if wet_enemies.has(index):
-				var droplet: Vector2 = enemies[index].position + Vector2(-17, -46)
-				draw_colored_polygon(PackedVector2Array([droplet + Vector2(0, -5), droplet + Vector2(4, 1),
-					droplet + Vector2(0, 5), droplet + Vector2(-4, 1)]), Color("#91d8fa"))
-			if burns.has(index):
-				var at: Vector2 = enemies[index].position + Vector2(-5, -48)
-				for stack: int in range(int(burns[index].stacks)):
-					draw_rect(Rect2(at + Vector2(stack * 7, 0), Vector2(5, 5)), Color("#ff9b58"))
-			if exploration and enemies[index].phase == "alert":
-				var warning_pos: Vector2 = enemies[index].position + Vector2(-4, -126 if stone else -35)
-				draw_string_outline(FONT, warning_pos, "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 4, Color("17221d"))
-				draw_string(FONT, warning_pos, "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("ffc49b"))
-			if _shows_heavy_interrupt(index):
-				_draw_interrupt_crack(enemies[index].position, _heavy_interrupt_strength(index))
-	for shot in projectiles:
-		var p: Vector2 = shot.position.round()
-		var trail: Vector2 = shot.direction * 13.0
-		draw_line(p - trail, p, Color("45866f"), 5.0)
-		draw_circle(p, SPIT_RADIUS + 1.0, Color("153e32"))
-		draw_circle(p, SPIT_RADIUS - 1.0, Color("77c493"))
-		draw_rect(Rect2(p - Vector2(2, 3), Vector2(3, 2)), Color("d1f8b6"))
-	_draw_ground_marks_front()
-	if player_wet_time > 0.0:
-		var at := player + Vector2(-16, -51)
-		draw_colored_polygon(PackedVector2Array([at + Vector2.UP * 5, at + Vector2.RIGHT * 4, at + Vector2.DOWN * 4, at + Vector2.LEFT * 4]), Color("#91d8fa"))
-	_draw_heavy_hint()
-
 ## Marcas planas sobre el suelo, antes de los cuerpos: avisos, salidas, fuego, hilos.
-## Se dibujan sobre «lienzo»: la propia arena en 2D o la textura del suelo en la vista 3D.
+## Se dibujan sobre «lienzo», la textura del suelo de la vista 3D (vista_3d.gd).
 func _draw_ground_marks_back() -> void:
 	_draw_fire_trial()
 	_draw_weaver_threads()
-	if not run_progress.is_empty() and lienzo == self:  # en 3D son fichas de papel (vista_3d.gd)
-		for drop: Array in run_progress.drops:
-			if drop[3] == zone:
-				var at := Vector2(float(drop[1]), float(drop[2]))
-				lienzo.draw_circle(at, 7.0, Color("#265951"))
-				lienzo.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -8), at + Vector2(5, 0),
-					at + Vector2(0, 8), at + Vector2(-5, 0)]), Color("#a6efc4"))
-	if zone in ["", Zones.ENTRY] and lienzo == self: # en 3D el tronco es un obstáculo con volumen
-		_draw_trunk()
-	if _has_grove_shortcut() and lienzo == self: # en 3D son objetos con volumen (vista_3d.gd)
-		ForestArt.draw_grove_details(lienzo, _trunk_bounds(), ForestRoom.grove_cache(_forest_plan()), grove_trunk_broken, grove_cache_found)
-	if not sendero_events.is_empty() and lienzo == self: # en 3D son objetos con volumen
-		if zone == Zones.FOREST:
-			ForestArt.draw_camp(lienzo, SenderoEvents.CAMP)
-		elif zone == Zones.STONES:
-			ForestArt.draw_mojon(lienzo, SenderoEvents.MOJON, SenderoEvents.NICHE, sendero_events.get("mojon_open", false), sendero_events.get("niche_used", false))
 	if campaign_route and (not run_upgrade.is_empty() or ascent_practice):
 		_draw_fork()
 	if zone == Zones.LOOKOUT:
@@ -4408,38 +4276,18 @@ func _draw_ground_marks_back() -> void:
 		if not _enemy_available(index): continue
 		var enemy := enemies[index]
 		var boss := campaign_route and index == BOSS_INDEX
-		# en 3D, saltos, embates, carriles y conos son avisos a tinta (vista_3d.gd, _avisos)
-		if zone == Zones.RIDGE and lienzo == self:
-			_draw_ram_warning(enemy)
 		if enemy.phase in ["dash_tell", "dash"]:
 			_draw_dash_warning(enemy)
 		if enemy.phase == "spit_tell" and _is_lookout_watch(index):
 			_draw_spit_warning(enemy)
-		if enemy.phase == "stone_tell" and lienzo == self:
-			_draw_stone_warning(enemy)
 		if enemy.spec.has("prototype"):
 			_draw_prototype_warning(enemy)
 		elif enemy.spec.get("weaver", false):
 			_draw_weaver_warning(enemy)
-		if enemy.phase in ["tell", "air"]:
-			var radius := _landing_radius(index)
-			var warning := landing_warning(index)
-			var warning_progress: float = warning.progress
-			var locked: bool = warning.locked
-			var fill := Color(0.74, 0.21, 0.17, 0.16 + warning_progress*0.16)
-			var edge := Color(1.0, 0.53, 0.40, 0.8)
-			if not locked:
-				fill = Color(0.80, 0.55, 0.20, 0.12 + warning_progress*0.12)
-				edge = Color(1.0, 0.82, 0.45, 0.7)
-			if lienzo == self:
-				lienzo.draw_circle(enemy.target, radius, fill)
-				lienzo.draw_arc(enemy.target, radius, 0, TAU, 40, edge, 4.0 if locked else 2.0, true)
-				lienzo.draw_arc(enemy.target, radius + 4, -PI/2.0, -PI/2.0+TAU*warning_progress, 32, Color("ffc49b"), 2.0, true)
-			if boss and lienzo == self:
-				lienzo.draw_arc(enemy.target, radius - 8.0, 0.0, TAU, 40, edge, 2.0, true)
-			if boss:
-				var label_position: Vector2 = enemy.target + Vector2(-54.0, -radius - 12.0)
-				_ground_text(label_position, "Salto fuerte", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("ffe3d0"))
+		# saltos, embates, carriles y conos son avisos a tinta (vista_3d.gd, _avisos); aquí solo sus rótulos
+		if boss and enemy.phase in ["tell", "air"]:
+			var label_position: Vector2 = enemy.target + Vector2(-54.0, -_landing_radius(index) - 12.0)
+			_ground_text(label_position, "Salto fuerte", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("ffe3d0"))
 
 ## Marcas planas después de los cuerpos: destellos, anillos de Caelan y el pulso.
 func _draw_ground_marks_front() -> void:
@@ -4448,18 +4296,7 @@ func _draw_ground_marks_front() -> void:
 		if spark.get("heavy_interrupt", false):
 			var remaining := clampf(float(spark.time) / INTERRUPT_FLASH_DURATION, 0.0, 1.0)
 			_draw_interrupt_crack(spark.position, remaining, 10.0 * (1.0 - remaining) + 2.0)
-		if lienzo != self:
-			continue  # en 3D el golpe es un borrón de tinta con confeti (vista_3d.gd, _impactos)
-		var alpha := clampf(float(spark.time) / HIT_FLASH_DURATION, 0.0, 1.0)
-		var center: Vector2 = spark.position
-		lienzo.draw_arc(center, 23.0 + (1.0 - alpha) * 7.0, 0.0, TAU, 22, Color(1, 1, 1, alpha * 0.85), 2.0, true)
 	_draw_player()
-	if pulse_time > 0.0 and lienzo == self:  # en 3D es un frente de aguada (vista_3d.gd)
-		var progress := 1.0 - pulse_time / PULSE_DURATION
-		var angle := pulse_direction.angle()
-		var wave_color := pulse_color()
-		lienzo.draw_arc(_pulse_origin(), PULSE_REACH, angle - PI / 3.0, angle + PI / 3.0, 32, Color(wave_color, 0.42 * (1.0 - progress)), 2.0, true)
-		lienzo.draw_arc(_pulse_origin(), lerpf(23.0, PULSE_REACH, progress), angle - PI / 3.0, angle + PI / 3.0, 24, Color(wave_color, 1.0 - progress), 4.0, true)
 
 
 ## El consejo del golpe pesado mientras deba verse; vacío si no. La vista 3D lo pone en un cartel.
@@ -4467,15 +4304,6 @@ func heavy_hint_text() -> String:
 	if heavy_hint_time > 0.0 and not paused and not upgrade_pending() and not spring_open and not altar_open and combat.status == "active":
 		return "Interrumpe el salto con un ataque pesado\n" + ("Y" if pad_aim else "F / clic derecho")
 	return ""
-
-func _draw_heavy_hint() -> void:
-	if heavy_hint_time > 0.0 and not paused and not upgrade_pending() and not spring_open and not altar_open and combat.status == "active":
-		var button := "Y" if pad_aim else "F / clic derecho"
-		var panel := Rect2(276, 94, 600, 53)
-		draw_rect(panel, Color("#182923"))
-		draw_rect(panel, Color("#ba9461"), false, 1.0)
-		draw_string(FONT, Vector2(276, 116), "Interrumpe el salto con un ataque pesado", HORIZONTAL_ALIGNMENT_CENTER, 600, 18, Color("#fff1cb"))
-		draw_string(FONT, Vector2(276, 137), button, HORIZONTAL_ALIGNMENT_CENTER, 600, 15, Color("#ffe1a2"))
 
 func _draw_interrupt_crack(position_at: Vector2, opacity: float, split: float = 0.0) -> void:
 	var at := Vector2(position_at.x, maxf(100.0, position_at.y - 71.0)).round()
@@ -4621,13 +4449,9 @@ func _draw_altar() -> void:
 	var label_at := at + Vector2(-110, -42)
 	_ground_text(label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 220, 15, glow)
 
-## Rótulos de las marcas de suelo. En 2D se pintan en el suelo; en la vista 3D se dejan en
-## ground_labels para que vista_3d.gd los escriba en pantalla, legibles y sin acuarela.
+## Rótulos de las marcas de suelo: se dejan en ground_labels para que vista_3d.gd los
+## escriba en pantalla, legibles y sin acuarela.
 func _ground_text(at: Vector2, text: String, align: HorizontalAlignment, width: float, size: int, color: Color) -> void:
-	if lienzo == self:
-		lienzo.draw_string_outline(FONT, at, text, align, width, size, 4, Color("17221d"))
-		lienzo.draw_string(FONT, at, text, align, width, size, color)
-		return
 	var text_width := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var center := at.x + text_width / 2.0
 	if align == HORIZONTAL_ALIGNMENT_CENTER:
@@ -4661,49 +4485,9 @@ func _draw_spit_warning(enemy: Dictionary) -> void:
 func _draw_dash_warning(enemy: Dictionary) -> void:
 	var origin: Vector2 = enemy.from
 	var target: Vector2 = enemy.target
-	var direction := origin.direction_to(target)
-	if direction == Vector2.ZERO:
-		return
-	var across := direction.orthogonal() * BOSS_DASH_RADIUS
-	var lane := PackedVector2Array()
-	var angle := direction.angle()
-	for step in 9:
-		lane.append(target + Vector2.from_angle(angle - PI / 2.0 + PI * step / 8.0) * BOSS_DASH_RADIUS)
-	for step in 9:
-		lane.append(origin + Vector2.from_angle(angle + PI / 2.0 + PI * step / 8.0) * BOSS_DASH_RADIUS)
-	if lienzo == self:  # en 3D es un aviso a tinta (vista_3d.gd)
-		lienzo.draw_colored_polygon(lane, Color(0.88, 0.53, 0.20, 0.24))
-		var edge := Color("ffc076")
-		lienzo.draw_line(origin + across, target + across, edge, 2.0, true)
-		lienzo.draw_line(origin - across, target - across, edge, 2.0, true)
-		var arrow := origin.lerp(target, 0.7)
-		var tail := arrow - direction * 15.0
-		lienzo.draw_polyline(PackedVector2Array([tail + across * 0.4, arrow, tail - across * 0.4]), edge, 3.0, true)
-	if enemy.phase == "dash_tell":
+	if enemy.phase == "dash_tell" and not origin.is_equal_approx(target):
 		var label_position := origin.lerp(target, 0.5) + Vector2(-28.0, -34.0)
 		_ground_text(label_position, "Embate", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("ffe5b7"))
-
-func _draw_trunk() -> void:
-	draw_set_transform(_trunk_bounds().position - TRUNK.position)
-	if trunk_broken:
-		for patch in [Rect2(498,320,12,10), Rect2(525,339,18,5), Rect2(552,327,10,9), Rect2(600,313,15,6), Rect2(630,330,21,7)]:
-			draw_rect(patch, Color("644731"))
-			draw_rect(Rect2(patch.position, Vector2(patch.size.x - 3, 2)), Color("aa7650"))
-		draw_set_transform(Vector2.ZERO)
-		return
-	draw_rect(Rect2(TRUNK.position + Vector2(2,7), TRUNK.size+Vector2(7,2)), Color("1d332b"))
-	draw_rect(TRUNK, Color("553e2f"))
-	draw_rect(Rect2(494,302,140,31), Color("7b5339"))
-	draw_rect(Rect2(497,305,119,6), Color("a8784d"))
-	draw_rect(Rect2(512,318,123,4), Color("66432f"))
-	draw_rect(Rect2(545,328,79,4), Color("9b6944"))
-	draw_rect(Rect2(493,310,25,10), Color("53704a"))
-	draw_rect(Rect2(507,306,22,9), Color("698254"))
-	draw_rect(Rect2(554,305,14,5), Color("698254"))
-	draw_rect(Rect2(617,302,17,32), Color("b38658"))
-	draw_rect(Rect2(621,306,10,24), Color("926542"))
-	draw_rect(Rect2(624,311,5,14), Color("72513a"))
-	draw_set_transform(Vector2.ZERO)
 
 # Interpolación suave sin sobrepasar la postura objetivo. Evita sacudidas
 # en los límites de cada fase de la animación.
@@ -4915,27 +4699,6 @@ func sword_trail_window(step: int, elapsed: float) -> Dictionary:
 	state["thick"] = 11.0 if heavy else (7.0 if second else 4.0)
 	return state
 
-func _draw_sword_trail(origin: Vector2, facing: float, elapsed: float, step: int) -> void:
-	var heavy: bool = step == 0
-	var state := sword_trail_window(step, elapsed)
-	var opacity: float = float(state.alpha)
-	var start: float = float(state.start)
-	var head: float = float(state.end)
-	if opacity <= 0.001 or head - start < 0.004:
-		return
-	var thick: float = float(state.thick)
-	for i in range(1, TRAIL_SEGMENTS + 1):
-		var before: float = float(i - 1) / float(TRAIL_SEGMENTS)
-		var after: float = float(i) / float(TRAIL_SEGMENTS)
-		var from_time: float = lerpf(start, head, before)
-		var to_time: float = lerpf(start, head, after)
-		var intensity: float = opacity * _light_ease(after)
-		var stroke: float = lerpf(1.2, thick, after)
-		var warm: Color = Color(1.0, 0.73, 0.38, 0.88 * intensity) if heavy else Color(1.0, 0.80, 0.49, 0.82 * intensity)
-		var bright: Color = Color(1.0, 0.98, 0.78, 0.70 * intensity)
-		lienzo.draw_line(_trail_point(origin, facing, from_time, step), _trail_point(origin, facing, to_time, step), warm, stroke, true)
-		lienzo.draw_line(_trail_point(origin, facing, from_time, step, 5.0), _trail_point(origin, facing, to_time, step, 5.0), bright, maxf(1.1, stroke * 0.30), true)
-
 func _pose_sword() -> void:
 	var step := 0 if attack_heavy else maxi(1, light_combo_step)
 	var elapsed := clampf(attack_duration - attack_time, 0.0, attack_duration)
@@ -5052,9 +4815,6 @@ func _draw_player() -> void:
 			var alpha := clampf(parry_flash / 0.20, 0.0, 1.0)
 			lienzo.draw_arc(p, 30.0, 0.0, TAU, 48,
 				Color(1.0, 0.86, 0.55, alpha), 4.0, true)
-			var label_at := p + Vector2(-65, -81)
-			if not vista_3d: lienzo.draw_string_outline(FONT, label_at, "¡PARRY!", HORIZONTAL_ALIGNMENT_CENTER, 130, 17, 4, Color(0.13, 0.10, 0.06, alpha))
-			if not vista_3d: lienzo.draw_string(FONT, label_at, "¡PARRY!", HORIZONTAL_ALIGNMENT_CENTER, 130, 17, Color(1.0, 0.88, 0.60, alpha))
 		if combat.is_drinking():
 			var progress := 1.0 - combat.drink_time / Combat.POTION_DRINK_TIME
 			lienzo.draw_arc(p, 32.0, -PI / 2.0, -PI / 2.0 + TAU * progress, 30, Color("c1e9d0"), 3.0, true)
@@ -5063,13 +4823,6 @@ func _draw_player() -> void:
 			lienzo.draw_arc(p, 24, angle - PI / 3.0, angle + PI / 3.0, 28, Color("9cdec5"), 3.0, true)
 		elif parry_time > 0.0:
 			lienzo.draw_arc(p, 26, 0.0, TAU, 48, Color("f5d18c"), 4.0, true)
-		elif attack_time > 0.0 and combat.guard_break <= 0.0:
-			var step := 0 if attack_heavy else maxi(1, light_combo_step)
-			if not vista_3d: # en 3D la estela tiene volumen (vista_3d.gd)
-				_draw_sword_trail(p, attack_direction.angle(), attack_duration - attack_time, step)
-		if combat.guard_break > 0.0 and not vista_3d:
-			lienzo.draw_string_outline(FONT, p + Vector2(-41, -79), "Sin guardia", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color("35251c"))
-			lienzo.draw_string(FONT, p + Vector2(-41, -79), "Sin guardia", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ffc582"))
 		if not paused:
 			lienzo.draw_circle(p + aim * 30.0, 2.5, Color("e1d8ae"))
 
@@ -5134,34 +4887,11 @@ func _slime_visual_pose(enemy: Dictionary) -> Dictionary:
 	return {"width": roundf(width), "height": roundf(maxf(12.0, height)),
 		"elevation": roundf(elevation), "dust": dust}
 
-func _draw_ram_warning(enemy: Dictionary) -> void:
-	if enemy.phase in ["ram_tell", "ram_charge"]:
-		var origin: Vector2 = enemy.position
-		var end: Vector2 = enemy.target
-		if not origin.is_equal_approx(end):
-			var side := Vector2(enemy.facing).orthogonal() * RAM_RADIUS
-			var shade := Color(0.88, 0.42, 0.28, 0.28)
-			lienzo.draw_colored_polygon(PackedVector2Array([origin + side, end + side, end - side, origin - side]), shade)
-			lienzo.draw_line(origin + side, end + side, Color("f1b078"), 2.0, true)
-			lienzo.draw_line(origin - side, end - side, Color("f1b078"), 2.0, true)
-	if enemy.phase in ["ram_dust", "ram_rocks"]:
-		var falling: bool = enemy.phase == "ram_rocks"
-		for center: Vector2 in enemy.ram_fall_centers:
-			lienzo.draw_circle(center, RAM_FALL_RADIUS, Color(0.82, 0.61, 0.38, 0.36 if falling else 0.18))
-			lienzo.draw_arc(center, RAM_FALL_RADIUS, 0.0, TAU, 26, Color("e9ba8b"), 2.0, true)
-			for dot in range(7):
-				var drift := fposmod(dot * 13.0 + float(enemy.time) * 71.0, 52.0)
-				var offset := Vector2(((dot * 31) % 49) - 25, drift - 26.0)
-				lienzo.draw_rect(Rect2(center + offset, Vector2(7, 6) if falling else Vector2(3, 3)), Color("8b9598") if falling else Color("d7bd9a"))
-
 func _draw_ram(enemy: Dictionary) -> void:
 	var base: Vector2 = enemy.position.round()
 	var hurt: bool = enemy.phase == "ram_stagger"
 	var charging: bool = enemy.phase in ["ram_tell", "ram_charge"]
 	var head_drop := 3 if hurt or charging else 0
-	if not vista_3d:
-		lienzo.draw_set_transform(base + Vector2(0, 3), 0, Vector2(1, 0.25))
-		lienzo.draw_circle(Vector2.ZERO, 56, Color(0.05, 0.08, 0.10, 0.55))
 	lienzo.draw_set_transform(base, 0, Vector2(-4 if Vector2(enemy.facing).x > 0 else 4, 4))
 	var ink := Color("212931")
 	var fur := Color("97a19d") if enemy.hit_flash > 0.0 else Color("65747d")
@@ -5184,19 +4914,9 @@ func _draw_ram(enemy: Dictionary) -> void:
 	if hurt:
 		lienzo.draw_rect(Rect2(horn + Vector2(5,-3), Vector2(1,3)), Color("aeefda"))
 	lienzo.draw_set_transform(Vector2.ZERO)
-	if vista_3d: return
-	var label_at := base + Vector2(-96, -104)
-	var caption := "Carnero · aturdido" if hurt else "Carnero del risco"
-	lienzo.draw_string_outline(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 192, 16, 4, ink)
-	lienzo.draw_string(FONT, label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 192, 16, Color("9eebd0") if hurt else Color("f2cc9a"))
-	lienzo.draw_rect(Rect2(base + Vector2(-49, 13), Vector2(98, 5)), Color("252123"))
-	lienzo.draw_rect(Rect2(base + Vector2(-49, 13), Vector2(98 * float(enemy.hp) / Zones.RAM_HP, 5)), Color("dfa378"))
 
 func _draw_lookout_watch(enemy: Dictionary) -> void:
 	var at: Vector2 = enemy.position.round()
-	if not vista_3d:
-		lienzo.draw_set_transform(at + Vector2(0, 2), 0.0, Vector2(1.0, 0.32))
-		lienzo.draw_circle(Vector2.ZERO, 20, Color(0.05, 0.09, 0.11, 0.55))
 	lienzo.draw_set_transform(at)
 	var cloak := Color("89919c") if enemy.hit_flash > 0.0 else Color("4d5768")
 	lienzo.draw_colored_polygon(PackedVector2Array([Vector2(-8,-35), Vector2(5,-36), Vector2(14,-20), Vector2(18,-5), Vector2(7,0), Vector2(-15,-4), Vector2(-15,-15)]), Color("232b39"))
@@ -5208,117 +4928,3 @@ func _draw_lookout_watch(enemy: Dictionary) -> void:
 	lienzo.draw_rect(Rect2(7, -53 if preparing else -49, 3, 39 if preparing else 35), Color("766955"))
 	lienzo.draw_rect(Rect2(5, -55 if preparing else -51, 7, 8), Color("d4f4b1") if preparing else Color("94c6b2"))
 	lienzo.draw_set_transform(Vector2.ZERO)
-	if vista_3d: return
-	var label_at := at + Vector2(-78, -61)
-	var caption := "Vigía · en recuperación" if enemy.phase == "recover" else "Vigía del risco"
-	_ground_text(label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 156, 14, Color("f2cc9a"))
-	lienzo.draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34, 4)), Color("252123"))
-	lienzo.draw_rect(Rect2(at + Vector2(-17, 8), Vector2(34 * float(enemy.hp) / Zones.LOOKOUT_WATCH_HP, 4)), Color("dfa378"))
-
-func _draw_stone_warning(enemy: Dictionary) -> void:
-	var origin: Vector2 = enemy.position
-	var angle := Vector2(enemy.facing).angle()
-	var start := angle - STONE_STRIKE_HALF_ANGLE
-	var finish := angle + STONE_STRIKE_HALF_ANGLE
-	var points := PackedVector2Array([origin])
-	for index in range(17):
-		var direction := Vector2.from_angle(lerpf(start, finish, index / 16.0))
-		points.append(origin + direction * STONE_STRIKE_RANGE)
-	var progress := 1.0 - clampf(float(enemy.time) / STONE_TELL, 0.0, 1.0)
-	lienzo.draw_colored_polygon(points, Color(0.95, 0.54, 0.22, 0.13 + progress * 0.19))
-	var edge := Color("ffc385")
-	lienzo.draw_arc(origin, STONE_STRIKE_RANGE, start, finish, 18, edge, 2.0, true)
-	lienzo.draw_line(origin, points[1], edge, 1.0, true)
-	lienzo.draw_line(origin, points[-1], edge, 1.0, true)
-
-func _draw_stone_sentinel(enemy: Dictionary) -> void:
-	var base: Vector2 = enemy.position.round()
-	var texture: Texture2D = STONE_GUARD
-	match enemy.phase:
-		"stone_tell": texture = STONE_LIFT
-		"stone_hit": texture = STONE_IMPACT
-		"stone_recover": texture = STONE_OPEN
-	draw_set_transform(base + Vector2(0, 4), 0, Vector2(1, 0.23))
-	draw_circle(Vector2.ZERO, 42, Color(0.05, 0.08, 0.10, 0.55))
-	var facing: Vector2 = enemy.facing
-	draw_set_transform(base, 0, Vector2(-1 if facing.x > 0.0 else 1, 1))
-	var size := texture.get_size() * 4.0
-	var bounds := Rect2(Vector2(-58, -size.y), size)
-	draw_texture_rect(texture, bounds, false)
-	draw_set_transform(Vector2.ZERO)
-	var name := "Centinela de pizarra"
-	var label_at := base + Vector2(-90, -size.y - 4)
-	draw_string_outline(FONT, label_at, name, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, 4, Color("17221d"))
-	draw_string(FONT, label_at, name, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, Color("f2cc9a"))
-	var health_ratio := float(enemy.hp) / float(enemy.spec.hp)
-	draw_rect(Rect2(base + Vector2(-24, 11), Vector2(48, 4)), Color("252123"))
-	draw_rect(Rect2(base + Vector2(-24, 11), Vector2(48 * health_ratio, 4)), Color("dfa378"))
-
-func _draw_slime(index: int) -> void:
-	var enemy := enemies[index]
-	var base: Vector2 = enemy.position.round()
-	var pose: Dictionary = _slime_visual_pose(enemy)
-	var boss := campaign_route and index == BOSS_INDEX
-	var spitter := _is_spitter(index)
-	var width: float = float(pose.width) * (1.24 if boss else 1.0)
-	var height: float = float(pose.height) * (1.24 if boss else 1.0)
-	var elevation: float = float(pose.elevation)
-	var p: Vector2 = base - Vector2(0, elevation)
-	var flashing: bool = float(enemy.hit_flash) > 0.0
-	var tone: Color = Color.WHITE if flashing else (Color("558d76") if spitter else enemy.spec.color)
-	# La sombra no salta; se contrae cuando el slime está en lo alto.
-	# Ahora usa dos capas para separarlo mejor del suelo y reforzar el efecto 2.5D.
-	var shadow_scale: float = 1.0 - 0.24 * clampf(elevation / 43.0, 0.0, 1.0)
-	draw_set_transform(base + Vector2(0,4), 0, Vector2(1.06 * shadow_scale, 0.44 * shadow_scale))
-	draw_circle(Vector2.ZERO, width * 0.58, Color(0.04, 0.10, 0.07, 0.22))
-	draw_set_transform(base + Vector2(0,3), 0, Vector2(0.92 * shadow_scale, 0.36 * shadow_scale))
-	draw_circle(Vector2.ZERO, width * 0.50, Color(0.03, 0.08, 0.06, 0.60))
-	draw_set_transform(Vector2.ZERO)
-	# Aterrizaje con peso: dos motas discretas que se abren y desaparecen.
-	var dust: float = float(pose.dust)
-	if dust > 0.0:
-		var spread: float = (1.0 - dust) * 10.0
-		var dust_color := Color(0.75, 0.68, 0.52, dust * 0.72)
-		draw_rect(Rect2(base + Vector2(-width / 2.0 - 7.0 - spread, -2.0), Vector2(7, 3)), dust_color)
-		draw_rect(Rect2(base + Vector2(width / 2.0 + spread, -2.0), Vector2(7, 3)), dust_color)
-	var lower := Color.WHITE if flashing else tone.darkened(0.60)
-	var middle := Color.WHITE if flashing else tone.darkened(0.24)
-	var upper := Color.WHITE if flashing else tone
-	var rim := Color.WHITE if flashing else tone.lightened(0.34)
-	var gloss := Color.WHITE if flashing else tone.lightened(0.52)
-	draw_rect(Rect2(p+Vector2(-width/2, -height+6),Vector2(width,height-6)), lower)
-	draw_rect(Rect2(p+Vector2(-width/2+4, -height+2),Vector2(width-8,height-4)), middle)
-	draw_rect(Rect2(p+Vector2(-width/2+9, -height),Vector2(width-18,height-7)), upper)
-	# Franja superior brillante, levemente desplazada a la izquierda, para que el
-	# cuerpo se lea como un volumen iluminado y no solo como un rectángulo plano.
-	draw_rect(Rect2(p+Vector2(-9,-height+4),Vector2(14,3)), rim)
-	draw_rect(Rect2(p+Vector2(-width/2+7, -height+1),Vector2(maxf(6.0, width * 0.26),2)), gloss)
-	# Un poco más de sombra interna en la parte baja para reforzar la profundidad.
-	draw_rect(Rect2(p+Vector2(-width/2+6, -4), Vector2(width-12, 2)), lower.darkened(0.08))
-	var eye_height := -height+10
-	draw_rect(Rect2(p+Vector2(-9,eye_height),Vector2(4,5)),Color("22352f"))
-	draw_rect(Rect2(p+Vector2(6,eye_height),Vector2(4,5)),Color("22352f"))
-	if spitter:
-		var mouth := p + Vector2(0.0, -height + 19.0)
-		if enemy.phase == "spit_tell":
-			var shot_direction: Vector2 = enemy.shot_direction
-			mouth += shot_direction * 8.0
-			draw_circle(mouth, 6.0, Color("19362e"))
-			draw_circle(mouth, 3.0, Color("f3ffcf") if enemy.time <= SPIT_AIM_LOCK else Color("a5cd84"))
-		else:
-			draw_rect(Rect2(mouth - Vector2(4, 1), Vector2(8, 3)), Color("19362e"))
-	if enemy.phase == "stun":
-		var spin := float(Time.get_ticks_msec()) / 220.0
-		for dot in 3:
-			var angle := spin + TAU * dot / 3.0
-			draw_circle(p + Vector2(cos(angle) * 14.0, -height - 8.0 + sin(angle) * 4.0), 2.5, Color("f7da9a"))
-	if enemy.alert:
-		var bar := Rect2(p+Vector2(-22,-height-13),Vector2(44,5))
-		draw_rect(bar.grow(1), Color("282421"))
-		draw_rect(Rect2(bar.position,Vector2(bar.size.x*float(enemy.hp)/float(enemy.spec.hp),bar.size.y)),Color("e7b27b"))
-	if spitter or (boss and enemy.phase not in ["dash_tell", "dash", "tell", "air"]):
-		var title := "Slime escupidor" if spitter else "Slime guardián"
-		var title_width := FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		var title_position := p + Vector2(-title_width * 0.5, -height - 20)
-		draw_string_outline(FONT, title_position, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color("17221d"))
-		draw_string(FONT, title_position, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ffc49b"))
