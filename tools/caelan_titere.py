@@ -165,6 +165,31 @@ def girar(v, ang):
     return (v[0] * cos(r) + v[1] * sin(r), -v[0] * sin(r) + v[1] * cos(r))
 
 
+def _scale2x(a):
+    """Scale2x sobre píxeles RGBA empaquetados (uint32): agranda x2 sin inventar colores."""
+    p = np.pad(a, 1, mode="edge")
+    B, D, E, F, H = p[:-2, 1:-1], p[1:-1, :-2], p[1:-1, 1:-1], p[1:-1, 2:], p[2:, 1:-1]
+    out = np.empty((a.shape[0] * 2, a.shape[1] * 2), a.dtype)
+    out[0::2, 0::2] = np.where((D == B) & (B != F) & (D != H), D, E)
+    out[0::2, 1::2] = np.where((B == F) & (B != D) & (F != H), F, E)
+    out[1::2, 0::2] = np.where((D == H) & (D != B) & (H != F), D, E)
+    out[1::2, 1::2] = np.where((H == F) & (D != H) & (B != F), F, E)
+    return out
+
+
+def rotsprite(img, ang, centro):
+    """Gira pixel art como RotSprite: Scale2x tres veces, giro sin filtrar y vuelta al tamaño.
+    Los bordes salen limpios en vez de dentados y no aparecen colores nuevos."""
+    if ang % 360 == 0:
+        return img
+    a = np.ascontiguousarray(np.asarray(img)).view(np.uint32)[..., 0]
+    for _ in range(3):
+        a = _scale2x(a)
+    big = Image.fromarray(a.view(np.uint8).reshape(*a.shape, 4), "RGBA")
+    big = big.rotate(ang, resample=Image.Resampling.NEAREST, center=(centro[0] * 8, centro[1] * 8))
+    return Image.fromarray(np.asarray(big)[4::8, 4::8].copy(), "RGBA")
+
+
 def anillo_de_tinta(arr):
     """Un píxel de tinta alrededor de la figura (en el juego, figura_papel.gdshader pone la cartulina)."""
     out = np.zeros((arr.shape[0] + 2, arr.shape[1] + 2, 4), np.uint8)
@@ -195,6 +220,7 @@ def montar(P, pose, oscuro_atras=True, raiz=(32.0, 40.0), recortar=True, cartuli
             u = pp.uniones[union]
             d = girar((u[0] - pp.pivote[0], u[1] - pp.pivote[1]), pang)
             pos, total = (ppos[0] + d[0], ppos[1] + d[1]), pang + ang
+        pos = (pos[0], pos[1] - pose.get("alza_" + nombre, 0))  # sube la pieza (y lo que cuelga de ella)
         mundo[nombre] = (pos, total)
         capas.append((z, nombre, pieza, pos, total))
     pines = []
@@ -207,7 +233,7 @@ def montar(P, pose, oscuro_atras=True, raiz=(32.0, 40.0), recortar=True, cartuli
         lado = 2 * int(max(img.size)) + 4
         caja = Image.new("RGBA", (lado, lado))
         caja.alpha_composite(img, (lado // 2 - pieza.pivote[0], lado // 2 - pieza.pivote[1]))
-        caja = caja.rotate(total, resample=Image.Resampling.NEAREST, center=(lado // 2, lado // 2))
+        caja = rotsprite(caja, total, (lado // 2, lado // 2))
         lienzo.alpha_composite(caja, (round(pos[0]) - lado // 2, round(pos[1]) - lado // 2))
         if not nombre.startswith(("torso", "espada", "capa", "vaina")) and not nombre.endswith("_atras"):
             pines.append((round(pos[0]), round(pos[1])))

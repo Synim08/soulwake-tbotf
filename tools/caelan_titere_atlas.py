@@ -99,13 +99,18 @@ def espejar(pose):
 
 
 def paso(i, n=8):
+    """Paso de frente: la pierna que avanza sube (se acorta tras el torso) y el brazo contrario se adelanta."""
     s = sin(2 * pi * i / n)
-    return dict(torso=3 * s, cabeza=-2 * s, capa=-6 * s, brazo_i=-6 - 18 * s, brazo_d=6 - 18 * s,
-                muslo_i=10 * s, muslo_d=10 * s, pierna_i=-6 * s, pierna_d=-6 * s, vaina=-35)
+    i_, d_ = max(0.0, s), max(0.0, -s)
+    return dict(torso=2 * s, cabeza=-1 * s, capa=-4 * s, vaina=-35,
+                alza_muslo_i=4 * i_, alza_muslo_d=4 * d_, pierna_i=-8 * i_, pierna_d=8 * d_,
+                alza_brazo_i=2 * d_, alza_brazo_d=2 * i_, brazo_i=-6 + 14 * d_, brazo_d=6 - 14 * i_)
 
 
 def poses_plano(accion, n, atras):
     L = {k: (espejar(v) if atras else v) for k, v in PLANO.items()}
+    if atras:  # de espaldas los brazos cruzados quedan bajo la capa: se abren a los lados para que se lea
+        L["guardia"] = dict(brazo_i=-30, brazo_d=30, cabeza=-3, capa=0, muslo_i=10, muslo_d=-10, vaina=-35)
     R, D = L["reposo"], L["daño"]
     if accion == "idle":
         return [dict(R, cabeza=(1 if i % 4 >= 2 else 0)) for i in range(n)]
