@@ -88,6 +88,9 @@ func _test_trajectories() -> void:
 	var stride := Vector2(0, 190)
 	_check_trajectory(origin, start, func(frame: int) -> Vector2:
 		return stride if frame >= -4 else Vector2.ZERO, "Un arranque lateral")
+	# Un stick nunca da dos lecturas idénticas: ±2° de rumbo y ±1 % de velocidad en cada cuadro.
+	_check_trajectory(origin, start, func(frame: int) -> Vector2:
+		return stride.rotated(deg_to_rad(2.0) * sin(frame * 2.3)) * (1.0 + 0.01 * cos(frame * 3.7)) if frame >= -12 else Vector2.ZERO, "Un cruce lateral con el temblor de un stick")
 	_check_trajectory(origin, start, func(frame: int) -> Vector2:
 		return Vector2.ZERO if frame >= -4 else stride, "Una frenada antes del aviso")
 	_check_trajectory(origin, start, func(frame: int) -> Vector2:
@@ -216,6 +219,20 @@ func _run() -> void:
 		arena.player.y += 100 * FRAME
 		arena._step_projectiles(FRAME)
 	_check(arena.combat.hp < arena.Combat.HEALTH_MAX, "Mantener el rumbo durante el aviso y el vuelo permite la intercepción.")
+	# Tras disparar se aparta hacia el lado desde el que sigue viendo a Caelan.
+	enemy = _start(0)
+	enemy.position = Vector2(500, 320)
+	arena.player = Vector2(300, 320)
+	arena.route_obstacles.assign([Rect2(400, 350, 30, 60)])
+	enemy.shot_direction = Vector2.LEFT
+	enemy.erase("strafe_sign")
+	arena._plan_slime_strafe(enemy)
+	_check(enemy.strafe_target.y < 320.0 and not arena._path_blocked(enemy.strafe_target, arena.player, arena.SPIT_RADIUS), "El paso lateral evita quedar tapado por una roca.")
+	arena.route_obstacles.clear()
+	arena._plan_slime_strafe(enemy)
+	var first_side: float = enemy.strafe_target.y
+	arena._plan_slime_strafe(enemy)
+	_check(signf(first_side - 320.0) != signf(enemy.strafe_target.y - 320.0), "Con los dos lados despejados, el paso lateral sigue alternando.")
 	_test_trajectories()
 	print("Slime escupidor: %d comprobaciones, %d fallos." % [checks, failures])
 	quit(1 if failures else 0)

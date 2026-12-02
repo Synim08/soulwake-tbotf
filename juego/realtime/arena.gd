@@ -221,6 +221,7 @@ const WATCH_PROJECTILE_SPEED := 310.0
 const SPIT_SPEED := 434.0
 const SPIT_AIM_LOCK := 0.16
 const SPIT_STRAIGHT_CONFIRM := 0.12
+const SPIT_STRAIGHT_TOLERANCE := 20.0 # unidades/s: ≈5° de desvío a la velocidad de Caelan
 const SPIT_MAX_STRAIGHT_LEAD := 128.0
 const SPIT_RADIUS := ForestRoom.SHOT_RADIUS
 const SPIT_LIFETIME := 1.05
@@ -353,6 +354,7 @@ var sap_bud := Vector2.INF
 var sap_bud_flee_time := 0.0
 var sap_bud_rest_time := 0.0
 var last_player_velocity := Vector2.ZERO
+var straight_heading := Vector2.ZERO # velocidad con la que empezó el tramo recto actual
 var straight_motion_time := 0.0
 var sap_escape_path := PackedVector2Array()
 var sap_pulse_time := SAP_PULSE_FIRST_DELAY
@@ -1094,6 +1096,7 @@ func _slope_cleared() -> bool:
 
 func _configure_zone() -> void:
 	last_player_velocity = Vector2.ZERO
+	straight_heading = Vector2.ZERO
 	straight_motion_time = 0.0
 	formation_retreat_left = Vector2.ZERO
 	formation_retreat_charge = 0.0
@@ -3031,10 +3034,13 @@ func _separate_player() -> void:
 func _step_enemies(frame_delta: float, player_step: Vector2 = Vector2.ZERO) -> void:
 	if frame_delta > 0.0:
 		var measured := (player_step / frame_delta).limit_length(PLAYER_SPEED * Upgrade.QUICK_STEP_MULTIPLIER)
-		if measured.distance_to(last_player_velocity) <= 1.0:
+		# Se compara con la velocidad del inicio del tramo, no con la del cuadro anterior:
+		# así se absorbe el temblor del stick sin tomar una curva lenta por una recta.
+		if measured.distance_to(straight_heading) <= SPIT_STRAIGHT_TOLERANCE:
 			straight_motion_time = minf(SPIT_STRAIGHT_CONFIRM, straight_motion_time + frame_delta)
 		else:
 			straight_motion_time = 0.0
+			straight_heading = measured
 		last_player_velocity = measured
 	var retreating := _step_crossing_retreat(frame_delta, player_step)
 	var attack_busy := _attack_slot_taken()
@@ -3570,7 +3576,11 @@ func _plan_slime_strafe(enemy: Dictionary) -> void:
 	enemy.strafe_sign = -sign_hint
 	var first := _slide(at, side * sign_hint * SLIME_SPIT_STRAFE_DISTANCE, ENEMY_RADIUS)
 	var second := _slide(at, -side * sign_hint * SLIME_SPIT_STRAFE_DISTANCE, ENEMY_RADIUS)
-	enemy.strafe_target = first if at.distance_to(first) >= at.distance_to(second) - 1.0 else second
+	var first_clear := not _path_blocked(first, player, SPIT_RADIUS)
+	if first_clear != (not _path_blocked(second, player, SPIT_RADIUS)):
+		enemy.strafe_target = first if first_clear else second # no se esconde de su propio blanco
+	else:
+		enemy.strafe_target = first if at.distance_to(first) >= at.distance_to(second) - 1.0 else second
 
 func _update_spit_aim(enemy: Dictionary) -> void:
 	var origin: Vector2 = enemy.position
