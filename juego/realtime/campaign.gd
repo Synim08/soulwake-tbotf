@@ -111,43 +111,43 @@ func _build_village() -> void:
 			_open_botica())
 	village.add_child(pueblo)
 
-	for marco in [Rect2(28, 22, 520, 92), Rect2(612, 24, 512, 58)]:  # el título y el almacén, legibles sobre la maqueta
+	for marco in [Rect2(36, 30, 372, 62), Rect2(816, 32, 300, 38)]:  # el título y el almacén, legibles sobre la maqueta
 		var placa := Panel.new()
 		placa.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_place(placa, marco)
-	var header := _label("Pueblo", 36, GOLD)
+	var header := _label("Pueblo", 28, GOLD)
 	header.add_theme_font_override("font", DISPLAY)
-	_place(header, Rect2(44, 33, 520, 48))
-	bank_label = _label("", 21, INK)
+	_place(header, Rect2(48, 30, 340, 36))
+	bank_label = _label("", 17, INK)
 	bank_label.name = "Bank"
 	bank_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(bank_label, Rect2(630, 35, 470, 36))
-	var instruction := _label("WASD / flechas para caminar · E para interactuar", 16, MUTED)
-	_place(instruction, Rect2(44, 76, 820, 26))
+	_place(bank_label, Rect2(824, 37, 284, 28))
+	var instruction := _label("WASD / flechas para caminar · E para interactuar", 13, MUTED)
+	_place(instruction, Rect2(48, 66, 360, 20))
 
 	var footer := Panel.new()
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(footer, Rect2(38, 623, 1076, 108))
-	result_label = _label("", 21, INK)
-	_place(result_label, Rect2(62, 637, 700, 29))
-	notice_label = _label("", 17, MUTED)
+	_place(footer, Rect2(36, 656, 600, 66))
+	result_label = _label("", 17, INK)
+	_place(result_label, Rect2(48, 660, 576, 24))
+	notice_label = _label("", 13, MUTED)
 	notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place(notice_label, Rect2(62, 670, 690, 49))
+	_place(notice_label, Rect2(48, 686, 576, 34))
 	depart_button = Button.new()
 	depart_button.name = "Depart"
 	depart_button.pressed.connect(func(): _con_tinta(depart))
-	_place(depart_button, Rect2(805, 653, 281, 48))
+	_place(depart_button, Rect2(880, 672, 236, 42))
 	counter_toggle = CheckButton.new()
 	counter_toggle.name = "CounterStyle"
 	counter_toggle.text = "Contraataque · prueba"
 	counter_toggle.tooltip_text = "Reemplaza el bloqueo por un parry e incluye mejoras de contraataque."
-	_place(counter_toggle, Rect2(805, 548, 281, 38))  # separado del pie: dos manchas pegadas se pisan
+	_place(counter_toggle, Rect2(880, 570, 236, 32))  # separado del botón: dos manchas pegadas se pisan
 	botica_button = Button.new()
 	botica_button.name = "Apothecary"
 	botica_button.text = "Botica de campaña"
 	botica_button.pressed.connect(_open_botica)
-	_place(botica_button, Rect2(852, 116, 272, 44))
-	for suelto: Control in [botica_button, counter_toggle]:  # botones sueltos sobre la maqueta: salpicadura entera
+	_place(botica_button, Rect2(892, 110, 224, 34))
+	for suelto: Control in [botica_button, counter_toggle, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
 		for estado in estados:
 			suelto.add_theme_stylebox_override(estado, EstiloTinta.new(estados[estado]))
 	_build_botica_menu()
@@ -223,9 +223,18 @@ func rebuild_botica() -> bool:
 	if saved:
 		notice = ""
 	if saved and botica_menu.visible and is_instance_valid(pueblo_3d):
-		# que se vea la botica levantarse: el menú se aparta y vuelve, con las pociones, al acabar
+		# que se vea la botica levantarse: menú y HUD se apartan mientras la cámara se acerca a la
+		# casa, y al acabar vuelven con las pociones
 		botica_menu.hide()
-		pueblo_3d.obra_terminada.connect(_open_botica, CONNECT_ONE_SHOT)
+		_sync_village()
+		pueblo.enabled = false
+		var fuera := create_tween()
+		fuera.tween_property(village, "modulate:a", 0.0, 0.25)
+		pueblo_3d.obra_terminada.connect(func():
+			var dentro := create_tween()
+			dentro.tween_property(village, "modulate:a", 1.0, 0.25)
+			_open_botica(), CONNECT_ONE_SHOT)
+		return saved
 	_sync_village()
 	if saved and botica_menu.visible:
 		kit_buttons[state.potion_kit].grab_focus()

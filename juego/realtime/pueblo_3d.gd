@@ -21,6 +21,14 @@ var piezas_casa := {}  # id de edificio -> sus piezas (paredes, puerta, ventanas
 var obra: Array[Dictionary] = []  # la casa que se está levantando: {pieza, modo, retraso, ...}
 var obra_t := 0.0
 const OBRA_DURA := 1.75
+# La obra se ve como una pequeña cinemática: la cámara se acerca a la casa, mira cómo se levanta y vuelve.
+const ACERCAR := 0.8  # s
+const CONTEMPLAR := 0.6  # tras encenderse las luces
+const ALEJAR := 0.8
+const CINE_DESDE := Vector3(0, 9.6, 8.3)  # la cámara cerca de la casa: el ángulo de CAMARA_PUEBLO, más corta
+var camara_pueblo: Transform3D  # dónde estaba la cámara antes de acercarse
+var camara_casa: Transform3D
+var dof_pueblo := Vector2.ZERO  # (cerca, lejos) del desenfoque del pueblo
 var aro: MeshInstance3D  # el objeto con el que puedes interactuar
 var mirando := "front"
 
@@ -101,34 +109,77 @@ func _construir_pueblo() -> void:
 	_acentos_de_vida(casas)
 
 
+# Medidas de los recortables de casa, en píxeles de su textura (tools/casas.py)
+const FACHADA_PX := Vector2(172, 72)
+const VENTANAS_PX: Array[Vector2] = [Vector2(36, 31), Vector2(136, 31)]  # centros
+const PUERTA_PX := Vector2(86, 52)  # centro
+const MARGEN_PX := 2  # el papel que deja la tijera alrededor
+
+
 func _casa(area: Rect2, restaurada_: bool) -> Dictionary:
-	## Una casa de cartulina: paredes de papel hueso, tejado oscuro y ventanas que se encienden
-	## en ámbar cuando el edificio está restaurado. Devuelve sus piezas, para poder levantarla.
+	## Una casa de teatro de papel: fachada y tejado recortados en cartulina, de pie uno delante
+	## del otro, con la puerta y la luz de las ventanas cuando está restaurada. La ruina es gris,
+	## tiene las ventanas tapiadas y el tejado roto. Devuelve sus piezas, para poder levantarla.
 	var piezas := {"ventanas": []}
 	var fondo := area.size.y * K * 0.8
-	var ancho := area.size.x * K * 0.92
+	var ps := area.size.x * K * 0.92 / FACHADA_PX.x  # tamaño del píxel: la fachada, del ancho de la casa
 	var centro := a_3d(area.get_center() + Vector2(0, area.size.y * 0.1))
-	var pared := _papel_material(PAPEL.darkened(0.08) if restaurada_ else Color("#6d6a5e"))
-	piezas.paredes = _malla(_caja_mesh(Vector3(ancho, 1.6, fondo)), pared, centro + Vector3(0, 0.8, 0))
-	var tejado := PrismMesh.new()
-	tejado.size = Vector3(ancho + 0.4, 1.0, fondo + 0.4)
-	var teja := _papel_material(Color("#6b3a3a") if restaurada_ else Color("#3e4448"))
-	piezas.tejado = _malla(tejado, teja, centro + Vector3(0, 2.1, 0))
-	piezas.tejado.rotation_degrees = Vector3(0, 90, 0) if fondo > ancho else Vector3.ZERO
-	for lado in [-0.3, 0.3]:
-		var ventana := _material(AMBAR, 2.2) if restaurada_ else _papel_material(Color("#2a3535"))
-		piezas.ventanas.append(_malla(_caja_mesh(Vector3(0.45, 0.55, 0.04)), ventana, centro + Vector3(ancho * lado, 0.95, fondo / 2.0 + 0.02)))
-	piezas.puerta = _malla(_caja_mesh(Vector3(0.5, 0.9, 0.04)), _papel_material(Color("#3a2a28")), centro + Vector3(0, 0.45, fondo / 2.0 + 0.02))
+	var frente := centro + Vector3(0, 0, fondo / 2.0 - 0.4)
+	var estado := "viva" if restaurada_ else "ruina"
+	var alto := (FACHADA_PX.y + 2 * MARGEN_PX) * ps
+	piezas.paredes = _carton("casa_fachada_%s_papel" % estado, ps, frente + Vector3(0, alto / 2.0, 0))
+	piezas.tejado = _carton("casa_tejado_%s_papel" % estado, ps, Vector3.ZERO)
+	var alto_tejado: float = piezas.tejado.texture.get_height() * ps
+	piezas.tejado.position = frente + Vector3(0, alto - 6.0 * ps + alto_tejado / 2.0, -0.12)  # asoma tras la fachada
 	piezas.centro = centro
-	if restaurada_:
-		var luz := OmniLight3D.new()
-		luz.light_color = AMBAR
-		luz.light_energy = 1.2
-		luz.omni_range = 3.5
-		luz.position = centro + Vector3(0, 1.0, fondo / 2.0 + 0.8)
-		sala.add_child(luz)
-		piezas.luz = luz
+	if not restaurada_:
+		return piezas
+	var en_fachada := func(px: Vector2, z: float) -> Vector3:  # píxel de la fachada -> punto 3D
+		return frente + Vector3((px.x - FACHADA_PX.x / 2.0) * ps, alto - (MARGEN_PX + px.y) * ps, z)
+	piezas.puerta = _carton("casa_puerta_papel", ps, en_fachada.call(PUERTA_PX, 0.03))
+	var luz_ventana := _material(AMBAR, 2.2)
+	for v in VENTANAS_PX:  # los cuatro cristales de cada ventana, encendidos (la cruz queda en sombra)
+		var ventana := Node3D.new()
+		ventana.position = en_fachada.call(v, 0.02)
+		for cristal in [Vector2(-4.5, -4.5), Vector2(4.5, -4.5), Vector2(-4.5, 4.5), Vector2(4.5, 4.5)]:
+			var quad := QuadMesh.new()
+			quad.size = Vector2(7, 8) * ps
+			var mi := MeshInstance3D.new()
+			mi.mesh = quad
+			mi.material_override = luz_ventana  # compartido: al encender la obra sube su brillo
+			mi.position = Vector3(cristal.x, -cristal.y, 0) * ps
+			ventana.add_child(mi)
+		ventana.set_meta("material", luz_ventana)
+		sala.add_child(ventana)
+		piezas.ventanas.append(ventana)
+	var luz := OmniLight3D.new()
+	luz.light_color = AMBAR
+	luz.light_energy = 1.2
+	luz.omni_range = 3.5
+	luz.position = frente + Vector3(0, 1.0, 0.8)
+	sala.add_child(luz)
+	piezas.luz = luz
 	return piezas
+
+
+func _carton(nombre: String, ps: float, pos: Vector3) -> Sprite3D:
+	## Una pieza de cartulina de pie con su grosor detrás; el grosor es hija, así se levanta con ella.
+	var s := Sprite3D.new()
+	s.texture = _tex(nombre)
+	s.pixel_size = ps
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	s.shaded = true
+	s.double_sided = true
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var grosor := s.duplicate() as Sprite3D
+	grosor.modulate = CARTON
+	grosor.position = Vector3(0, 0.018, -0.06)
+	grosor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.add_child(grosor)
+	s.position = pos
+	sala.add_child(s)
+	return s
 
 
 # --- Una casa recién restaurada se levanta pieza a pieza, como un desplegable ---
@@ -142,7 +193,7 @@ func _estrenar(id: String) -> void:
 		obra.append({"pieza": p.ventanas[i], "modo": "subir", "retraso": 0.58 + 0.08 * i, "dura": 0.3})
 	obra.append({"pieza": p.tejado, "modo": "caer", "retraso": 0.8, "dura": 0.45})
 	for v in p.ventanas:  # al final se encienden las ventanas y la luz de la puerta
-		obra.append({"pieza": v, "modo": "encender", "retraso": 1.3, "dura": 0.4, "energia": v.material_override.emission_energy_multiplier})
+		obra.append({"pieza": v, "modo": "encender", "retraso": 1.3, "dura": 0.4, "energia": v.get_meta("material").emission_energy_multiplier})
 	if p.has("luz"):
 		obra.append({"pieza": p.luz, "modo": "encender", "retraso": 1.3, "dura": 0.4, "energia": p.luz.light_energy})
 	for o in obra:
@@ -150,8 +201,14 @@ func _estrenar(id: String) -> void:
 		o.s0 = o.pieza.scale.y
 		o.pie = 0.0 if o.pieza is Light3D else _pie(o.pieza)
 		_obra_paso(o, 0.0)
-	_motas(p.centro + Vector3(0, 0.3, 0), 1.2, Color("#8f7556"), 1.2, 0.7)  # polvo al empezar
-	obra.append({"pieza": null, "modo": "polvo", "retraso": 1.18, "dura": 0.0, "en": p.centro + Vector3(0, 1.6, 0)})
+	obra.append({"pieza": null, "modo": "polvo", "retraso": 0.0, "dura": 0.0, "en": p.centro + Vector3(0, 0.3, 0), "tam": 1.2})  # al empezar
+	obra.append({"pieza": null, "modo": "polvo", "retraso": 1.18, "dura": 0.0, "en": p.centro + Vector3(0, 1.6, 0), "tam": 1.4})  # el tejado encaja
+	for o in obra:  # la obra empieza cuando la cámara ya está cerca
+		o.retraso += ACERCAR
+	camara_pueblo = camara.global_transform
+	var mira: Vector3 = p.centro + Vector3(0, 1.3, 0)
+	camara_casa = Transform3D.IDENTITY.translated(mira + CINE_DESDE).looking_at(mira)
+	dof_pueblo = Vector2(atributos.dof_blur_near_distance, atributos.dof_blur_far_distance)
 
 
 func _obra_paso(o: Dictionary, x: float) -> void:
@@ -166,7 +223,7 @@ func _obra_paso(o: Dictionary, x: float) -> void:
 			if o.pieza is Light3D:
 				o.pieza.light_energy = o.energia * x
 			else:
-				o.pieza.material_override.emission_energy_multiplier = o.energia * x
+				o.pieza.get_meta("material").emission_energy_multiplier = o.energia * x
 
 
 static func _rebote(x: float) -> float:
@@ -187,10 +244,16 @@ func _avanzar_obra(delta: float) -> void:
 		if o.modo == "polvo":
 			if x >= 1.0 and not o.get("hecho", false):
 				o.hecho = true
-				_motas(o.en, 1.4, Color("#8f7556"), 1.2, 0.8)  # el tejado encaja: polvo
+				_motas(o.en, o.tam, Color("#8f7556"), 1.2, 0.8)
 		elif is_instance_valid(o.pieza):
 			_obra_paso(o, x)
-	if obra_t >= OBRA_DURA:
+	var total := ACERCAR + OBRA_DURA + CONTEMPLAR + ALEJAR
+	var cerca := smoothstep(0.0, ACERCAR, obra_t) * (1.0 - smoothstep(total - ALEJAR, total, obra_t))
+	camara.global_transform = camara_pueblo.interpolate_with(camara_casa, cerca)
+	var dist := CINE_DESDE.length() / CAMARA_PUEBLO.length()  # el foco sigue a la casa al acercarse
+	atributos.dof_blur_near_distance = dof_pueblo.x * lerpf(1.0, dist, cerca)
+	atributos.dof_blur_far_distance = dof_pueblo.y * lerpf(1.0, dist, cerca)
+	if obra_t >= total:
 		obra.clear()
 		obra_terminada.emit()
 
@@ -228,7 +291,7 @@ func _process(_delta: float) -> void:
 	_borde_de_papel(caelan, caelan.sprite_frames.get_frame_texture(caelan.animation, caelan.frame).atlas, Color.WHITE)
 	peana_caelan.visible = true
 	peana_caelan.position = a_3d(mapa.at, 0.015)
-	aro.visible = not mapa.nearest.is_empty()
+	aro.visible = not mapa.nearest.is_empty() and obra.is_empty()
 	for item in mapa.objects():
 		if item.id == mapa.nearest:
 			aro.position = a_3d(item.at, 0.03)
@@ -241,12 +304,14 @@ func _process(_delta: float) -> void:
 func _cartel_cercano(delta: float) -> void:
 	var mensajes := {}
 	for item in mapa.objects():
-		if item.id == mapa.nearest:
+		if item.id == mapa.nearest and obra.is_empty():  # durante la obra, nada tapa la casa
 			mensajes["E  " + str(item.name)] = {"pie": camara.unproject_position(a_3d(item.at, 1.6)) + Vector2(0, 8)}
 	CartelTinta.sincronizar(carteles, textos.get_parent(), mensajes, delta)
 
 
 func _rotulos() -> void:
+	if not obra.is_empty():
+		return
 	for item in mapa.objects():
 		if not carteles.has("E  " + str(item.name)):  # el cercano lleva su cartel de tinta
 			_rotulo(str(item.name), camara.unproject_position(a_3d(item.at, 1.6)), Color("eee1c5"), 15)

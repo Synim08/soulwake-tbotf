@@ -55,9 +55,9 @@ func _run() -> void:
 ## cuando montar la sala nueva alarga un cuadro), en una tira de 5 × 4.
 func _secuencia(ruta: String) -> void:
 	var fotos: Array[Image] = []
-	for cuadro in 120:
+	for cuadro in 240:
 		await RenderingServer.frame_post_draw
-		if cuadro % 6 == 0:
+		if cuadro % 12 == 0:
 			var foto := root.get_texture().get_image()
 			foto.resize(foto.get_width() / 4, foto.get_height() / 4)
 			fotos.append(foto)
