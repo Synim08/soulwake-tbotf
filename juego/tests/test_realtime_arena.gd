@@ -1003,6 +1003,7 @@ func run() -> void:
 	_test_guardian_upgrades(arena)
 	_test_counter_tanda_3(arena)
 	_test_essences(arena)
+	_test_sword_combo(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -1491,6 +1492,95 @@ func _test_essences(arena) -> void:
 	check(arena.essences.wind == 1, "Esencias: pasada la ventana de la ráfaga ya no suelta viento")
 	check(Store.valid_essences({"fire": 3}, Store.MAX_RUN_ESSENCE) and not Store.valid_essences({"fire": -1}, 99)
 		and not Store.valid_essences({"tierra": 1}, 99) and not Store.valid_essences([1], 99), "Esencias: los guardados inválidos se rechazan")
+	arena.restart()
+
+func _press(arena, action: String) -> void:
+	arena.pending_attack = action
+	arena.pending_time = arena.INPUT_BUFFER
+	arena._buffered_attack_step(0.01)
+
+func _combo_setup(arena) -> Dictionary:
+	arena.restart()
+	arena.set_physics_process(false)
+	arena.player = Vector2(240, 410)
+	arena.aim = Vector2.RIGHT
+	arena.enemies[1].position = Vector2(850, 417)
+	var foe: Dictionary = arena.enemies[0]
+	foe.position = Vector2(295, 410)
+	foe.hp = 200
+	return foe
+
+func _test_sword_combo(arena) -> void:
+	# Remate: tras dos ligeros acertados, una pulsación en la ventana final del segundo.
+	var foe := _combo_setup(arena)
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	_press(arena, "light")
+	arena._advance_attack(0.18)
+	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	check(foe.hp == 200 - 12 - 15, "Combo: los dos primeros ligeros aciertan")
+	arena._advance_attack(arena.COMBO_SECOND_DURATION - arena.COMBO_SECOND_IMPACT - 0.1)
+	_press(arena, "light")
+	check(arena.combo_queued, "Remate: la pulsación en la ventana del segundo queda encadenada")
+	arena._advance_attack(0.1)
+	check(arena.light_combo_step == 3 and arena.swing_step() == 3, "Remate: sale el tercer ligero")
+	arena._advance_attack(arena.FINISHER_IMPACT)
+	check(foe.hp == 200 - 12 - 15 - arena.FINISHER_DAMAGE, "Remate: hace su daño")
+	arena._advance_attack(arena.FINISHER_DURATION)
+	check(arena.light_combo_step == 0 and arena.attack_time == 0.0, "Remate: el combo termina tras el tercero")
+
+	# Si el primero falla, no hay remate.
+	foe = _combo_setup(arena)
+	foe.position = Vector2(600, 410)
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	_press(arena, "light")
+	arena._advance_attack(0.18)
+	foe.position = Vector2(295, 410)
+	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	check(foe.hp == 200 - 15, "Combo: el primero falla y el segundo acierta")
+	arena._advance_attack(arena.COMBO_SECOND_DURATION - arena.COMBO_SECOND_IMPACT - 0.1)
+	_press(arena, "light")
+	arena._advance_attack(0.1)
+	check(arena.light_combo_step == 0 and arena.attack_time == 0.0 and not arena.combo_queued, "Remate: sin los dos aciertos no sale ni encola otro ligero")
+
+	# Pesado en dos tiempos.
+	foe = _combo_setup(arena)
+	arena._start_attack(true)
+	check(arena.heavy_combo_step == 1 and arena.swing_step() == 0, "Pesado: primer tiempo")
+	_press(arena, "light")
+	arena._advance_attack(0.69 - 0.1)
+	check(not arena.heavy_queued, "Pesado: pulsar ligero no encadena el segundo pesado")
+	arena.pending_attack = ""
+	check(foe.hp == 200 - arena.HEAVY_DAMAGE, "Pesado: el primero acierta")
+	var estamina: float = arena.combat.stamina
+	_press(arena, "heavy")
+	check(arena.heavy_queued, "Pesado: la pulsación en la ventana final queda encadenada")
+	arena._advance_attack(0.1)
+	check(arena.heavy_combo_step == 2 and arena.swing_step() == 4 and is_equal_approx(arena.combat.stamina, estamina - arena.Combat.HEAVY_COST * arena.HEAVY_SECOND_COST_RATIO), "Pesado: el segundo cuesta la mitad")
+	foe.phase = "chase"
+	arena._advance_attack(arena.HEAVY_SECOND_IMPACT)
+	check(foe.hp == 200 - arena.HEAVY_DAMAGE - arena.HEAVY_SECOND_DAMAGE and foe.phase == "stun", "Pesado: el segundo hace 22 y aturde")
+	arena._advance_attack(arena.HEAVY_SECOND_DURATION)
+	check(arena.heavy_combo_step == 0 and arena.attack_time == 0.0, "Pesado: el combo termina tras el segundo")
+
+	# Sin estamina para el segundo pesado.
+	foe = _combo_setup(arena)
+	arena._start_attack(true)
+	arena._advance_attack(0.69 - 0.1)
+	arena.combat.stamina = 1.0
+	_press(arena, "heavy")
+	arena._advance_attack(0.1)
+	check(arena.heavy_combo_step == 0 and arena.attack_time == 0.0 and not arena.heavy_queued, "Pesado: sin estamina el combo termina limpio")
+	# Dibujo: el remate es una estocada recta y el segundo pesado barre al revés.
+	var remate: Dictionary = arena.sword_sample(3, 0.0, arena.FINISHER_PREPARATION + arena.FINISHER_SWEEP_TIME)
+	var segundo: Dictionary = arena.sword_sample(2, 0.0, arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME)
+	check(absf(remate.direction.angle()) < 0.3 and float(remate.length) > float(segundo.length), "Remate: estocada recta y más larga que el segundo")
+	var vuelta_ini: Dictionary = arena.sword_sample(4, 0.0, arena.HEAVY_SECOND_PREPARATION)
+	var vuelta_fin: Dictionary = arena.sword_sample(4, 0.0, arena.HEAVY_SECOND_PREPARATION + arena.HEAVY_SECOND_SWEEP_TIME)
+	var ida: Dictionary = arena.sword_sample(0, 0.0, arena.HEAVY_PREPARATION)
+	check(vuelta_ini.direction.angle() > 0.0 and vuelta_fin.direction.angle() < 0.0 and ida.direction.angle() < 0.0, "Segundo pesado: barre en sentido contrario al primero")
+	check(float(arena.sword_trail_window(3, arena.FINISHER_PREPARATION + 0.05).alpha) > 0.0 and float(arena.sword_trail_window(4, arena.HEAVY_SECOND_PREPARATION + 0.05).alpha) > 0.0, "Remate y segundo pesado dejan estela")
 	arena.restart()
 
 func _counter_parry(arena, foe: Dictionary, choices: Array) -> void:

@@ -236,6 +236,22 @@ const COMBO_WINDOW := 0.18 # últimos 180 ms del primer ligero para preparar el 
 const COMBO_SECOND_DURATION := 0.36 # segundo ligero con una recuperación algo mayor
 const COMBO_SECOND_IMPACT := 0.11
 const COMBO_SECOND_DAMAGE := 15
+# Remate: tercer ligero, solo si los dos primeros acertaron. Estocada recta.
+const FINISHER_DAMAGE := 18
+const FINISHER_REACH := 76.0
+const FINISHER_AIM_THRESHOLD := 0.80
+const FINISHER_DURATION := 0.40
+const FINISHER_IMPACT := 0.13
+const FINISHER_PREPARATION := 0.06
+const FINISHER_SWEEP_TIME := 0.12
+# Segundo pesado: barrido de vuelta encadenado en la ventana final del primero.
+const HEAVY_SECOND_DAMAGE := 22
+const HEAVY_SECOND_COST_RATIO := 0.5
+const HEAVY_COMBO_WINDOW := 0.20
+const HEAVY_SECOND_DURATION := 0.60
+const HEAVY_SECOND_IMPACT := 0.24
+const HEAVY_SECOND_PREPARATION := 0.10
+const HEAVY_SECOND_SWEEP_TIME := 0.18
 # Animación ligera: opción 3 (apertura corta + barrido amplio) con el acabado
 # técnico de la opción 4 (anticipación breve y recuperación controlada).
 # Las fases cambian solo la animación; los momentos de impacto se conservan.
@@ -422,7 +438,10 @@ var attack_duration := 0.0
 var attack_riposte := false
 var riposte_target := -1
 var attack_resolved := false
-var light_combo_step := 0 # 0: sin combo, 1: primer ligero, 2: segundo ligero
+var light_combo_step := 0 # 0: sin combo, 1: primer ligero, 2: segundo ligero, 3: remate
+var heavy_combo_step := 0 # 0: sin pesado, 1: primer pesado, 2: segundo pesado
+var heavy_queued := false
+var first_light_connected := false
 var combo_queued := false # solo se permite encadenar una vez
 var hitstop_remaining := 0.0
 var ground_labels: Array[Dictionary] = []  # rótulos de suelo que la vista 3D escribe en pantalla
@@ -668,6 +687,8 @@ func _reset_positions() -> void:
 	attack_impact = 0.0
 	attack_resolved = false
 	light_combo_step = 0
+	heavy_combo_step = 0
+	heavy_queued = false
 	combo_queued = false
 	hitstop_remaining = 0.0
 	impact_sparks.clear()
@@ -1334,6 +1355,8 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	_place_second_spitter()
 	attack_time = 0.0
 	light_combo_step = 0
+	heavy_combo_step = 0
+	heavy_queued = false
 	combo_queued = false
 	pending_attack = ""
 	pending_time = 0.0
@@ -1745,12 +1768,14 @@ func _queue_attack(action: String) -> bool:
 	if combat.is_drinking() and combat.drink_time > DRINK_INPUT_WINDOW:
 		return false
 	# No aceptar un tercer ligero ni borrar otra acción pendiente por esta pulsación inválida.
-	if action == "light" and light_combo_step == 2 and attack_time > 0.0:
+	if action == "light" and attack_time > 0.0 and (light_combo_step == 3 or (light_combo_step == 2 and not _finisher_ready())):
 		return false
 	potion_buffer = 0.0
 	# El pesado posterior reemplaza incluso un segundo ligero ya preparado.
 	if action != "light":
 		combo_queued = false
+	if action != "heavy":
+		heavy_queued = false
 	pending_attack = action
 	pending_time = INPUT_BUFFER
 	return true
@@ -2113,14 +2138,19 @@ func _buffered_attack_step(delta: float) -> void:
 			pending_attack = ""
 			pending_time = 0.0
 		return
-	if pending_attack == "light" and light_combo_step == 1 and attack_time > 0.0 and attack_time <= COMBO_WINDOW:
+	if pending_attack == "light" and (light_combo_step == 1 or _finisher_ready()) and attack_time > 0.0 and attack_time <= COMBO_WINDOW:
 		# La segunda pulsación usa el búfer existente y no gasta estamina aún.
 		combo_queued = true
 		pending_attack = ""
 		pending_time = 0.0
 		return
-	if pending_attack == "light" and light_combo_step == 2 and attack_time > 0.0:
-		# Ningún tercer golpe se cuela por el búfer durante el segundo.
+	if pending_attack == "heavy" and heavy_combo_step == 1 and attack_time > 0.0 and attack_time <= HEAVY_COMBO_WINDOW:
+		heavy_queued = true
+		pending_attack = ""
+		pending_time = 0.0
+		return
+	if pending_attack == "light" and light_combo_step >= 2 and attack_time > 0.0:
+		# Fuera del remate, ningún golpe extra se cuela por el búfer.
 		pending_attack = ""
 		pending_time = 0.0
 		return
@@ -2229,6 +2259,8 @@ func _start_parry() -> bool:
 		return false
 	attack_time = 0.0
 	light_combo_step = 0
+	heavy_combo_step = 0
+	heavy_queued = false
 	combo_queued = false
 	pending_attack = ""
 	pending_time = 0.0
@@ -2282,11 +2314,14 @@ func _update_aim() -> void:
 		if target.distance_to(player) > 3:  # sin franja inferior: los botones de la HUD ya consumen sus clics
 			aim = player.direction_to(target)
 
-func _start_attack(heavy: bool, second_light: bool = false) -> bool:
+## follow_up: el remate (ligero) o el segundo pesado (pesado).
+func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = false) -> bool:
 	if parry_time > 0.0:
 		return false
-	var impulse := heavy and _upgrade_is_charged(Upgrade.IMPULSE)
+	var impulse := heavy and not follow_up and _upgrade_is_charged(Upgrade.IMPULSE)
 	var heavy_cost := Upgrade.IMPULSE_HEAVY_COST if impulse else Combat.HEAVY_COST
+	if heavy and follow_up:
+		heavy_cost = Combat.HEAVY_COST * HEAVY_SECOND_COST_RATIO
 	if not combat.spend_attack(heavy, heavy_cost):
 		return false
 	attack_has_echo = not heavy and _upgrade_is_charged(Upgrade.SAP_ECHO)
@@ -2294,7 +2329,7 @@ func _start_attack(heavy: bool, second_light: bool = false) -> bool:
 	if spent_upgrade:
 		_set_upgrade_charge(Upgrade.IMPULSE if impulse else Upgrade.SAP_ECHO, false)
 	attack_heavy = heavy
-	attack_has_embers = heavy and parry_followup > 0.0 and _level_upgrade(Upgrade.EMBER_HEAVY)
+	attack_has_embers = heavy and not follow_up and parry_followup > 0.0 and _level_upgrade(Upgrade.EMBER_HEAVY)
 	attack_direction = aim
 	attack_riposte = not heavy and parry_followup > 0.0
 	riposte_target = _find_riposte_target() if attack_riposte else -1
@@ -2303,10 +2338,18 @@ func _start_attack(heavy: bool, second_light: bool = false) -> bool:
 		_parry_step(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
 	parry_followup = 0.0
 	second_light_connected = false
-	light_combo_step = 0 if heavy else (2 if second_light else 1)
+	if heavy or not (second_light or follow_up):
+		first_light_connected = false
+	light_combo_step = 0 if heavy else (3 if follow_up else (2 if second_light else 1))
+	heavy_combo_step = (2 if follow_up else 1) if heavy else 0
 	combo_queued = false
-	attack_duration = 0.69 if heavy else (COMBO_SECOND_DURATION if second_light else 0.28)
-	attack_impact = HEAVY_IMPACT_TIME if heavy else (COMBO_SECOND_IMPACT if second_light else 0.095)
+	heavy_queued = false
+	if heavy:
+		attack_duration = HEAVY_SECOND_DURATION if follow_up else 0.69
+		attack_impact = HEAVY_SECOND_IMPACT if follow_up else HEAVY_IMPACT_TIME
+	else:
+		attack_duration = FINISHER_DURATION if follow_up else (COMBO_SECOND_DURATION if second_light else 0.28)
+		attack_impact = FINISHER_IMPACT if follow_up else (COMBO_SECOND_IMPACT if second_light else 0.095)
 	attack_time = attack_duration
 	attack_resolved = false
 	save_pending = true
@@ -2364,11 +2407,16 @@ func _advance_attack(delta: float) -> void:
 		attack_resolved = true
 		_resolve_attack()
 	if attack_time <= 0.0:
-		if light_combo_step == 1 and combo_queued and combat.status == "active":
-			# El segundo golpe inicia al terminar el primero y paga su coste aparte.
-			if _start_attack(false, true):
+		# El golpe encadenado inicia al terminar el anterior y paga su coste aparte.
+		if combo_queued and light_combo_step in [1, 2] and combat.status == "active":
+			if _start_attack(false, light_combo_step == 1, light_combo_step == 2):
+				return
+		elif heavy_queued and heavy_combo_step == 1 and combat.status == "active":
+			if _start_attack(true, false, true):
 				return
 		light_combo_step = 0
+		heavy_combo_step = 0
+		heavy_queued = false
 		combo_queued = false
 
 func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius: float) -> bool:
@@ -2389,13 +2437,15 @@ func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius
 
 func _resolve_attack() -> void:
 	var light_second := light_combo_step == 2
-	var reach := 92.0 if attack_heavy else (LIGHT_SECOND_REACH if light_second else LIGHT_FIRST_REACH)
+	var finisher := light_combo_step == 3
+	var reach := 92.0 if attack_heavy else (FINISHER_REACH if finisher else (LIGHT_SECOND_REACH if light_second else LIGHT_FIRST_REACH))
 	# Golpe de escudo: el ligero sigue siendo ligero (alcance, animación), pero pega y activa lo del pesado.
 	var bash := not attack_heavy and shield_bash_time > 0.0
 	if bash:
 		shield_bash_time = 0.0
 	var heavy_effects := attack_heavy or bash
-	var damage := HEAVY_DAMAGE if heavy_effects else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE)
+	var heavy_damage := HEAVY_SECOND_DAMAGE if heavy_combo_step == 2 else HEAVY_DAMAGE
+	var damage := heavy_damage if heavy_effects else (FINISHER_DAMAGE if finisher else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE))
 	if heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
 		damage += Upgrade.HEAVY_EDGE_DAMAGE
 	elif not heavy_effects and _level_upgrade(Upgrade.LIGHT_EDGE):
@@ -2411,7 +2461,7 @@ func _resolve_attack() -> void:
 		damage = roundi(damage * Combat.PACT_DAMAGE_MULTIPLIER)
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
-	var aim_threshold := 0.44 if attack_heavy else (LIGHT_SECOND_AIM_THRESHOLD if light_second else LIGHT_FIRST_AIM_THRESHOLD)
+	var aim_threshold := 0.44 if attack_heavy else (FINISHER_AIM_THRESHOLD if finisher else (LIGHT_SECOND_AIM_THRESHOLD if light_second else LIGHT_FIRST_AIM_THRESHOLD))
 	var embers := attack_has_embers
 	attack_has_embers = false
 	if embers:
@@ -2516,6 +2566,7 @@ func _resolve_attack() -> void:
 			combat.message = "Tronco roto. El centro queda abierto."
 	if hits > 0:
 		second_light_connected = light_second and not attack_heavy
+		first_light_connected = first_light_connected or (light_combo_step == 1 and not attack_heavy)
 		if not attack_heavy and light_second and _has_upgrade(Upgrade.IMPULSE):
 			_set_upgrade_charge(Upgrade.IMPULSE, true)
 			combat.message = "Impulso listo: tu próximo pesado cuesta 35 de estamina."
@@ -4264,6 +4315,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		guarding = false
 		attack_time = 0.0
 		light_combo_step = 0
+		heavy_combo_step = 0
+		heavy_queued = false
 		combo_queued = false
 	if campaign_route and combat.status == "lost":
 		_finish_route("lost")
@@ -4341,8 +4394,9 @@ func _sync() -> void:
 	elif parry_followup > 0.0: mode = "Réplica lista"
 	elif guarding: mode = "Bloqueando"
 	elif attack_time > 0.0:
-		if attack_heavy: mode = "Ataque pesado"
+		if attack_heavy: mode = "Pesado 2/2" if heavy_combo_step == 2 else "Ataque pesado"
 		elif attack_riposte: mode = "Réplica"
+		elif light_combo_step == 3: mode = "Ligero 3/3 · remate"
 		elif light_combo_step == 2: mode = "Ligero 2/2"
 		elif combo_queued: mode = "Ligero 1/2 (encadenado)"
 		else: mode = "Ligero 1/2"
@@ -4713,6 +4767,7 @@ func _light_ease(t: float) -> float:
 # tampoco salta al iniciar el segundo golpe ni al volver a caminar.
 func _light_swing_pose(elapsed: float, step: int) -> Dictionary:
 	var second: bool = step == 2
+	var finisher: bool = step == 3
 	var windup: float = LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION
 	var swing_time: float = LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME
 	var total: float = COMBO_SECOND_DURATION if second else 0.28
@@ -4723,6 +4778,14 @@ func _light_swing_pose(elapsed: float, step: int) -> Dictionary:
 	var forward_lean: float = LIGHT_SECOND_BODY_PUSH if second else LIGHT_FIRST_BODY_PUSH
 	var twist_sign: float = -1.0 if second else 1.0
 	var twist_amount: float = 2.4 if second else 1.7
+	if finisher:  # estocada: la hoja apenas gira y el cuerpo se lanza hacia delante
+		windup = FINISHER_PREPARATION
+		swing_time = FINISHER_SWEEP_TIME
+		total = FINISHER_DURATION
+		start_angle = 0.28
+		end_angle = 0.0
+		forward_lean = 9.0
+		twist_amount = 1.0
 	var time: float = clampf(elapsed, 0.0, total)
 	var blade_angle: float = neutral_angle
 	var progress: float = 0.0
@@ -4764,8 +4827,8 @@ func _light_swing_pose(elapsed: float, step: int) -> Dictionary:
 	# Estela sincronizada con el filo: no aparece en la preparación,
 	# sigue una porción reciente del arco y se desvanece al recuperar.
 	var trail: Dictionary = _trail_window(time, windup, swing_time,
-		TRAIL_SECOND_HISTORY if second else TRAIL_FIRST_HISTORY,
-		TRAIL_SECOND_FADE if second else TRAIL_FIRST_FADE)
+		TRAIL_SECOND_HISTORY if second or finisher else TRAIL_FIRST_HISTORY,
+		TRAIL_SECOND_FADE if second or finisher else TRAIL_FIRST_FADE)
 	var alpha: float = float(trail.alpha)
 	var tail_length: float = 0.39 if second else 0.45
 	var tail: float = maxf(0.0, progress - tail_length)
@@ -4775,8 +4838,8 @@ func _light_swing_pose(elapsed: float, step: int) -> Dictionary:
 		"arc_from": lerpf(start_angle, end_angle, tail),
 		"arc_to": lerpf(start_angle, end_angle, progress),
 		"alpha": alpha,
-		"radius": LIGHT_SECOND_SWEEP_RADIUS if second else LIGHT_FIRST_SWEEP_RADIUS,
-		"width": 6.0 if second else 3.5,
+		"radius": FINISHER_REACH - 2.0 if finisher else (LIGHT_SECOND_SWEEP_RADIUS if second else LIGHT_FIRST_SWEEP_RADIUS),
+		"width": 6.0 if second or finisher else 3.5,
 		"extension": extension,
 		"body_lean": lean,
 		"torso_twist": torso_twist,
@@ -4799,15 +4862,15 @@ func _trail_window(elapsed: float, preparation: float, swing_time: float, histor
 
 # Preparación / barrido / recuperación del arma pesada. El impacto sigue
 # resolviéndose por _advance_attack() a los 0,32 segundos, como antes.
-func _heavy_swing_pose(elapsed: float) -> Dictionary:
-	var total: float = 0.69
+func _heavy_swing_pose(elapsed: float, back: bool = false) -> Dictionary:
+	var total: float = HEAVY_SECOND_DURATION if back else 0.69
 	var time: float = clampf(elapsed, 0.0, total)
-	var windup: float = HEAVY_PREPARATION
-	var sweep_time: float = HEAVY_SWEEP_TIME
+	var windup: float = HEAVY_SECOND_PREPARATION if back else HEAVY_PREPARATION
+	var sweep_time: float = HEAVY_SECOND_SWEEP_TIME if back else HEAVY_SWEEP_TIME
 	# Opción 5 · corte en arco amplio: la espada describe un barrido grande,
 	# casi horizontal, con bastante presencia visual sin cambiar hitbox ni daño.
-	var start_angle: float = -1.18
-	var end_angle: float = 1.12
+	var start_angle: float = 1.12 if back else -1.18
+	var end_angle: float = -1.18 if back else 1.12
 	var neutral_angle: float = 0.0
 	var offset: float = neutral_angle
 	var extension: float = 0.0
@@ -4866,24 +4929,41 @@ func _light_sprite_row_offset(pose: Dictionary, facing: Vector2, row: int) -> Ve
 		return (sideways * float(pose.torso_twist) + Vector2(0.0, float(pose.body_dip))).round()
 	return (-facing * float(pose.foot_lag)).round() # apoyo de los pies
 
+## Número de golpe para poses, estela y vista: 1, 2, 3 ligeros; 0 primer pesado; 4 segundo pesado.
+func swing_step() -> int:
+	if attack_heavy:
+		return 4 if heavy_combo_step == 2 else 0
+	return maxi(1, light_combo_step)
+
+func _finisher_ready() -> bool:
+	return light_combo_step == 2 and first_light_connected and second_light_connected
+
 func _swing_action(step: int) -> String:
-	if step == 0:
+	if step == 0 or step == 4:
 		return "heavy"
 	return "light_second" if step == 2 else "light_first"
 
 func _swing_duration(step: int) -> float:
-	if step == 0:
-		return 0.69
-	return COMBO_SECOND_DURATION if step == 2 else 0.28
+	match step:
+		0: return 0.69
+		2: return COMBO_SECOND_DURATION
+		3: return FINISHER_DURATION
+		4: return HEAVY_SECOND_DURATION
+	return 0.28
+
+func _swing_pose(step: int, elapsed: float) -> Dictionary:
+	if step == 0 or step == 4:
+		return _heavy_swing_pose(elapsed, step == 4)
+	return _light_swing_pose(elapsed, step)
 
 func _blade_length(step: int, extension: float) -> float:
-	var full_length := 41.0 if step == 0 else (34.0 if step == 2 else 30.0)
+	var full_length := 41.0 if step == 0 or step == 4 else (40.0 if step == 3 else (34.0 if step == 2 else 30.0))
 	return lerpf(19.0, full_length, extension)
 
 ## El arma en un instante del golpe: mano (desplazamiento sobre el sprite), dirección del filo
 ## en el plano del suelo y largo. La usan la estela 2D y la vista 3D.
 func sword_sample(step: int, facing: float, sample_time: float) -> Dictionary:
-	var pose: Dictionary = _heavy_swing_pose(sample_time) if step == 0 else _light_swing_pose(sample_time, step)
+	var pose: Dictionary = _swing_pose(step, sample_time)
 	return {
 		"grip": CaelanVisual.grip_offset(_swing_action(step), Vector2.from_angle(facing), sample_time / _swing_duration(step)),
 		"direction": Vector2.from_angle(facing + float(pose.blade_offset)),
@@ -4896,10 +4976,17 @@ func _trail_point(origin: Vector2, facing: float, sample_time: float, step: int,
 
 ## Tramo visible de la estela (inicio, cabeza, opacidad) y su grosor.
 func sword_trail_window(step: int, elapsed: float) -> Dictionary:
-	var heavy: bool = step == 0
-	var second: bool = step == 2
+	var heavy: bool = step == 0 or step == 4
+	var second: bool = step == 2 or step == 3
 	var preparation: float = HEAVY_PREPARATION if heavy else (LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION)
 	var swing_time: float = HEAVY_SWEEP_TIME if heavy else (LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME)
+	match step:
+		3:
+			preparation = FINISHER_PREPARATION
+			swing_time = FINISHER_SWEEP_TIME
+		4:
+			preparation = HEAVY_SECOND_PREPARATION
+			swing_time = HEAVY_SECOND_SWEEP_TIME
 	var history: float = TRAIL_HEAVY_HISTORY if heavy else (TRAIL_SECOND_HISTORY if second else TRAIL_FIRST_HISTORY)
 	var fade: float = TRAIL_HEAVY_FADE if heavy else (TRAIL_SECOND_FADE if second else TRAIL_FIRST_FADE)
 	var state: Dictionary = _trail_window(elapsed, preparation, swing_time, history, fade)
@@ -4908,10 +4995,10 @@ func sword_trail_window(step: int, elapsed: float) -> Dictionary:
 	return state
 
 func _pose_sword() -> void:
-	var step := 0 if attack_heavy else maxi(1, light_combo_step)
+	var step := swing_step()
 	var elapsed := clampf(attack_duration - attack_time, 0.0, attack_duration)
 	var facing := attack_direction.angle()
-	var pose: Dictionary = _heavy_swing_pose(elapsed) if step == 0 else _light_swing_pose(elapsed, step)
+	var pose: Dictionary = _swing_pose(step, elapsed)
 	var extension := float(pose.extension)
 	var grip := CaelanVisual.grip_offset(_swing_action(step), attack_direction, elapsed / _swing_duration(step))
 	var blade := Vector2.from_angle(facing + float(pose.blade_offset))
@@ -4969,7 +5056,7 @@ func _update_caelan_visual() -> void:
 		action = "drink"
 		progress = 1.0 - combat.drink_time / Combat.POTION_DRINK_TIME
 	elif attack_time > 0.0:
-		action = _swing_action(0 if attack_heavy else maxi(1, light_combo_step))
+		action = _swing_action(swing_step())
 		facing = attack_direction
 		progress = (attack_duration - attack_time) / maxf(attack_duration, 0.001)
 	elif pulse_time > 0.0:
