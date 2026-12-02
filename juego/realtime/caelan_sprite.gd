@@ -3,9 +3,12 @@ extends Node2D
 # Visual-only node. Combat physics and timing remain in arena.gd.
 # Select AnimatedSprite2D > Sprite Frames to preview each whole-body action.
 const DISPLAY_HEIGHT := 72.0
-const SOURCE_HEIGHT := 54.0
+# The atlas draws each design pixel as 2 × 2 (tools/animate_caelan_simple.py); before, the
+# 24 × 34 design was stretched to 41 × 58. Same on-screen size: 54 × (2 / (58 / 34)).
+const SOURCE_HEIGHT := 54.0 * 2.0 * 34.0 / 58.0
 const ART_SCALE := DISPLAY_HEIGHT / SOURCE_HEIGHT
-const ACTION_ORIGIN := Vector2(-32.0 * ART_SCALE, -75.0)
+# The frame's centre stays 32.33 px above the feet, as vista_3d.gd's CAELAN_CENTRO expects.
+const ACTION_ORIGIN := Vector2(-32.0 * ART_SCALE, -32.33 - 32.0 * ART_SCALE)
 const FRAME_CENTER := ACTION_ORIGIN + Vector2(32, 32) * ART_SCALE
 const Grips = preload("res://realtime/caelan_simple_grips.gd")
 const FRAME_STARTS := {
