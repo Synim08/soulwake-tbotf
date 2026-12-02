@@ -235,6 +235,7 @@ func _run() -> void:
 	route.quiet_time = 0.0
 	_check(not route._try_exit(), "No se puede extraer durante combate")
 	route._step_exploration(route.COMBAT_END_DELAY)
+	route.essences = {"fire": 2, "water": 0, "wind": 1}
 	store.fail_next_write = true
 	_check(route._try_exit() and campaign.state.bank == 0 and not campaign.state.active_run.is_empty() and not route.save_error.is_empty(), "Una extracción no acredita botín si falla la escritura")
 	route.restart()
@@ -242,6 +243,8 @@ func _run() -> void:
 	await process_frame
 	_check(campaign.route == null and campaign.state.bank == 1 and campaign.state.last_result == {"outcome": "retired", "wood": 1}, "Reintentar acredita la extracción una sola vez y restaura el pueblo")
 	_check(store.read().bank == 1 and store.read().active_run.is_empty(), "Extracción persistida en la ranura nueva")
+	_check(store.read().get("bank_essences", {}) == {"fire": 2, "wind": 1}, "Extraer lleva las esencias al almacén")
+	_check(campaign.bank_label.text.contains("2 esencia de fuego") and campaign.bank_label.text.contains("1 esencia de viento"), "El almacén del pueblo muestra las esencias")
 
 	_seed_upgrade_offer(Upgrade.LEGACY_OFFER)
 	_depart()
@@ -275,9 +278,11 @@ func _run() -> void:
 	route = campaign.route
 	route.choose_upgrade(Upgrade.RESONANT_GUARD)
 	route.combat.hp = 1
+	route.essences.fire = 3
 	route.player = route.enemies[2].position
 	route._enemy_impact(2)
 	_check(route.is_falling() and store.read().active_run.is_empty() and store.read().last_result.outcome == "lost", "El resultado se guarda al caer aunque la animación siga en pantalla")
+	_check(store.read().bank_essences.fire == 2, "Caer pierde las esencias de la mochila")
 	await create_timer(route.FALL_VISUAL_DURATION + 0.1).timeout
 	_check(campaign.route == null and store.read().bank == 3 and campaign.state.last_result == {"outcome": "lost", "wood": 1}, "Morir pierde el botín en riesgo y conserva el almacén")
 	_check(campaign.result_label.text == "Caída · 1 madera perdida", "El pueblo comunica el resultado")
