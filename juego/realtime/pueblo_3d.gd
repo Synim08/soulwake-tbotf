@@ -72,7 +72,8 @@ func _construir_pueblo() -> void:
 	for item in mapa.objects():
 		if item.kind == "exit":
 			puertas.append(item.at)
-	terreno = _montar_terreno(Terreno.construir(arena.FIELD, [], casas, puertas, 2026))
+	var datos := Terreno.construir(arena.FIELD, [], casas, puertas, 2026)
+	terreno = _montar_terreno({"datos": datos, "malla": Terreno.malla(datos, K, CENTRO), "caminos": ImageTexture.create_from_image(datos.caminos)})
 	plano_caminos = MeshInstance3D.new()  # la vista heredada lo oculta; el pueblo no lo usa
 	_ambiente_de_maqueta(true)
 	# la cámara del pueblo está más lejos que la del bosque: la franja nítida se aleja con ella

@@ -6,6 +6,7 @@ const Pueblo = preload("res://realtime/pueblo.gd")
 const Pueblo3D = preload("res://realtime/pueblo_3d.gd")
 const Encuadre = preload("res://realtime/encuadre.gd")
 const EstiloTinta = preload("res://hud/estilo_tinta.gd")
+const TintaTransicion = preload("res://realtime/tinta_transicion.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
@@ -47,6 +48,7 @@ var ice_trial_enabled := true
 var weaver_trial_enabled := true
 var layout_rng := RandomNumberGenerator.new()
 var pueblo_3d: Node3D  # el pueblo como maqueta (D35)
+var tinta_en_curso: Node  # la transición de tinta mientras dura
 
 func _ready() -> void:
 	layout_rng.randomize()
@@ -101,9 +103,9 @@ func _build_village() -> void:
 	pueblo.slope_test_visible = slope_test_visible
 	pueblo.interact.connect(func(target: String):
 		if target == "depart":
-			depart()
+			_con_tinta(depart)
 		elif target == "slope_test":
-			start_slope_test()
+			_con_tinta(start_slope_test)
 		elif target == "projects":
 			_open_botica())
 	village.add_child(pueblo)
@@ -132,7 +134,7 @@ func _build_village() -> void:
 	_place(notice_label, Rect2(62, 670, 690, 49))
 	depart_button = Button.new()
 	depart_button.name = "Depart"
-	depart_button.pressed.connect(depart)
+	depart_button.pressed.connect(func(): _con_tinta(depart))
 	_place(depart_button, Rect2(805, 653, 281, 48))
 	counter_toggle = CheckButton.new()
 	counter_toggle.name = "CounterStyle"
@@ -462,9 +464,9 @@ func _on_route_changed() -> void:
 func _schedule_return() -> void:
 	returning = true
 	if route.is_falling():
-		get_tree().create_timer(route.FALL_VISUAL_DURATION).timeout.connect(_return_to_village)
+		get_tree().create_timer(route.FALL_VISUAL_DURATION).timeout.connect(_con_tinta.bind(_return_to_village))
 	else:
-		_return_to_village.call_deferred()
+		_con_tinta.call_deferred(_return_to_village)
 
 func _return_to_village() -> void:
 	if is_instance_valid(route):
@@ -478,6 +480,47 @@ func _return_to_village() -> void:
 	pueblo.refresh()
 	_sync_village()
 	depart_button.grab_focus()
+
+## Cambio entre el pueblo y la expedición con tinta que inunda (tinta_transicion.gd): la gota cae
+## sobre Caelan y cubre la pantalla, debajo se hace el cambio (montar la expedición cuesta casi un
+## segundo, que así no se ve) y la tinta se seca sobre la escena nueva. Mientras se seca, la ruta
+## espera quieta. En las pruebas el cambio es inmediato.
+func _con_tinta(cambio: Callable) -> void:
+	if OS.get_cmdline_user_args().has("--test-mode"):
+		cambio.call()
+		return
+	if is_instance_valid(tinta_en_curso):
+		return  # ya hay un cambio en marcha (p. ej., dos pulsaciones de «Iniciar expedición»)
+	var tinta := TintaTransicion.new()
+	tinta.origen = _caelan_en_pantalla()
+	tinta_en_curso = tinta
+	add_child(tinta)
+	pueblo.enabled = false
+	tinta.cubierta.connect(func():
+		cambio.call()
+		if is_instance_valid(route):
+			route.process_mode = Node.PROCESS_MODE_DISABLED
+			if is_instance_valid(route.vista):  # la maqueta sí se monta: la sala se construye en su _process
+				route.vista.process_mode = Node.PROCESS_MODE_ALWAYS
+		else:
+			pueblo.enabled = false)
+	tinta.terminada.connect(func():
+		if is_instance_valid(route):
+			route.process_mode = Node.PROCESS_MODE_INHERIT
+			if is_instance_valid(route.vista):
+				route.vista.process_mode = Node.PROCESS_MODE_INHERIT
+		else:
+			pueblo.enabled = not botica_menu.visible)
+
+## Dónde está Caelan en la pantalla ahora mismo: en la maqueta de la ruta o en la del pueblo.
+func _caelan_en_pantalla() -> Vector2:
+	if is_instance_valid(route) and is_instance_valid(route.vista):
+		return route.vista.camara.unproject_position(route.vista.a_3d(route.player, 0.5))
+	if is_instance_valid(route):
+		return route.player
+	if is_instance_valid(pueblo_3d):
+		return pueblo_3d.camara.unproject_position(pueblo_3d.a_3d(pueblo.at, 0.5))
+	return get_viewport().get_visible_rect().size / 2.0
 
 func _notification(what: int) -> void:
 	if state.is_empty():

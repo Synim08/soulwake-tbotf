@@ -11,6 +11,10 @@ const Terreno = preload("res://realtime/terreno_3d.gd")
 ## Salas con el terreno nuevo (montículo de bosque y senderos calculados), en prueba antes de extenderlo.
 const SALAS_TERRENO := ["entry", "forest", "grove", "crossing", "stones", "river", "edge", "trial", "threshold"]  # todo el bosque
 var terreno := {}  # datos de terreno_3d.gd de la sala actual; vacío si la sala usa el suelo anterior
+# El terreno solo depende de la sala (zona, semilla y muros), no de lo que pasa en ella: se guarda
+# para no regenerarlo (casi 200 ms) cada vez que se rompe un tronco o se abre un mojón.
+var terrenos := {}  # "zona|semilla|muros" -> {datos, malla, caminos}
+static var ruido_terreno: NoiseTexture2D  # el grano del terreno, igual en todas las salas
 var plano_caminos: MeshInstance3D  # los caminos 2D proyectados; se ocultan con el terreno nuevo
 ## Teatro de papel (D35, en prueba): las salas con terreno nuevo son una maqueta sobre su base.
 const PAPEL := Color("#d9cbb0")  # hueso
@@ -32,6 +36,9 @@ var arena: Node2D
 var camara: Camera3D
 var sala: Node3D
 var clave_sala := ""
+var zona_sala := ""  # la zona de la sala montada: si cambia, se pasa la página (libro desplegable)
+var pasando_pagina := false  # la sala vieja se pliega o la nueva se levanta; las reglas esperan
+var plegando := false
 var caelan: AnimatedSprite3D
 var cuerpos := {}  # índice de enemigo -> Sprite3D
 var sombras := {}  # índice de enemigo -> sombra de contacto justo bajo su posición en las reglas
@@ -234,6 +241,117 @@ func _construir_sala() -> void:
 	if clave == clave_sala:
 		return
 	clave_sala = clave
+	if arena.zone != zona_sala and not zona_sala.is_empty() and is_instance_valid(sala) 			and not OS.get_cmdline_user_args().has("--test-mode"):
+		_pasar_pagina()
+		return
+	_montar_sala()
+
+
+# --- Libro desplegable: al cambiar de sala, la vieja se pliega y la nueva se levanta ---
+# Se anima a mano y no con Tween: montar la sala nueva cuesta un cuadro largo, y un Tween saltaría
+# ese tiempo de golpe (la sala aparecía ya de pie). Aquí cada cuadro avanza como mucho un paso.
+const PLEGAR := 0.36  # cada pieza tarda en tumbarse (s)
+const LEVANTAR := 0.5  # y en ponerse de pie
+const ESCALONADO_PLEGAR := 0.16  # la ola de piezas, de Caelan hacia fuera
+const ESCALONADO_LEVANTAR := 0.34
+const PASO_MAXIMO := 1.0 / 30.0
+var pagina_t := 0.0
+var pagina_piezas: Array[Dictionary] = []  # {pieza, y0, s0, pie, retraso}
+
+
+func _pasar_pagina() -> void:
+	pasando_pagina = true
+	plegando = true
+	arena.process_mode = Node.PROCESS_MODE_DISABLED  # las reglas esperan a que la sala esté de pie
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for figura in [caelan, peana_caelan] + cuerpos.values() + sombras.values() + peanas.values():
+		figura.visible = false
+	pagina_t = 0.0
+	pagina_piezas = _ola_de_piezas(sala, camara.position - CAMARA_DESDE, ESCALONADO_PLEGAR)
+
+
+## Cada cuadro mientras se pasa la página.
+func _avanzar_pagina(delta: float) -> void:
+	pagina_t += minf(delta, PASO_MAXIMO)
+	if plegando:
+		for p in pagina_piezas:
+			var x := clampf((pagina_t - p.retraso) / PLEGAR, 0.0, 1.0)
+			_plegar(1.0 - x * x * (3.0 - 2.0 * x), p.pieza, p.y0, p.s0, p.pie)
+		if pagina_t >= PLEGAR + ESCALONADO_PLEGAR:
+			sala.queue_free()
+			sala = null
+			plegando = false
+			_montar_sala()
+			_seguir(1.0)
+			caelan.visible = true
+			pagina_t = 0.0
+			pagina_piezas = _ola_de_piezas(sala, a_3d(arena.player), ESCALONADO_LEVANTAR)
+			for p in pagina_piezas:
+				_plegar(0.0, p.pieza, p.y0, p.s0, p.pie)
+		return
+	for p in pagina_piezas:
+		var x := clampf((pagina_t - p.retraso) / LEVANTAR, 0.0, 1.0) - 1.0
+		_plegar(1.0 + 2.1 * x * x * x + 1.1 * x * x, p.pieza, p.y0, p.s0, p.pie)  # sube con un rebote suave
+	if pagina_t >= LEVANTAR + ESCALONADO_LEVANTAR:
+		pasando_pagina = false
+		pagina_piezas.clear()
+		arena.process_mode = Node.PROCESS_MODE_INHERIT
+		process_mode = Node.PROCESS_MODE_INHERIT
+
+
+## Las piezas de pie de una sala, con su retraso según lo lejos que están de `desde`.
+func _ola_de_piezas(de: Node3D, desde: Vector3, escalonado: float) -> Array[Dictionary]:
+	var ola: Array[Dictionary] = []
+	for pieza in _piezas_de_pie(de):
+		var lejos := Vector2(pieza.global_position.x - desde.x, pieza.global_position.z - desde.z).length()
+		ola.append({"pieza": pieza, "y0": pieza.position.y, "s0": pieza.scale.y, "pie": _pie(pieza),
+			"retraso": escalonado * clampf(lejos / 25.0, 0.0, 1.0)})
+	return ola
+
+## Escala la pieza en altura desde su pie: 0 tumbada en el suelo, 1 de pie.
+func _plegar(k: float, pieza: Node3D, y0: float, s0: float, pie: float) -> void:
+	if not is_instance_valid(pieza):
+		return
+	pieza.scale.y = maxf(s0 * k, 0.001)
+	pieza.position.y = pie + (y0 - pie) * k
+
+
+## Las piezas de la sala que se levantan: las que tienen altura. El suelo, las manchas y los
+## caminos son planos y se quedan como están.
+func _piezas_de_pie(de: Node3D) -> Array[Node3D]:
+	var piezas: Array[Node3D] = []
+	for hijo in de.get_children():
+		if hijo is Node3D and not hijo is Light3D:
+			var caja := _caja(hijo, hijo.transform)
+			if caja.size.y > 0.12 and caja.size.x < 20.0 and caja.size.z < 20.0:  # la base y el terreno no
+				piezas.append(hijo)
+	return piezas
+
+
+## Altura del pie de una pieza en el espacio de su padre.
+func _pie(pieza: Node3D) -> float:
+	return _caja(pieza, pieza.transform).position.y
+
+
+## Caja de las mallas de un nodo y sus hijos, en el espacio dado por `base`.
+func _caja(nodo: Node, base: Transform3D) -> AABB:
+	var caja := AABB()
+	var vacia := true
+	if nodo is VisualInstance3D:
+		caja = base * nodo.get_aabb()
+		vacia = false
+	for hijo in nodo.get_children():
+		if hijo is Node3D:
+			var otra := _caja(hijo, base * hijo.transform)
+			if otra.size != Vector3.ZERO or otra.position != Vector3.ZERO:
+				caja = otra if vacia else caja.merge(otra)
+				vacia = false
+	return caja
+
+
+func _montar_sala() -> void:
+	zona_sala = arena.zone
+	var solidos: Array[Rect2] = arena._solid_terrain()
 	donde_disparos.clear()  # los escupitajos de la sala anterior no dejan mancha en esta
 	vp_suelo.render_target_update_mode = SubViewport.UPDATE_ONCE  # caminos de la sala nueva
 	vp_suelo.get_child(0).queue_redraw()
@@ -441,7 +559,12 @@ func _matas(solidos: Array[Rect2], permitido := Callable(), de_papel := false) -
 func _process(_delta: float) -> void:
 	if not is_instance_valid(arena):
 		return
-	_construir_sala()
+	if pasando_pagina:
+		_avanzar_pagina(_delta)
+	else:
+		_construir_sala()
+	if plegando:
+		return  # la página se cierra: cámara quieta y figuras fuera
 	_caelan()
 	_enemigos()
 	_disparos()
@@ -1692,20 +1815,26 @@ func _terreno(plan: Dictionary, solidos: Array[Rect2]) -> Dictionary:
 			muros.append(r)
 		else:
 			obstaculos.append(r)
-	return _montar_terreno(Terreno.construir(arena.FIELD, muros, obstaculos, _puertas(plan), hash(clave_sala)))
+	var clave := "%s|%s|%s" % [arena.zone, arena.layout_seed, muros]
+	if not terrenos.has(clave):
+		var datos := Terreno.construir(arena.FIELD, muros, obstaculos, _puertas(plan), hash(clave))
+		terrenos[clave] = {"datos": datos, "malla": Terreno.malla(datos, K, CENTRO), "caminos": ImageTexture.create_from_image(datos.caminos)}
+	return _montar_terreno(terrenos[clave])
 
 
-func _montar_terreno(datos: Dictionary) -> Dictionary:
+func _montar_terreno(guardado: Dictionary) -> Dictionary:
+	var datos: Dictionary = guardado.datos
 	var mi := MeshInstance3D.new()
-	mi.mesh = Terreno.malla(datos, K, CENTRO)
+	mi.mesh = guardado.malla
 	var m := ShaderMaterial.new()
 	m.shader = load("res://realtime/terreno_3d.gdshader")
 	m.set_shader_parameter("hierba", _tex("hierba"))
-	m.set_shader_parameter("caminos", ImageTexture.create_from_image(datos.caminos))
-	var ruido := NoiseTexture2D.new()
-	ruido.seamless = true
-	ruido.noise = FastNoiseLite.new()
-	m.set_shader_parameter("ruido", ruido)
+	m.set_shader_parameter("caminos", guardado.caminos)
+	if ruido_terreno == null:  # se genera una vez: generarlo en cada sala costaba un cuadro de ~70 ms
+		ruido_terreno = NoiseTexture2D.new()
+		ruido_terreno.seamless = true
+		ruido_terreno.noise = FastNoiseLite.new()
+	m.set_shader_parameter("ruido", ruido_terreno)
 	m.set_shader_parameter("k", K)
 	m.set_shader_parameter("centro", CENTRO)
 	mi.material_override = m

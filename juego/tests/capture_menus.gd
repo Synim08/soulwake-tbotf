@@ -19,7 +19,7 @@ func _run() -> void:
 	c._open_botica()
 	await _foto("menu-botica.png", 0.6)
 	c._close_botica()
-	c.depart_button.pressed.emit()
+	c.depart()  # sin la tinta: la captura necesita la ruta ya
 	var r = c.route
 	r.combat.invulnerable = 999.0
 	await create_timer(1.5).timeout

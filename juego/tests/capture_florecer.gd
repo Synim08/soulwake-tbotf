@@ -22,7 +22,7 @@ func _run() -> void:
 	campaign.store = store
 	root.add_child(campaign)
 	campaign.layout_rng.seed = 23047
-	campaign.depart_button.pressed.emit()
+	campaign.depart()  # sin la tinta: la captura necesita la ruta ya
 	var route = campaign.route
 	var salida := ProjectSettings.globalize_path("res://../capturas/efectos/")
 	DirAccess.make_dir_recursive_absolute(salida)
