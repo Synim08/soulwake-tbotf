@@ -1847,7 +1847,7 @@ var dibujos := {}  # índice de enemigo -> Node2D que lo pinta dentro de su SubV
 
 
 func _tipo_dibujado(index: int) -> String:
-	## Mismo orden de elección que _draw() en arena.gd.
+	## Orden de elección del antiguo dibujo 2D (centinela, carnero, vigía, prototipo, tejedora, slime).
 	if arena._is_stone_sentinel(index):
 		return ""
 	if arena.zone == arena.Zones.RIDGE:
