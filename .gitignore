@@ -17,3 +17,4 @@ valley*_slot*.json
 # Bancos de sonido descargados: su licencia no permite redistribuirlos
 audio-fuente/
 juego/realtime/assets/sonido/sonniss/
+.superpowers/

@@ -36,6 +36,7 @@ var arena: Node2D
 var camara: Camera3D
 const CartelTinta = preload("res://hud/cartel_tinta.gd")
 const Sonido = preload("res://realtime/sonido.gd")
+const EstadosElementales = preload("res://realtime/estados_elementales.gd")
 var musica: Array[AudioStreamPlayer] = []  # base, pulso y combate (tools/musica_bosque.py)
 var carga := -1  # madera y mineral que lleva Caelan: si sube, suena el trozo al guardarlo
 var pelea := 0.0  # s que quedan de «estamos peleando» desde el último golpe dado o recibido
@@ -56,6 +57,8 @@ var caelan: AnimatedSprite3D
 var cuerpos := {}  # índice de enemigo -> Sprite3D
 var sombras := {}  # índice de enemigo -> sombra de contacto justo bajo su posición en las reglas
 var vivos := {}  # índice de enemigo -> si estaba en pie el cuadro anterior (para ver cuándo cae)
+var hielos := {}  # índice de enemigo -> [efecto de hielo, forma 2 cristales / 3 escarcha]
+var hojas := {}  # índice de enemigo -> [última posición, segundos hasta soltar otra hoja]
 var tonos := {}  # índice de enemigo -> su color sin el destello del golpe
 const ALTURA_PUNTERIA := 0.35  # el ratón apunta a la altura del cuerpo, no al suelo (m)
 const IMAN_PUNTERIA := 34.0  # píxeles de pantalla: si el ratón está sobre un enemigo, se apunta a él
@@ -67,6 +70,8 @@ var vp_suelo: SubViewport  # arte del suelo de la sala (caminos), se pinta una v
 var textos: Node2D  # números de daño, «!», barras de vida: encima del 3D, siguiendo a cada cuerpo
 var arma: ImmediateMesh  # la espada, con volumen: el filo barre en el plano del suelo
 var estela: ImmediateMesh  # la pincelada que deja el filo (pincelada.gdshader)
+var rayos: ImmediateMesh  # descarga y vendaval: cintas a la altura del cuerpo
+var salpicando := false  # la salpicadura del charco ya se pintó
 var pincel: ShaderMaterial
 
 
@@ -102,6 +107,12 @@ func _ready() -> void:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	rayos = ImmediateMesh.new()
+	var mr := MeshInstance3D.new()
+	mr.mesh = rayos
+	mr.material_override = m  # el mismo material de la espada: color por vértice, sin luz
+	mr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mr)
 	estela = ImmediateMesh.new()
 	pincel = ShaderMaterial.new()
 	pincel.shader = load("res://realtime/pincelada.gdshader")
@@ -371,6 +382,12 @@ func _caja(nodo: Node, base: Transform3D) -> AABB:
 func _montar_sala() -> void:
 	zona_sala = arena.zone
 	sala_t = 0.0  # los carteles de la sala nueva se ven todos un momento
+	salpicando = false
+	for h in hielos.values():  # el hielo de la sala anterior se queda allí
+		if is_instance_valid(h[0]):
+			h[0].queue_free()
+	hielos.clear()
+	hojas.clear()
 	var solidos: Array[Rect2] = arena._solid_terrain()
 	donde_disparos.clear()  # los escupitajos de la sala anterior no dejan mancha en esta
 	vp_suelo.render_target_update_mode = SubViewport.UPDATE_ONCE  # caminos de la sala nueva
@@ -599,6 +616,7 @@ func _process(_delta: float) -> void:
 	_arma()
 	_seguir(1.0 - exp(-_delta * 4.0))
 	_impactos(_delta)
+	_ataques_elementales()  # después de _arma(): reutiliza su lista de vértices ya volcada
 	marcas.queue_redraw()
 	textos.queue_redraw()
 	_carteles(_delta)
@@ -683,6 +701,50 @@ func _dibujar_gotas() -> void:
 		textos.draw_circle(g.en, 7.0, Color("d9cbb0"))  # el filo de papel
 		textos.draw_circle(g.en, 5.5, Color("2a1c22"))
 		textos.draw_circle(g.en + Vector2(-1.5, -1.5), 2.0, g.color)  # el color de lo que marca
+
+
+func _goteo(desde: Vector2, semilla: int) -> void:
+	## Mojado: gotitas de tinta azul que escurren del cuerpo.
+	var t := Time.get_ticks_msec() / 1000.0
+	for k in 2:
+		var fase := fmod(t * 1.2 + k * 0.5 + semilla * 0.37, 1.0)
+		var en := desde + Vector2((k * 2 - 1) * 10.0 + sin(semilla + k * 3.0) * 4.0, fase * 24.0)
+		textos.draw_circle(en, 3.6, Color(Color("2a1c22"), 1.0 - fase))
+		textos.draw_circle(en, 2.1, Color(Color("91d8fa"), 1.0 - fase))
+
+
+func _zarcillos(pie: Vector2, semilla: int) -> void:
+	## Prisa de savia: zarcillos de tinta verde enroscados en las patas, que se mecen.
+	var t := Time.get_ticks_msec() / 1000.0
+	for k in 3:
+		var puntos := PackedVector2Array()
+		for j in 9:
+			var s := j / 8.0
+			puntos.append(pie + Vector2((k - 1) * 13.0 + sin(s * 6.0 + t * 3.0 + k * 2.0 + semilla) * 5.0 * s, 4.0 - s * 24.0))
+		var punta := puntos[-1]
+		for j in range(1, 7):  # el rizo del final
+			puntos.append(punta + Vector2(4.0 - cos(j * 0.9) * 4.0, -sin(j * 0.9) * 4.0) * (1.0 if k != 1 else -1.0))
+		textos.draw_polyline(puntos, Color("2a1c22"), 4.5, true)
+		textos.draw_polyline(puntos, Color("a0df8e"), 2.0, true)
+
+
+## Gotas de tinta con el color de cada estado elemental, en fila desde `desde` hacia la derecha.
+func _dibujar_estados(estado: Dictionary, desde: Vector2) -> void:
+	var colores: Array[Color] = []
+	for k in int(estado.get("quemadura", 0)):
+		colores.append(Color("ff9b58"))
+	if estado.get("mojado", false):
+		colores.append(Color("91d8fa"))
+	var hielo: float = estado.get("hielo", -1.0)
+	if hielo >= 0.0:
+		colores.append(Color("e4f9ff") if hielo == 0.0 else Color("8cc6e9"))
+	if estado.get("prisa", false):
+		colores.append(Color("a0df8e"))
+	for k in colores.size():
+		var en := desde + Vector2(16.0 * k, 0.0)
+		textos.draw_circle(en, 7.0, Color("d9cbb0"))
+		textos.draw_circle(en, 5.5, Color("2a1c22"))
+		textos.draw_circle(en, 3.5, colores[k])
 
 
 func _seguir(peso: float) -> void:
@@ -807,8 +869,11 @@ func _enemigos() -> void:
 		var es_slime: bool = _tipo_dibujado(index).is_empty() and not arena._is_stone_sentinel(index)
 		peanas[index].visible = vivo and _es_maqueta() and not es_slime  # al slime la peana le daba pie de seta
 		var enemigo: Dictionary = arena.enemies[index]
+		var estado := EstadosElementales.de_enemigo(arena, index)
+		_hielo_de(index, enemigo.position, estado.hielo)
 		if not vivo:
 			continue
+		_hojas_de(index, enemigo.position, estado.prisa)
 		_colocar_sombra(sombras[index], index, enemigo)
 		peanas[index].position = a_3d(enemigo.position, 0.015)
 		peanas[index].scale = Vector3.ONE * (2.4 if arena.zone == arena.Zones.RIDGE else 1.15)
@@ -820,6 +885,9 @@ func _enemigos() -> void:
 		else:
 			_slime(cuerpo, index, enemigo)
 		var golpeado := float(enemigo.get("hit_flash", 0.0)) > 0.0
+		if not golpeado:
+			tonos[index] = cuerpo.modulate  # el tono base, sin el tinte del estado: así no se queda pegado
+			cuerpo.modulate *= _tinte_elemental(estado)
 		if golpeado and tonos.has(index):
 			cuerpo.modulate = tonos[index]  # en la maqueta, el destello es el negativo de papel
 		_borde_de_papel(cuerpo, cuerpo.texture, cuerpo.modulate)
@@ -827,8 +895,49 @@ func _enemigos() -> void:
 			(cuerpo.material_override as ShaderMaterial).set_shader_parameter("negativo", 1.0 if golpeado else 0.0)
 		elif golpeado:
 			cuerpo.modulate = Color(2.2, 2.2, 2.2)  # fuera de la maqueta, el destello blanco de siempre
-		if not golpeado:
-			tonos[index] = cuerpo.modulate
+
+
+func _hielo_de(index: int, posicion: Vector2, hielo: float) -> void:
+	## Congelado: cristales de tinta que brotan del suelo y se rompen en esquirlas al acabar.
+	## Ralentizado: un corro de escarcha bajo sus pies.
+	var forma := 2 if hielo == 0.0 else (3 if hielo > 0.0 else 0)
+	var actual: Array = hielos.get(index, [])
+	if not actual.is_empty() and int(actual[1]) != forma:
+		var viejo: MeshInstance3D = actual[0]
+		if is_instance_valid(viejo):
+			if int(actual[1]) == 2:
+				_confeti(viejo.position, Vector2.UP, true, Color("e4f9ff"))
+			viejo.queue_free()
+		hielos.erase(index)
+		actual = []
+	if forma == 0:
+		return
+	if actual.is_empty():
+		var nodo := _efecto("efecto_tinta", 2, Vector3.ZERO, Vector2(1.6, 1.2), Color("a9dcf5"), 0.22, true) if forma == 2 else _efecto("mancha_suelo", 3, Vector3.ZERO, Vector2.ONE * 1.5, Color("6fb4e0"), 0.3, true)
+		hielos[index] = [nodo, forma]
+		actual = hielos[index]
+	(actual[0] as MeshInstance3D).position = a_3d(posicion, 0.5 if forma == 2 else 0.03)
+
+
+func _hojas_de(index: int, posicion: Vector2, prisa: bool) -> void:
+	## Con prisa de savia, suelta hojitas de papel verde mientras se mueve.
+	var antes: Array = hojas.get(index, [posicion, 0.0])
+	var espera: float = antes[1] - get_process_delta_time()
+	if prisa and posicion.distance_to(antes[0]) > 0.5 and espera <= 0.0:
+		_confeti(a_3d(posicion, 0.3), Vector2.UP, false, Color("a0df8e"))
+		espera = 0.3
+	hojas[index] = [posicion, espera]
+
+
+func _tinte_elemental(estado: Dictionary) -> Color:
+	var hielo: float = estado.hielo
+	if hielo == 0.0:
+		return Color("e4f9ff") * 1.3  # congelado: escarcha clara
+	if hielo > 0.0:
+		return Color("8cc6e9")
+	if estado.mojado:
+		return Color(0.8, 0.9, 1.05)
+	return Color.WHITE
 
 
 # --- Muerte que florece (D35): el recortable cae, el suelo se tiñe y brota vida ---
@@ -1231,13 +1340,78 @@ func _impactos(delta: float) -> void:
 	camara.v_offset = 0.09 * exp(-golpe_mesa * 14.0) * cos(golpe_mesa * 48.0) if golpe_mesa < 0.35 else 0.0
 
 
-func _borron(en: Vector3, pesado: bool) -> void:
+# --- Ataques elementales: la explosión de quemadura, la descarga, el vendaval y la salpicadura ---
+func _ataques_elementales() -> void:
+	for estallido in arena.fire_blasts:
+		if estallido.has("vista"):
+			continue
+		estallido["vista"] = true  # cada explosión se pinta una sola vez
+		var en := a_3d(estallido.position, 0.45)
+		_llama(a_3d(estallido.position, 0.0), arena.FIRE_BLAST_RADIUS * 2.0 * K)
+		_confeti(en, Vector2.UP, true, Color("ff9b58"))
+	if arena.splash_time > 0.0 and not salpicando and arena.fire_water != Vector2.INF:
+		var tam: float = arena.SPLASH_RADIUS * 2.0 * K
+		_efecto("efecto_tinta", 0, a_3d(arena.fire_water, tam * 0.275), Vector2.ONE * tam, Color("5bb8ec"), 0.6)  # la corona nace a ras de suelo
+		_efecto("mancha_suelo", 1, a_3d(arena.fire_water, 0.04), Vector2.ONE * tam * 0.6, Color("5bb8ec"), 1.4)
+	salpicando = arena.splash_time > 0.0
+	rayos.clear_surfaces()
+	vertices_arma.clear()
+	var trazos: Array = []  # [desde, hasta, ancho_px, color]: primero todo el contorno de tinta, luego el color encima
+	for arco in arena.lightning_arcs:  # rayo quebrado: grueso al salir, afilado al llegar
+		var desde: Vector2 = arco.from
+		var hasta: Vector2 = arco.to
+		if not arco.has("vista"):
+			arco["vista"] = true
+			_borron(a_3d(hasta, 0.45), false)  # fogonazo de papel que deja una estrella de tinta
+		var lado := (hasta - desde).normalized().orthogonal() * 10.0
+		var puntos := [desde, desde.lerp(hasta, 0.22) + lado, desde.lerp(hasta, 0.42) - lado * 0.6,
+			desde.lerp(hasta, 0.62) + lado * 0.8, desde.lerp(hasta, 0.82) - lado * 0.5, hasta]
+		var color := Color(0.55, 0.85, 1.0, float(arco.time) / arena.ELEMENT_FLASH_TIME)
+		for k in 5:
+			trazos.append([a_3d(puntos[k], 0.45), a_3d(puntos[k + 1], 0.45), lerpf(10.0, 2.0, k / 4.0), color])
+	if not arena.gale_flash.is_empty():  # un arco que se abre delante de Caelan
+		var vida: float = float(arena.gale_flash.time) / arena.ELEMENT_FLASH_TIME
+		var radio := lerpf(24.0, arena.GALE_REACH, 1.0 - vida)
+		var centro: Vector2 = arena.gale_flash.position
+		var angulo := float(arena.gale_flash.angle)
+		var color := Color(0.87, 0.98, 0.92, vida)
+		if not arena.gale_flash.has("vista"):
+			arena.gale_flash["vista"] = true
+			_confeti(a_3d(centro + Vector2.from_angle(angulo) * 40.0, 0.45), Vector2.from_angle(angulo), false, Color("d9cbb0"))  # recortes que vuelan
+		for j in 3:  # trazos de viento de grabado: un arco que acaba enroscándose
+			var r := radio * (0.62 + 0.19 * j)
+			var puntos: Array[Vector2] = []
+			for k in 11:
+				puntos.append(centro + Vector2.from_angle(lerpf(angulo - 0.75 + 0.18 * j, angulo + 0.4 + 0.12 * j, k / 10.0)) * r)
+			var fin := puntos[-1]
+			var giro := fin + (centro - fin).normalized() * 11.0
+			var inicio := (fin - giro).angle()
+			for k in range(1, 9):
+				puntos.append(giro + Vector2.from_angle(inicio + 0.75 * k) * 11.0 * (1.0 - k / 10.0))
+			for k in puntos.size() - 1:
+				var ancho := (1.5 + 5.0 * sin(PI * (k + 0.5) / (puntos.size() - 1))) * (1.0 - 0.2 * j)  # pincelada: fina en las puntas
+				trazos.append([a_3d(puntos[k], 0.45), a_3d(puntos[k + 1], 0.45), ancho, color])
+	for t in trazos:
+		_cinta(t[0], t[1], t[2] + 5.0, Color(Color("281820").srgb_to_linear(), t[3].a))  # los colores de vértice van en lineal
+	for t in trazos:
+		_cinta(t[0], t[1], t[2], t[3])
+	if vertices_arma.is_empty():
+		return
+	rayos.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for v in vertices_arma:
+		rayos.surface_set_color(v[1])
+		rayos.surface_add_vertex(v[0])
+	rayos.surface_end()
+
+
+func _borron(en: Vector3, pesado: bool, color := Color("2a1c22"), tam := 0.0) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://realtime/borron_tinta.gdshader")
 	m.set_shader_parameter("semilla", randf_range(0.0, 40.0))
 	m.set_shader_parameter("rayos", 9.0 if pesado else 7.0)
+	m.set_shader_parameter("tinta", color)
 	var q := QuadMesh.new()
-	q.size = Vector2.ONE * (1.25 if pesado else 0.85)
+	q.size = Vector2.ONE * (tam if tam > 0.0 else (1.25 if pesado else 0.85))
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
 	mi.material_override = m
@@ -1249,7 +1423,53 @@ func _borron(en: Vector3, pesado: bool) -> void:
 	t.tween_callback(mi.queue_free)
 
 
-func _confeti(en: Vector3, direccion: Vector2, pesado: bool) -> void:
+func _efecto(shader: String, forma: int, en: Vector3, tam: Vector2, color: Color, duracion: float, persistente := false) -> MeshInstance3D:
+	## Un efecto de tinta de `shader` (efecto_tinta mira a la cámara; mancha_suelo va tumbada en el suelo).
+	## Su `vida` va de 0 a 1 en `duracion`; si no es persistente, desaparece al acabar.
+	var m := ShaderMaterial.new()
+	m.shader = load("res://realtime/%s.gdshader" % shader)
+	m.set_shader_parameter("forma", forma)
+	m.set_shader_parameter("semilla", randf_range(0.0, 40.0))
+	m.set_shader_parameter("color", color)
+	var mi := MeshInstance3D.new()
+	if shader == "mancha_suelo":
+		var plano := PlaneMesh.new()
+		plano.size = tam
+		mi.mesh = plano
+	else:
+		var q := QuadMesh.new()
+		q.size = tam
+		mi.mesh = q
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = en
+	add_child(mi)
+	var t := mi.create_tween()
+	t.tween_method(func(v: float) -> void: m.set_shader_parameter("vida", v), 0.0, 1.0, duracion)
+	if not persistente:
+		t.tween_callback(mi.queue_free)
+	return mi
+
+
+func _llama(pie: Vector3, ancho: float) -> void:
+	## Una llama de tinta que brota del suelo en `pie`, de `ancho` en metros.
+	var m := ShaderMaterial.new()
+	m.shader = load("res://realtime/llama_tinta.gdshader")
+	m.set_shader_parameter("semilla", randf_range(0.0, 40.0))
+	var q := QuadMesh.new()
+	q.size = Vector2(ancho, ancho * 1.3)
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pie + Vector3(0.0, ancho * 0.55, 0.0)  # la base del bulbo queda a ras de suelo
+	add_child(mi)
+	var t := mi.create_tween()
+	t.tween_method(func(v: float) -> void: m.set_shader_parameter("vida", v), 0.0, 1.0, 0.55)
+	t.tween_callback(mi.queue_free)
+
+
+func _confeti(en: Vector3, direccion: Vector2, pesado: bool, tono := Color.TRANSPARENT) -> void:
 	## Recortes de papel y algún pétalo que saltan del golpe y caen girando.
 	var p := GPUParticles3D.new()
 	p.one_shot = true
@@ -1285,8 +1505,8 @@ func _confeti(en: Vector3, direccion: Vector2, pesado: bool) -> void:
 	colores.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
 	colores.set_color(0, PAPEL)
 	colores.set_offset(1, 0.7)
-	colores.set_color(1, MAGENTA)
-	colores.add_point(0.88, VORTICE)
+	colores.set_color(1, MAGENTA if tono.a == 0.0 else tono)
+	colores.add_point(0.88, VORTICE if tono.a == 0.0 else tono)  # con tono: ascuas o gotas del elemento
 	var gt := GradientTexture1D.new()
 	gt.gradient = colores
 	pm.color_initial_ramp = gt
@@ -1408,11 +1628,18 @@ func _dibujar_textos() -> void:
 			_rotulo(titulo, _en_pantalla(enemigo.position, cima) + Vector2(0, -10), Color("ffc49b"), 13)
 		if arena.exploration and enemigo.phase == "alert":
 			_rotulo("!", _en_pantalla(enemigo.position, cima + 30.0), Color("ffc49b"), 19)
+		var estado := EstadosElementales.de_enemigo(arena, index)
+		_dibujar_estados(estado, _en_pantalla(enemigo.position, cima) + Vector2(32, -2))  # a la derecha de la barra
+		if estado.mojado:
+			_goteo(_en_pantalla(enemigo.position, cima * 0.45), index)
+		if estado.prisa:
+			_zarcillos(_en_pantalla(enemigo.position, 0.0), index)
 		if arena._shows_heavy_interrupt(index):  # la misma grieta del 2D, sobre la cabeza
 			arena.lienzo = textos
 			arena._draw_interrupt_crack(_en_pantalla(enemigo.position, cima + 24.0) + Vector2(0, 71), arena._heavy_interrupt_strength(index))
 			arena.lienzo = arena
 	var cabeza := _en_pantalla(arena.player, 84.0)
+	_dibujar_estados(EstadosElementales.de_caelan(arena), cabeza + Vector2(26, -6))
 	if arena.parry_flash > 0.0:
 		_rotulo("¡PARRY!", cabeza, Color(1.0, 0.88, 0.60, clampf(arena.parry_flash / 0.20, 0.0, 1.0)), 17)
 	elif arena.combat.guard_break > 0.0:

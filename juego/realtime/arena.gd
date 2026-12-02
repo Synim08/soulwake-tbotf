@@ -1581,7 +1581,33 @@ func _toggle_pause() -> void:
 	hud.set_paused(paused)
 	_sync()
 
+## Solo en depuración (F9): lanza todos los efectos elementales alrededor de Caelan para verlos.
+## No hace daño; los estados mojado y helado sí ralentizan de verdad unos segundos.
+func _probar_efectos_elementales() -> void:
+	var cerca: Array[int] = []
+	for i in enemies.size():
+		if _enemy_in_zone(i) and _enemy_available(i):
+			cerca.append(i)
+	cerca.sort_custom(func(a: int, b: int) -> bool: return enemies[a].position.distance_to(player) < enemies[b].position.distance_to(player))
+	gale_flash = {"position": player, "angle": aim.angle(), "time": ELEMENT_FLASH_TIME}
+	if fire_water != Vector2.INF:
+		splash_time = 0.3
+	if cerca.is_empty():
+		return
+	var a: int = cerca[0]
+	fire_blasts.append({"position": enemies[a].position, "time": 0.28})
+	wet_enemies[a] = 4.0
+	lightning_arcs.append({"from": player, "to": enemies[a].position, "time": ELEMENT_FLASH_TIME})
+	if cerca.size() > 1:
+		var b: int = cerca[1]
+		lightning_arcs.append({"from": enemies[a].position, "to": enemies[b].position, "time": ELEMENT_FLASH_TIME})
+		chilled_enemies[b] = {"time": 1.0, "lock": 2.0, "rate": 0.0}
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if OS.is_debug_build() and event is InputEventKey and event.pressed and event.keycode == KEY_F9:
+		_probar_efectos_elementales()
+		return
 	if paused or combat.status != "active" or upgrade_pending() or spring_open or altar_open or event.is_echo():
 		return
 	if counter_style and event.is_action_pressed("guard"):
@@ -2823,24 +2849,6 @@ func _draw_fire_trial() -> void:
 		for offset in [Vector2(-11, 5), Vector2(-2, -6), Vector2(9, 6)]:
 			var tip: Vector2 = at + offset + Vector2(0, -11 if lit else -7)
 			lienzo.draw_line(at + offset, tip, Color("#ffd17a") if lit else Color("#9cac62"), 3.0, false)
-	if not gale_flash.is_empty():
-		var alpha := float(gale_flash.time) / ELEMENT_FLASH_TIME
-		var angle := float(gale_flash.angle)
-		lienzo.draw_arc(gale_flash.position, lerpf(24.0, GALE_REACH, 1.0 - alpha),
-			angle - 0.7, angle + 0.7, 24, Color(0.87, 0.98, 0.92, alpha), 3.0, true)
-	for arc in lightning_arcs:
-		var from: Vector2 = arc.from
-		var to: Vector2 = arc.to
-		var offset := (to - from).normalized().orthogonal() * 8.0
-		var points := PackedVector2Array([from, from.lerp(to, 0.32) + offset, from.lerp(to, 0.66) - offset, to])
-		lienzo.draw_polyline(points, Color(0.55, 0.85, 1.0, float(arc.time) / ELEMENT_FLASH_TIME), 3.0, true)
-	if splash_time > 0.0:
-		var alpha := splash_time / SPLASH_DURATION
-		lienzo.draw_arc(fire_water, lerpf(WATER_RADIUS, SPLASH_RADIUS, 1.0 - alpha), 0.0, TAU, 36, Color(0.65, 0.93, 1.0, alpha), 3.0)
-	for blast in fire_blasts:
-		var alpha := float(blast.time) / 0.28
-		lienzo.draw_arc(blast.position, lerpf(14.0, FIRE_BLAST_RADIUS, 1.0 - alpha), 0.0, TAU, 32,
-			Color(1.0, 0.57, 0.26, alpha), 4.0)
 
 
 func _solid_terrain() -> Array[Rect2]:
