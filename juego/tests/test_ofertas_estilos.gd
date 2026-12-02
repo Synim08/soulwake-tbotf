@@ -1,0 +1,71 @@
+extends SceneTree
+## Ofertas de mejoras por estilo (base, Contraataque, Guardián) desde la versión 6, sin guion elemental.
+
+const P = preload("res://realtime/run_progress.gd")
+const U = preload("res://realtime/run_upgrade.gd")
+const Store = preload("res://realtime/expedition_store.gd")
+const SEMILLAS := 200
+
+var checks := 0
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _check(condition: bool, label: String) -> void:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error(label)
+
+func _todas(choices: Array, counter: bool, guardian: bool) -> Array:
+	var ofertas := []
+	for semilla in SEMILLAS:
+		ofertas.append(P.offer(semilla, choices, counter, P.VERSION, false, guardian))
+	return ofertas
+
+func _nunca(ofertas: Array, ids: Array) -> bool:
+	for oferta in ofertas:
+		for id in oferta:
+			if ids.has(id):
+				return false
+	return true
+
+func _alguna(ofertas: Array, id: String) -> bool:
+	return ofertas.any(func(oferta: Array) -> bool: return oferta.has(id))
+
+func _run() -> void:
+	var guardian := _todas([], false, true)
+	var bien := true
+	for oferta in guardian:
+		bien = bien and oferta.size() == 2 and oferta[0] != oferta[1] and (U.GUARDIAN_NAMES.has(oferta[0]) or U.GUARDIAN_NAMES.has(oferta[1]))
+	_check(bien, "Guardián: dos mejoras distintas y una es propia")
+	_check(_nunca(guardian, U.COUNTER_NAMES.keys()), "Guardián nunca recibe mejoras de Contraataque")
+	var primeras := {}
+	for oferta in guardian:
+		primeras[oferta[0]] = true
+	_check(primeras.size() > 1, "Sin guion: la primera oferta del Guardián cambia con la semilla")
+	var counter := _todas([], true, false)
+	_check(_nunca(counter, U.GUARDIAN_NAMES.keys() + [U.STEADY_GUARD]), "Contraataque nunca recibe mejoras del Guardián ni Guardia firme")
+	var base := _todas([], false, false)
+	_check(_nunca(base, U.GUARDIAN_NAMES.keys() + U.COUNTER_NAMES.keys()), "El base no recibe mejoras de especialización")
+	for ofertas in [guardian, counter, base]:
+		_check(_nunca(ofertas, [U.EMBER_PULSE, U.EMBER_SPREAD, U.GALE_CUT]), "Sin fuente de elemento no salen las mejoras que dependen de él")
+	var con_fuego := _todas([U.GUARD_EMBERS], false, true)
+	_check(_alguna(con_fuego, U.EMBER_PULSE), "Con Escudo de ascuas ya se ofrece Pulso de ascuas")
+	_check(_nunca(con_fuego, [U.GUARD_EMBERS]), "Nunca se ofrece una mejora ya elegida")
+	_check(_alguna(_todas([U.WATER_PULSE], false, false), U.GALE_CUT), "Con agua ya se ofrece Corte de vendaval")
+	var v6 := []
+	for semilla in SEMILLAS:
+		v6.append(P.offer(semilla, [], false, P.STYLE_VERSION, false, true))
+	_check(_nunca(v6, [U.TIDE_WALL, U.FROST_SHIELD, U.WIND_WALL, U.SHIELD_BASH]), "Las expediciones de la versión 6 no reciben la tanda 2")
+	_check(_alguna(guardian, U.TIDE_WALL) and _alguna(guardian, U.SHIELD_BASH), "La versión 7 ofrece la tanda 2 al Guardián")
+	_check(_nunca(guardian, [U.FROST_SHIELD]) and _alguna(_todas([U.TIDE_WALL], false, true), U.FROST_SHIELD), "Escudo escarchado espera a tener agua")
+	_check(P.offer(19, [], true, 5) == ["ember_heavy", "savia_hunter"] and P.offer(19, [], false, 5) == ["light_edge", "quick_step"],
+		"Las versiones antiguas conservan sus ofertas")
+	var helada := {"v": 5, "xp": 0, "choices": [], "drops": [], "ice_trial": true}
+	var vacio: Array[int] = []
+	_check(Store._valid_progress(helada, 19, vacio, false), "Una expedición de la prueba del hielo guardada en la versión 5 sigue valiendo")
+	_check(U.display_name(U.GUARD_WAVE) == "Onda de guardia" and U.display_name(U.EMBER_HEAVY) == "Contraataque de brasas", "Nombres de todas las mejoras")
+	print("Ofertas por estilo: %d comprobaciones, %d fallos." % [checks, failures])
+	quit(1 if failures else 0)

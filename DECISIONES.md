@@ -280,6 +280,8 @@ Muestra V2 preparada en muestras/necrovortice-v2: exploración/diálogo, estado,
 
 ## D28 — escenario 2D pixel art e implementación pendiente
 
+> **Sustituida por D35** (2026-11-30): el escenario pasa a ser un diorama 3D con personajes y objetos en pixel art.
+
 Fecha: 2026-11-14. El usuario confirma que el escenario debe continuar siendo 2D con pixel art, como en el desarrollo actual, y pide explícitamente no implementar aún la propuesta visual.
 
 La muestra V2 orienta el aspecto de la HUD y los cuadros de texto. No supone sustituir el mundo jugable por la ilustración de concepto ni cambiar su dirección 2D/pixel art. La incorporación en Godot queda pendiente de una instrucción posterior del usuario. En esta actualización solo se registra la decisión; no se modifican código, recursos del juego, compilaciones ni guardados.
@@ -329,3 +331,37 @@ Afectados:
 - **D11:** la regla de «sin huida en combate» deja de aplicarse. En tiempo real se puede salir de la persecución.
 
 Pendiente: revisar la plantilla de especializaciones de D10 (Guardián/Duelista/Piromante) frente a las especializaciones del Guerrero en tiempo real, como Contraataque. Revisar también qué partes del piloto por turnos se retiran del proyecto.
+
+
+## D34 — prueba de vista diorama 3D sobre el combate
+
+Fecha: 2026-11-30. Estado: **en prueba** en la rama `prueba/estilo-25d`; no sustituye todavía a D28.
+
+El usuario quiere un estilo 2.5D que muestre la belleza de la muerte dando paso a la vida. Tras compartir el worldbuilding de Project Ascension, la dirección es: Necrovórtice vital y luminoso, bosque claro y agradable con el toque sombrío de la Gran Guerra. Se compararon dos muestras pulidas del Claro: diorama 3D con sprites pixel art (`muestras/claro-hd2d`) y su equivalente en 2D (`muestras/claro-2d`). El usuario eligió **seguir con el 3D** y pidió conservar las muestras 2D como alternativa.
+
+Se acordó también que la exportación web deja de ser requisito: se puede usar Forward+.
+
+Alcance de la prueba, según [ESTUDIO-COMBATE-3D.md](ESTUDIO-COMBATE-3D.md): las reglas de `arena.gd` siguen en 2D y una vista 3D las representa. Pasos 0–1: Forward+ y el Claro en 3D con Caelan y slimes, con un interruptor 2D/3D. Si el usuario lo aprueba jugando, D28 se sustituirá por una decisión definitiva.
+
+
+## D35 — diorama 3D con pixel art como estilo del juego
+
+Fecha: 2026-11-30. Estado: **vigente**. Sustituye a D28 y cierra la prueba de D34.
+
+El usuario jugó la vista 3D (pasos 0–3 de [ESTUDIO-COMBATE-3D.md](ESTUDIO-COMBATE-3D.md)) y confirmó que se ve bien, incluidas la cámara que sigue a Caelan y la lectura de los avisos en perspectiva.
+
+Decisión: el escenario del juego es un **diorama 3D** con personajes, enemigos y objetos pequeños en **pixel art** (sprites que miran a la cámara), luz de día, sombras reales y desenfoque de maqueta. Las reglas del combate siguen en 2D (`arena.gd`) y `vista_3d.gd` las representa. El renderizador es Forward+; la exportación web deja de ser requisito.
+
+Dirección artística (worldbuilding de Project Ascension): el Necrovórtice es energía vital y luminosa; el Sendero es un bosque claro y agradable con el toque sombrío de la Gran Guerra (restos oxidados, ceniza, tumbas de las que sube el Vórtice). Lo oscuro y caótico queda para los Desgarraalmas.
+
+Se conservan como referencia y alternativa las muestras 2D (`muestras/claro-2d`, `muestras/estilo-25d`) y la vista 2D del juego (F3). Siguiente paso: salas del Sendero en 3D (paso 4).
+
+
+## D36 — retirar el piloto por turnos y la versión 0.2
+
+Fecha: 2026-12-01. Petición del usuario: comprobar qué necesita hoy el proyecto y eliminar el resto. Resuelve el pendiente de D33.
+
+- **Se retira:** el piloto por turnos 0.3–0.5 (`scenes/expedition.tscn`, `scripts/expedition*.gd`, la HUD adaptada y sus autoloads), la versión incremental 0.2 (`scenes/main.tscn`, `scripts/` restantes, `data/`), los dibujos sueltos de `assets/` que solo usaban esas versiones y sus pruebas (`test_core`, `test_persistence`, `test_builds`, `test_expedition`, `test_expedition_store`, `test_variations`, `test_hud_integration`).
+- **Se conserva:** lo único que la campaña en tiempo real tomaba del piloto era la escritura atómica con respaldo del guardado. Ahora vive entera en `realtime/expedition_store.gd`. La ranura `user://soulwake_realtime_slot_v1.json` y su formato no cambian.
+- **El pueblo** deja de usar el mapa por casillas del piloto: `realtime/pueblo.gd` lleva el movimiento libre y las interacciones, y `realtime/pueblo_3d.gd` lo dibuja como maqueta (D35).
+- Las compilaciones antiguas, donde se conserven, están en `compilaciones/expediciones-0.5/` (fuera de git); las nuevas se exportan a `compilaciones/soulwake-0.6/`. El código queda en el historial de git (commit `7579a61` y anteriores).

@@ -2,8 +2,11 @@ extends Control
 
 const Route = preload("res://realtime/exploration.tscn")
 const Store = preload("res://realtime/expedition_store.gd")
-const World = preload("res://scripts/expedition_world.gd")
-const VillageRules = preload("res://scripts/expedition_rules.gd")
+const Pueblo = preload("res://realtime/pueblo.gd")
+const Pueblo3D = preload("res://realtime/pueblo_3d.gd")
+const Encuadre = preload("res://realtime/encuadre.gd")
+const EstiloTinta = preload("res://hud/estilo_tinta.gd")
+const TintaTransicion = preload("res://realtime/tinta_transicion.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
@@ -11,7 +14,6 @@ const ForestRoom = preload("res://realtime/forest_room.gd")
 const BranchLayout = preload("res://realtime/branch_layout.gd")
 const EntryLayout = preload("res://realtime/entry_layout.gd")
 const RunProgress = preload("res://realtime/run_progress.gd")
-const BODY = preload("res://hud/assets/fonts/AtkinsonHyperlegible-Regular.ttf")
 const DISPLAY = preload("res://hud/assets/fonts/PixelifySans-Variable.ttf")
 const INK := Color("eee4cc")
 const GOLD := Color("edca89")
@@ -20,13 +22,14 @@ const MUTED := Color("b1beae")
 var store: Store
 var state: Dictionary = {}
 var route
-var world
+var pueblo: Pueblo  # el pueblo en tiempo real: Caelan, las casas y los carteles
 var village: Control
 var bank_label: Label
 var result_label: Label
 var notice_label: Label
 var depart_button: Button
 var counter_toggle: CheckButton
+var guardian_toggle: CheckButton
 var botica_button: Button
 var botica_menu: ColorRect
 var botica_note: Label
@@ -37,12 +40,17 @@ var notice := ""
 var blocked := false
 var returning := false
 var slope_test_visible := false
+## Las Laderas quedan fuera de las expediciones mientras se termina el bosque (D35).
+var ascent_in_expeditions := false
 var generate_sendero := true
 var paired_spitters_enabled := true
 var enemy_prototypes_enabled := true
 var ice_trial_enabled := true
 var weaver_trial_enabled := true
 var layout_rng := RandomNumberGenerator.new()
+var pueblo_3d: Node3D  # el pueblo como maqueta (D35)
+var tinta_en_curso: Node  # la transición de tinta mientras dura
+var madera_por_llegar := 0  # la madera traída de la expedición, que vuela al almacén al volver
 
 func _ready() -> void:
 	layout_rng.randomize()
@@ -58,9 +66,20 @@ func _ready() -> void:
 	if state.is_empty():
 		blocked = not notice.is_empty()
 		state = Store.fresh()
-	slope_test_visible = slope_test_visible or OS.has_feature("editor") or OS.get_cmdline_user_args().has("--test-slope")
+	slope_test_visible = slope_test_visible or OS.get_cmdline_user_args().has("--test-slope")  # ya no aparece en el editor
 	_build_village()
 	_sync_village()
+	_mostrar_pueblo_3d(true)
+
+func _mostrar_pueblo_3d(activo: bool) -> void:
+	## La maqueta del pueblo existe solo mientras se ve el pueblo: dos entornos 3D a la vez chocarían.
+	if OS.get_cmdline_user_args().has("--test-mode"):
+		return
+	if activo and not is_instance_valid(pueblo_3d):
+		pueblo_3d = Pueblo3D.new(pueblo)
+		add_child(pueblo_3d)
+	elif not activo and is_instance_valid(pueblo_3d):
+		pueblo_3d.queue_free()
 
 func _build_village() -> void:
 	village = Control.new()
@@ -68,85 +87,89 @@ func _build_village() -> void:
 	add_child(village)
 	village.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var skin := Theme.new()
-	skin.default_font = BODY
+	skin.default_font = DISPLAY  # la letra pixel de la HUD
 	skin.default_font_size = 18
 	skin.set_color("font_color", "Label", INK)
 	skin.set_color("font_color", "Button", INK)
-	skin.set_stylebox("normal", "Button", _surface("253c32", "aa8e62"))
-	skin.set_stylebox("hover", "Button", _surface("365244", "edca89"))
-	skin.set_stylebox("pressed", "Button", _surface("182d26", "edca89"))
-	skin.set_stylebox("disabled", "Button", _surface("202c26", "596354"))
+	# paneles y botones son salpicaduras de tinta, como la HUD (hud/estilo_tinta.gd)
+	var estados := {"normal": Color.WHITE, "hover": Color(1.5, 1.35, 1.4), "pressed": Color(0.75, 0.75, 0.8), "disabled": Color(0.7, 0.7, 0.7, 0.85)}
+	estados["focus"] = Color(1.6, 1.45, 1.5, 0.5)  # el foco aclara la pieza, sin marco
+	for tipo in ["Button", "CheckButton"]:  # dentro de un panel: aguada sin filo de papel
+		for estado in estados:
+			skin.set_stylebox(estado, tipo, EstiloTinta.new(estados[estado], true))
+	skin.set_stylebox("panel", "Panel", EstiloTinta.new())
 	village.theme = skin
 
-	var background := ColorRect.new()
-	background.color = Color("111e1a")
-	village.add_child(background)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	world = World.new()
-	world.name = "VillageMap"
-	world.village_preview = VillageRules.fresh()
-	world.slope_test_visible = slope_test_visible
-	world.interact.connect(func(target: String):
+	pueblo = Pueblo.new()
+	pueblo.name = "Pueblo"
+	pueblo.slope_test_visible = slope_test_visible
+	pueblo.interact.connect(func(target: String):
 		if target == "depart":
-			depart()
+			_con_tinta(depart)
 		elif target == "slope_test":
-			start_slope_test()
+			_con_tinta(start_slope_test)
 		elif target == "projects":
 			_open_botica())
-	village.add_child(world)
-	world.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	world.offset_left = 24
-	world.offset_top = 119
-	world.offset_right = -24
-	world.offset_bottom = -162
+	village.add_child(pueblo)
 
-	var header := _label("Pueblo", 36, GOLD)
+	for marco in [Rect2(36, 30, 372, 62), Rect2(816, 32, 300, 38)]:  # el título y el almacén, legibles sobre la maqueta
+		var placa := Panel.new()
+		placa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(placa, marco)
+	var header := _label("Pueblo", 28, GOLD)
 	header.add_theme_font_override("font", DISPLAY)
-	_place(header, Rect2(44, 33, 520, 48))
-	bank_label = _label("", 21, INK)
+	_place(header, Rect2(48, 30, 340, 36))
+	bank_label = _label("", 17, INK)
 	bank_label.name = "Bank"
 	bank_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_place(bank_label, Rect2(630, 38, 478, 36))
-	var instruction := _label("WASD / flechas para caminar · E para interactuar", 16, MUTED)
-	_place(instruction, Rect2(44, 76, 820, 26))
+	_place(bank_label, Rect2(824, 37, 284, 28))
+	var instruction := _label("WASD / flechas para caminar · E para interactuar", 13, MUTED)
+	_place(instruction, Rect2(48, 66, 360, 20))
 
 	var footer := Panel.new()
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	footer.add_theme_stylebox_override("panel", _surface("182a23", "655a44"))
-	_place(footer, Rect2(38, 623, 1076, 108))
-	result_label = _label("", 21, INK)
-	_place(result_label, Rect2(62, 637, 700, 29))
-	notice_label = _label("", 17, MUTED)
+	_place(footer, Rect2(36, 656, 600, 66))
+	result_label = _label("", 17, INK)
+	_place(result_label, Rect2(48, 660, 576, 24))
+	notice_label = _label("", 13, MUTED)
 	notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place(notice_label, Rect2(62, 670, 690, 49))
+	_place(notice_label, Rect2(48, 686, 576, 34))
 	depart_button = Button.new()
 	depart_button.name = "Depart"
-	depart_button.pressed.connect(depart)
-	_place(depart_button, Rect2(805, 653, 281, 48))
+	depart_button.pressed.connect(func(): _con_tinta(depart))
+	_place(depart_button, Rect2(880, 672, 236, 42))
 	counter_toggle = CheckButton.new()
 	counter_toggle.name = "CounterStyle"
 	counter_toggle.text = "Contraataque · prueba"
 	counter_toggle.tooltip_text = "Reemplaza el bloqueo por un parry e incluye mejoras de contraataque."
-	_place(counter_toggle, Rect2(805, 580, 281, 38))
+	_place(counter_toggle, Rect2(880, 570, 236, 32))  # separado del botón: dos manchas pegadas se pisan
+	guardian_toggle = CheckButton.new()
+	guardian_toggle.name = "GuardianStyle"
+	guardian_toggle.text = "Guardián · prueba"
+	guardian_toggle.tooltip_text = "El bloqueo para todo el daño en todas direcciones, pero cada golpe parado cuesta estamina."
+	_place(guardian_toggle, Rect2(880, 474, 236, 32))  # más arriba: las manchas de tinta no se tocan
+	# Sin ninguno de los dos, el Guerrero base; son excluyentes.
+	counter_toggle.toggled.connect(func(on: bool) -> void: if on: guardian_toggle.button_pressed = false)
+	guardian_toggle.toggled.connect(func(on: bool) -> void: if on: counter_toggle.button_pressed = false)
 	botica_button = Button.new()
 	botica_button.name = "Apothecary"
 	botica_button.text = "Botica de campaña"
 	botica_button.pressed.connect(_open_botica)
-	_place(botica_button, Rect2(852, 76, 256, 38))
+	_place(botica_button, Rect2(892, 110, 224, 34))
+	for suelto: Control in [botica_button, counter_toggle, guardian_toggle, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
+		for estado in estados:
+			suelto.add_theme_stylebox_override(estado, EstiloTinta.new(estados[estado]))
 	_build_botica_menu()
 	depart_button.grab_focus()
 
 func _build_botica_menu() -> void:
 	botica_menu = ColorRect.new()
-	botica_menu.color = Color(0.04, 0.09, 0.07, 0.86)
+	botica_menu.color = Color(0.06, 0.05, 0.045, 0.76)
 	village.add_child(botica_menu)
 	botica_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel", _surface("182a23", "aa8e62"))
 	botica_menu.add_child(panel)
-	panel.position = Vector2(316, 202)
-	panel.size = Vector2(520, 364)
+	Encuadre.anclar(panel, Rect2(316, 202, 520, 364))
 	var title := _label("Botica de campaña", 34, GOLD)
 	title.add_theme_font_override("font", DISPLAY)
 	_place_botica(panel, title, Rect2(32, 24, 456, 42))
@@ -179,7 +202,8 @@ func _open_botica() -> void:
 	if is_instance_valid(route):
 		return
 	botica_menu.show()
-	world.enabled = false
+	preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
+	pueblo.enabled = false
 	_sync_village()
 	var button: Button = kit_buttons[state.potion_kit] if state.botica else build_button
 	var focused := botica_back if button.disabled else button
@@ -187,7 +211,7 @@ func _open_botica() -> void:
 
 func _close_botica() -> void:
 	botica_menu.hide()
-	world.enabled = true
+	pueblo.enabled = true
 	_sync_village()
 	botica_button.grab_focus()
 
@@ -208,6 +232,19 @@ func rebuild_botica() -> bool:
 	var saved := _commit(candidate)
 	if saved:
 		notice = ""
+	if saved and botica_menu.visible and is_instance_valid(pueblo_3d):
+		# que se vea la botica levantarse: menú y HUD se apartan mientras la cámara se acerca a la
+		# casa, y al acabar vuelven con las pociones
+		botica_menu.hide()
+		_sync_village()
+		pueblo.enabled = false
+		var fuera := create_tween()
+		fuera.tween_property(village, "modulate:a", 0.0, 0.25)
+		pueblo_3d.obra_terminada.connect(func():
+			var dentro := create_tween()
+			dentro.tween_property(village, "modulate:a", 1.0, 0.25)
+			_open_botica(), CONNECT_ONE_SHOT)
+		return saved
 	_sync_village()
 	if saved and botica_menu.visible:
 		kit_buttons[state.potion_kit].grab_focus()
@@ -224,14 +261,6 @@ func select_kit(kit: String) -> bool:
 	_sync_village()
 	return saved
 
-func _surface(fill: String, border: String) -> StyleBoxFlat:
-	var surface := StyleBoxFlat.new()
-	surface.bg_color = Color(fill)
-	surface.border_color = Color(border)
-	surface.set_border_width_all(2)
-	surface.set_corner_radius_all(5)
-	return surface
-
 func _label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -242,8 +271,7 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 
 func _place(control: Control, rect: Rect2) -> void:
 	village.add_child(control)
-	control.position = rect.position
-	control.size = rect.size
+	Encuadre.anclar(control, rect)  # pegada a su lado de la pantalla, sea cual sea la proporción
 
 func _sync_village() -> void:
 	bank_label.text = "Almacén · %d madera" % int(state.bank)
@@ -267,8 +295,10 @@ func _sync_village() -> void:
 	depart_button.disabled = blocked or botica_menu.visible
 	counter_toggle.visible = generate_sendero and not active
 	counter_toggle.disabled = blocked or botica_menu.visible
-	world.village_preview.campaign.botica = state.botica
-	world.refresh()
+	guardian_toggle.visible = counter_toggle.visible
+	guardian_toggle.disabled = counter_toggle.disabled
+	pueblo.botica = state.botica
+	pueblo.refresh()
 	botica_button.text = "Botica · " + Kits.KITS[state.potion_kit].name if state.botica else "Botica de campaña"
 	build_button.visible = not state.botica
 	build_button.disabled = not _can_prepare() or int(state.bank) < Kits.BOTICA_COST
@@ -332,6 +362,7 @@ func depart() -> void:
 			if ice_trial_enabled and not state.get("ice_trial_used", false):
 				next.run_progress.ice_trial = true
 			next.counter_style = counter_toggle.button_pressed
+			next.guardian_style = guardian_toggle.button_pressed
 		next.zone = next.Zones.ENTRY
 		next.spitter_enabled = true
 		next.trial_enabled = true
@@ -354,6 +385,7 @@ func depart() -> void:
 		next.sendero_events = state.active_run.get("sendero_events", {})
 		next.run_progress = state.active_run.get("run_progress", {})
 		next.counter_style = state.active_run.get("counter_style", false)
+		next.guardian_style = state.active_run.get("guardian_style", false)
 	add_child(next)
 	if state.active_run.is_empty():
 		var candidate := state.duplicate(true)
@@ -395,11 +427,13 @@ func start_slope_test() -> void:
 
 func _open_route(next: Node2D) -> void:
 	route = next
+	route.ascent_gate_open = ascent_in_expeditions or route.ascent_practice
 	route.route_changed.connect(_on_route_changed)
 	route.heavy_hint_seen = state.get("heavy_hint_seen", false)
 	route.heavy_hint_requested.connect(_show_heavy_hint)
-	world.enabled = false
+	pueblo.enabled = false
 	village.hide()
+	_mostrar_pueblo_3d(false)
 
 func _show_heavy_hint() -> void:
 	if state.get("heavy_hint_seen", false):
@@ -458,21 +492,116 @@ func _on_route_changed() -> void:
 func _schedule_return() -> void:
 	returning = true
 	if route.is_falling():
-		get_tree().create_timer(route.FALL_VISUAL_DURATION).timeout.connect(_return_to_village)
+		get_tree().create_timer(route.FALL_VISUAL_DURATION).timeout.connect(_con_tinta.bind(_return_to_village))
 	else:
-		_return_to_village.call_deferred()
+		_con_tinta.call_deferred(_return_to_village)
 
 func _return_to_village() -> void:
+	var resultado: Dictionary = state.get("last_result", {})
+	madera_por_llegar = int(resultado.get("wood", 0)) if resultado.get("outcome", "") != "lost" else 0
 	if is_instance_valid(route):
 		remove_child(route)
 		route.queue_free()
 	route = null
 	returning = false
 	village.show()
-	world.enabled = true
-	world.refresh()
+	_mostrar_pueblo_3d(true)
+	pueblo.enabled = true
+	pueblo.refresh()
 	_sync_village()
 	depart_button.grab_focus()
+
+## Cambio entre el pueblo y la expedición con tinta que inunda (tinta_transicion.gd): la gota cae
+## sobre Caelan y cubre la pantalla, debajo se hace el cambio (montar la expedición cuesta casi un
+## segundo, que así no se ve) y la tinta se seca sobre la escena nueva. Mientras se seca, la ruta
+## espera quieta. En las pruebas el cambio es inmediato.
+func _con_tinta(cambio: Callable) -> void:
+	if OS.get_cmdline_user_args().has("--test-mode"):
+		cambio.call()
+		return
+	if is_instance_valid(tinta_en_curso):
+		return  # ya hay un cambio en marcha (p. ej., dos pulsaciones de «Iniciar expedición»)
+	var tinta := TintaTransicion.new()
+	tinta.origen = _caelan_en_pantalla()
+	tinta_en_curso = tinta
+	add_child(tinta)
+	pueblo.enabled = false
+	tinta.cubierta.connect(func():
+		cambio.call()
+		if is_instance_valid(route):
+			route.process_mode = Node.PROCESS_MODE_DISABLED
+			if is_instance_valid(route.vista):  # la maqueta sí se monta: la sala se construye en su _process
+				route.vista.process_mode = Node.PROCESS_MODE_ALWAYS
+		else:
+			pueblo.enabled = false)
+	tinta.terminada.connect(func():
+		if is_instance_valid(route):
+			route.process_mode = Node.PROCESS_MODE_INHERIT
+			if is_instance_valid(route.vista):
+				route.vista.process_mode = Node.PROCESS_MODE_INHERIT
+		else:
+			pueblo.enabled = not botica_menu.visible
+			if madera_por_llegar > 0:
+				_madera_al_almacen(madera_por_llegar)
+				madera_por_llegar = 0)
+
+## Al volver con madera, los trozos saltan de Caelan al almacén y el contador sube uno a uno.
+func _madera_al_almacen(cantidad: int) -> void:
+	var capa := CanvasLayer.new()
+	capa.layer = 10
+	add_child(capa)
+	var desde := _caelan_en_pantalla()
+	var hasta := bank_label.get_global_rect()
+	hasta = Rect2(hasta.end.x - 60.0, hasta.position.y, 40.0, hasta.size.y)  # sobre la cifra
+	var final := int(state.bank)
+	var trozos := mini(cantidad, 12)  # con mucha madera, cada trozo vale por varios
+	var contados := 0
+	bank_label.text = "Almacén · %d madera" % (final - cantidad)
+	bank_label.pivot_offset = bank_label.size / 2.0
+	var vuelo := create_tween().set_parallel()
+	for i in trozos:
+		var trozo := Panel.new()
+		var estilo := StyleBoxFlat.new()
+		estilo.bg_color = Color("a8743f")  # madera, con contorno de tinta y filo de papel como los recortables
+		estilo.border_color = Color("281820")
+		estilo.set_border_width_all(2)
+		estilo.shadow_color = Color("d9cbb0")
+		estilo.shadow_size = 2
+		trozo.add_theme_stylebox_override("panel", estilo)
+		trozo.size = Vector2(26, 13)
+		trozo.pivot_offset = trozo.size / 2.0
+		trozo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		trozo.visible = false
+		capa.add_child(trozo)
+		var llegada := hasta.get_center() + Vector2(randf_range(-10, 10), randf_range(-4, 4))
+		var cima := (desde + llegada) / 2.0 + Vector2(randf_range(-60, 60), -180.0)  # sube en arco
+		var giro := randf_range(-2.5, 2.5) * TAU
+		var suma := ceili(float(cantidad - contados) / (trozos - i))  # lo que aporta este trozo
+		contados += suma
+		var hasta_ahora := contados
+		vuelo.tween_callback(trozo.show).set_delay(0.09 * i)
+		vuelo.tween_method(func(k: float):
+			trozo.position = desde.lerp(cima, k).lerp(cima.lerp(llegada, k), k) - trozo.pivot_offset
+			trozo.rotation = giro * k
+			trozo.scale = Vector2.ONE * lerpf(1.3, 0.8, k), 0.0, 1.0, 0.55) 			.set_delay(0.09 * i).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		vuelo.tween_callback(func():
+			trozo.queue_free()
+			preload("res://realtime/sonido.gd").tocar(self, "madera", -20.0, 0.12)
+			bank_label.text = "Almacén · %d madera" % (final - cantidad + hasta_ahora)
+			var pulso := create_tween()
+			pulso.tween_property(bank_label, "scale", Vector2.ONE * 1.12, 0.06)
+			pulso.tween_property(bank_label, "scale", Vector2.ONE, 0.12)).set_delay(0.09 * i + 0.55)
+	vuelo.chain().tween_callback(capa.queue_free)
+
+## Dónde está Caelan en la pantalla ahora mismo: en la maqueta de la ruta o en la del pueblo.
+func _caelan_en_pantalla() -> Vector2:
+	if is_instance_valid(route) and is_instance_valid(route.vista):
+		return route.vista.camara.unproject_position(route.vista.a_3d(route.player, 0.5))
+	if is_instance_valid(route):
+		return route.player
+	if is_instance_valid(pueblo_3d):
+		return pueblo_3d.camara.unproject_position(pueblo_3d.a_3d(pueblo.at, 0.5))
+	return get_viewport().get_visible_rect().size / 2.0
 
 func _notification(what: int) -> void:
 	if state.is_empty():

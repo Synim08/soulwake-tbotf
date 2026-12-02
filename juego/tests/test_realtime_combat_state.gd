@@ -17,6 +17,7 @@ func _check(condition: bool, detail: String) -> void:
 func _run() -> void:
 	_attacks_and_recovery()
 	_guard_and_damage()
+	_full_guard()
 	_potion_recharge()
 	_mana()
 	_save_and_end_states()
@@ -53,12 +54,12 @@ func _attacks_and_recovery() -> void:
 func _guard_and_damage() -> void:
 	var state := CombatState.new()
 	var hit: Dictionary = state.receive_hit(12, 18.0, true)
-	_check(hit.blocked and not hit.broken and hit.damage == 5 and state.stamina == CombatState.STAMINA_MAX - 18.0,
+	_check(hit.blocked and not hit.broken and hit.damage == 5 and is_equal_approx(state.stamina, CombatState.STAMINA_MAX - 18.0 * CombatState.BLOCK_STAMINA_RATIO),
 		"Un bloqueo pagado reduce daño y descuenta el coste del impacto.")
 	hit = state.receive_hit(12, 35.0, true)
-	_check(hit.blocked and state.stamina == CombatState.STAMINA_MAX - 18.0 - 35.0,
+	_check(hit.blocked and is_equal_approx(state.stamina, CombatState.STAMINA_MAX - (18.0 + 35.0) * CombatState.BLOCK_STAMINA_RATIO),
 		"Bloquear no concede invulnerabilidad contra el siguiente golpe.")
-	state.stamina = 20.0
+	state.stamina = 12.0
 	hit = state.receive_hit(12, 20.0, true)
 	_check(hit.broken and hit.blocked and hit.damage == 5 and state.stamina == 0.0 and state.guard_break > 0.0,
 		"El impacto que agota exactamente la estamina conserva el bloqueo y rompe la guardia.")
@@ -74,6 +75,16 @@ func _guard_and_damage() -> void:
 		"La curación concentrada aplica el 35 % de la vida máxima al finalizar, redondeado a PV enteros.")
 	state.tick(CombatState.GUARD_BREAK_TIME + 0.05)
 	_check(state.guard_break == 0.0 and state.can_block(), "Tras la rotura se recupera el bloqueo.")
+
+func _full_guard() -> void:
+	var state := CombatState.new()
+	var hit: Dictionary = state.receive_hit(12, 18.0, true, true)
+	_check(hit.blocked and hit.damage == 0 and state.hp == state.max_hp() and is_equal_approx(state.stamina, CombatState.STAMINA_MAX - 18.0 * CombatState.BLOCK_STAMINA_RATIO),
+		"Guardián: el bloqueo para todo el daño y cuesta estamina.")
+	state.stamina = 12.0
+	hit = state.receive_hit(12, 20.0, true, true)
+	_check(hit.broken and hit.damage == 0 and state.hp == state.max_hp() and state.guard_break > 0.0,
+		"Guardián: el golpe que rompe la guardia también queda parado.")
 
 func _potion_recharge() -> void:
 	var state := CombatState.new()

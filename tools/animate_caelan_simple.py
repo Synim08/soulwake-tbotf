@@ -10,8 +10,8 @@ green, green_light = '#24534a', '#4a7a65'
 linen, leather, pants, gold = '#dbc296', '#875c3e', '#4a3730', '#c29a53'
 ROOT = Path(__file__).resolve().parents[1] / "juego/realtime"
 ATLAS_DIR = ROOT / "assets/caelan_simple"
-FRAME_OFFSET = (11, 5)
-DRAW_SIZE = (41, 58)
+SCALE = 2  # whole-pixel upscale: every design pixel is 2 × 2, so no pixel looks thicker than its neighbour
+TOP_ROW = 0  # rows 0..31 fit the 64 px cell exactly (hair reaches row 0 at the top of a running stride)
 
 # The authored hand positions use the same frame order as the combat clips.
 ATTACK_HANDS = {
@@ -26,6 +26,16 @@ ACTION_HANDS = {
     "drink": [(12,23),(14,21),(15,17),(17,13),(17,12),(15,18),(12,23)],
     "pulse": [(12,23),(10,19),(22,17),(21,19),(13,23)],
     "hurt": [(12,23),(9,18),(10,21),(12,23)],
+}
+# Upper-body lean per frame, in design pixels toward the facing (negative = back).
+# Side views shift the torso; front/back views dip it one pixel instead.
+LEAN = {
+    "light_first": [0,-1,1,1,0,0],
+    "light_second": [0,-1,0,1,1,0,0],
+    "heavy": [0,-1,-1,-1,2,1,1,0],
+    "pulse": [0,-1,1,1,0],
+    "hurt": [0,-2,-1,0],
+    "guard_break": [0,-1,-2,-1,0,0],
 }
 MOVEMENT_FRAMES = {
     "start": (0, 7, 0),
@@ -46,20 +56,24 @@ def sprite(facing, frame, action):
     image = Image.new('RGBA', (24, 34))
     draw = ImageDraw.Draw(image)
     rise = (0, 1, 2, 1)[stride % 4] if running else (0, 0, 1, 1)[frame % 4]
+    lean = LEAN[action][frame] if action in LEAN else 0
+    dx = lean if side else 0
+    if lean and not side:
+        rise -= 1
     def shape(points, color, border=ink):
         draw.polygon(points, fill=color, outline=border)
     def upper(points, color, border=ink):
-        shape([(x, y-rise) for x,y in points], color, border)
+        shape([(x+dx, y-rise) for x,y in points], color, border)
     def action_arm(shoulder, target):
         x, y = target
         elbow = ((shoulder[0]+x)//2, (shoulder[1]+y)//2+1)
-        path = [(a, b-rise) for a,b in (shoulder, elbow, target)]
+        path = [(a+dx, b-rise) for a,b in (shoulder, elbow, target)]
         draw.line(path, fill=ink, width=5)
         draw.line(path, fill=linen, width=3)
         upper([(x-1,y-1),(x+1,y-1),(x+1,y+1),(x-1,y+1)],skin)
         if action == "drink" and frame in (2, 3, 4):
-            draw.rectangle((x,y-3-rise,x+2,y+1-rise),fill="#a45545",outline=ink)
-            draw.point((x+1,y-3-rise),fill=gold)
+            draw.rectangle((x+dx,y-3-rise,x+2+dx,y+1-rise),fill="#a45545",outline=ink)
+            draw.point((x+1+dx,y-3-rise),fill=gold)
     def side_leg(hip, knee, foot, near):
         hx,hy=hip; kx,ky=knee; fx,fy=foot
         shape([(hx-2,hy),(hx+2,hy),(kx+2,ky),(fx+1,fy-2),
@@ -92,10 +106,11 @@ def sprite(facing, frame, action):
         upper([(6,8),(7,5),(9,4),(9,3),(12,3),(13,2),(17,3),(19,5),
                (20,8),(17,10),(17,8),(14,10),(12,9),(11,12),(8,12),(7,10)],hair)
         upper([(8,6),(11,4),(16,4),(18,6),(14,5),(11,6),(9,8)],hair_light,None)
-        draw.point((17,10-rise),fill=ink)
+        draw.point((17+dx,10-rise),fill=ink)
         if hand:
             action_arm((12,17), hand)
         grip = hand or (hand_x, wrist_y)
+        grip = (grip[0]+dx, grip[1])
         image = finish(image, action, frame)
         if facing == "left":
             image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
@@ -152,7 +167,7 @@ def finish(image, action, frame):
     return canvas
 
 def main():
-    template = (ROOT/"caelan_frames.tres").read_text()
+    template = (ROOT/"caelan_simple_frames.tres").read_text(encoding="utf-8")
     regions = dict(re.findall(r'id="(frame_\d+_\d+)"\]\s*atlas = [^\n]+\nregion = Rect2\((\d+, \d+), 64, 64\)',template))
     clips = re.findall(r'"frames":\s*\[(.*?)\]\s*,\s*"loop":.*?"name": &"([^"]+)"',template,re.S)
     atlas = Image.new("RGBA",(1024,2176))
@@ -163,21 +178,20 @@ def main():
         for index, frame_id in enumerate(re.findall(r'SubResource\("(frame_\d+_\d+)"\)',clip)):
             frame, (hand_x,hand_y) = sprite(facing,index,action)
             frame_x,frame_y = map(int,regions[frame_id].split(", "))
-            width = round(DRAW_SIZE[0]*frame.width/24)
-            offset_x = (64-width)//2 if frame.width != 24 else FRAME_OFFSET[0]
-            atlas.alpha_composite(frame.resize((width,DRAW_SIZE[1]),Image.Resampling.NEAREST),
-                                  (frame_x+offset_x,frame_y+FRAME_OFFSET[1]))
-            gx = int(FRAME_OFFSET[0]+(hand_x+.5)*DRAW_SIZE[0]/24)
-            gy = int(FRAME_OFFSET[1]+(hand_y+.5)*DRAW_SIZE[1]/34)
+            frame = frame.crop((0, TOP_ROW, frame.width, TOP_ROW+32))
+            if frame.width > 32:  # the lying fall pose: keep only the figure, centred
+                box = frame.getbbox()
+                frame = frame.crop(((box[0]+box[2])//2-16, 0, (box[0]+box[2])//2+16, 32))
+            offset_x = (64-frame.width*SCALE)//2
+            atlas.alpha_composite(frame.resize((frame.width*SCALE,64),Image.Resampling.NEAREST),
+                                  (frame_x+offset_x,frame_y))
+            gx = int(offset_x+(hand_x+.5)*SCALE)
+            gy = int((hand_y-TOP_ROW+.5)*SCALE)
             anchors.append(f"Vector2({gx}, {gy})")
         if action in ATTACK_HANDS:
             grips.append(f'\t&"{name}": ['+", ".join(anchors)+"],")
     ATLAS_DIR.mkdir(parents=True,exist_ok=True)
     atlas.save(ATLAS_DIR/"caelan_action_poses.png")
-    frames = re.sub(r'^(\[gd_resource type="SpriteFrames" format=3) uid="[^"]+"',r'\1',template)
-    frames = re.sub(r'(?m)^(\[ext_resource type="Texture2D") uid="[^"]+"',r'\1',frames)
-    frames = frames.replace("assets/caelan_action_poses.png","assets/caelan_simple/caelan_action_poses.png")
-    (ROOT/"caelan_simple_frames.tres").write_text(frames,encoding="utf-8")
     (ROOT/"caelan_simple_grips.gd").write_text("extends RefCounted\n\n# Generated by tools/animate_caelan_simple.py.\nconst FRAMES := {\n"+"\n".join(grips)+"\n}\n",encoding="utf-8")
 
 if __name__ == "__main__":

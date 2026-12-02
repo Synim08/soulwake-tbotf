@@ -26,6 +26,35 @@ const COUNTER_NAMES := {
 	SIDESTEP_PARRY: "Paso de costado",
 	REMOTE_PULSE: "Pulso desde el rival",
 }
+const GUARD_EMBERS := "guard_embers"
+const WALL_STEP := "wall_step"
+const GUARD_WAVE := "guard_wave"
+const ROCK_STAMINA := "rock_stamina"
+const TIDE_WALL := "tide_wall"
+const FROST_SHIELD := "frost_shield"
+const WIND_WALL := "wind_wall"
+const SHIELD_BASH := "shield_bash"
+const GUARDIAN_V6 := [GUARD_EMBERS, WALL_STEP, GUARD_WAVE, ROCK_STAMINA]  # las ofertas guardadas en la versión 6 solo conocen estas
+const GUARDIAN_NAMES := {
+	GUARD_EMBERS: "Escudo de ascuas",
+	WALL_STEP: "Paso de muralla",
+	GUARD_WAVE: "Onda de guardia",
+	ROCK_STAMINA: "Aguante de roca",
+	TIDE_WALL: "Muralla de marea",
+	FROST_SHIELD: "Escudo escarchado",
+	WIND_WALL: "Muro de viento",
+	SHIELD_BASH: "Golpe de escudo",
+}
+const WALL_STEP_PACE := 0.70
+const GUARD_WAVE_COOLDOWN := 4.0
+const GUARD_WAVE_RADIUS := 90.0
+const GUARD_WAVE_PUSH := 40.0
+const ROCK_STAMINA_RATE := 10.0
+const WIND_WALL_REACH := 260.0
+const SHIELD_BASH_WINDOW := 1.5
+const STEAM_STUN := 1.0
+const GALE_WAVE_MULTIPLIER := 2.0
+const BASH_AFTER_WAVE_MULTIPLIER := 1.5
 const LIGHT_EDGE_DAMAGE := 2
 const HEAVY_EDGE_DAMAGE := 4
 const QUICK_STEP_MULTIPLIER := 1.08
@@ -66,6 +95,32 @@ static func offer_for_seed(layout_seed: int, equipped: String = "") -> Array:
 	var first: String = pool.pop_at(rng.randi_range(0, pool.size() - 1))
 	return [first, pool[rng.randi_range(0, pool.size() - 1)]]
 
+## Sinergias: se activan solas al tener las dos mejoras.
+const SYNERGIES := {
+	"Onda de ascuas": [GUARD_WAVE, GUARD_EMBERS],
+	"Onda de marea": [GUARD_WAVE, TIDE_WALL],
+	"Onda helada": [GUARD_WAVE, FROST_SHIELD],
+	"Onda de vendaval": [GUARD_WAVE, GALE_CUT],
+	"Escudo de vapor": [GUARD_EMBERS, TIDE_WALL],
+	"Viento de brasas": [WIND_WALL, GUARD_EMBERS],
+	"Golpe tras la onda": [GUARD_WAVE, SHIELD_BASH],
+}
+
+## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
+static func synergy_completed(choices: Array, choice: String) -> String:
+	var nombres: PackedStringArray = []
+	for nombre in SYNERGIES:
+		var par: Array = SYNERGIES[nombre]
+		if par.has(choice) and choices.has(par[0]) and choices.has(par[1]):
+			nombres.append(nombre)
+	return ", ".join(nombres)
+
+static func display_name(id: String) -> String:
+	for nombres in [NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES]:
+		if nombres.has(id):
+			return nombres[id]
+	return id
+
 static func description(id: String) -> String:
 	match id:
 		RESONANT_GUARD: return "Recupera %d de maná al bloquear sin que se rompa la guardia." % int(GUARD_MANA)
@@ -86,5 +141,13 @@ static func description(id: String) -> String:
 		EMBER_SPREAD: return "La explosión de quemadura prende a los enemigos cercanos que aún no arden."
 		GALE_CUT: return "El segundo ligero lanza una ráfaga. Si alcanza fuego en un enemigo, genera una descarga que salta entre enemigos mojados."
 		WATER_PULSE: return "R moja a los enemigos durante 4 s y apaga las llamas del suelo a su alcance."
+		GUARD_EMBERS: return "Al parar un golpe cuerpo a cuerpo, el atacante recibe una carga de quemadura."
+		WALL_STEP: return "Bloqueando te mueves al %d %% de tu velocidad en vez del 45 %%." % roundi(WALL_STEP_PACE * 100.0)
+		GUARD_WAVE: return "Al soltar el bloqueo tras parar algún golpe, una onda empuja a los enemigos cercanos. Espera de %d s." % int(GUARD_WAVE_COOLDOWN)
+		ROCK_STAMINA: return "Bloqueando sin moverte recuperas %d de estamina por segundo." % int(ROCK_STAMINA_RATE)
+		TIDE_WALL: return "Cada golpe cuerpo a cuerpo que paras moja al atacante."
+		FROST_SHIELD: return "Parar el golpe de un enemigo mojado lo ralentiza."
+		WIND_WALL: return "Los proyectiles que paras salen desviados hacia el enemigo más cercano."
+		SHIELD_BASH: return "Tras parar algún golpe, el primer ligero al soltar el bloqueo pega como un pesado y activa sus mejoras."
 		REMOTE_PULSE: return "Tras un parry cuerpo a cuerpo, el pulso sale del atacante en la dirección que apuntes."
 	return ""

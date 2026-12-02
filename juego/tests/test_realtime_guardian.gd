@@ -52,7 +52,7 @@ func _run() -> void:
 	_check(boss.target == dash_target and boss.phase == "dash_tell", "La trayectoria queda fijada cuando aparece la señal")
 	_frames(34)
 	_check(boss.phase == "recover" and boss.position == dash_target and boss.dash_hit, "El embate impacta una vez y deja una apertura")
-	_check(arena.combat.hp == arena.Combat.HEALTH_MAX - 4 and arena.combat.stamina == 100.0 - arena.BOSS_DASH_GUARD_COST and arena.combat.mana == 20.0 + Upgrade.GUARD_MANA, "Bloquear de frente reduce daño, gasta estamina y activa Bloqueo resonante una vez")
+	_check(arena.combat.hp == arena.Combat.HEALTH_MAX - 4 and is_equal_approx(arena.combat.stamina, 100.0 - arena.BOSS_DASH_GUARD_COST * arena.Combat.BLOCK_STAMINA_RATIO) and arena.combat.mana == 20.0 + Upgrade.GUARD_MANA, "Bloquear de frente reduce daño, gasta estamina y activa Bloqueo resonante una vez")
 	_frames(49)
 	_check(boss.phase == "tell" and boss.duration == arena.BOSS_LEAP_TELL and boss.duration > arena.BOSS_DASH_TELL, "Tras el embate, el guardián anuncia el salto fuerte")
 
@@ -68,7 +68,7 @@ func _run() -> void:
 
 	boss = _setup("")
 	arena.guarding = true
-	arena.combat.stamina = 20.0
+	arena.combat.stamina = 10.0
 	_frames(43)
 	_check(arena.combat.guard_break > 0.0 and arena.combat.stamina == 0.0, "Bloquear el embate sin estamina suficiente rompe la guardia")
 

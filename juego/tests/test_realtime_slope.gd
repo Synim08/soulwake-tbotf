@@ -44,6 +44,7 @@ func _open_campaign(allow_practice: bool = false) -> void:
 	campaign.generate_sendero = false
 	campaign.store = store
 	campaign.slope_test_visible = allow_practice
+	campaign.ascent_in_expeditions = true  # estas pruebas cubren las Laderas, apartadas del juego por ahora
 	root.add_child(campaign)
 
 func _depart() -> bool:
@@ -294,15 +295,15 @@ func _test_practice() -> void:
 	var saved: Dictionary = store.read()
 	var writes_before := store.writes
 	_open_campaign(true)
-	var signs: Array = campaign.world.objects().filter(func(item: Dictionary) -> bool: return item.id == "slope_test")
+	var signs: Array = campaign.pueblo.objects().filter(func(item: Dictionary) -> bool: return item.id == "slope_test")
 	if not _check(signs.size() == 1, "El pueblo de pruebas muestra un único cartel de las Laderas."):
 		return
-	campaign.world.village_point = signs[0].at
-	campaign.world.refresh()
+	campaign.pueblo.at = signs[0].at
+	campaign.pueblo.refresh()
 	var event := InputEventKey.new()
 	event.physical_keycode = KEY_E
 	event.pressed = true
-	campaign.world._unhandled_key_input(event)
+	campaign.pueblo._unhandled_key_input(event)
 	if not _check(is_instance_valid(campaign.route), "El cartel habilitado inicia la prueba directa."):
 		return
 	var route = campaign.route
@@ -438,7 +439,7 @@ func _test_sentinel() -> void:
 	var stamina: float = route.combat.stamina
 	route._start_enemy_attack(enemy, index, false)
 	route._step_stone_strike(enemy, route.STONE_TELL)
-	_check(route.combat.stamina == stamina - route.STONE_GUARD_COST and route.combat.hp < health, "La guardia frontal puede bloquear el golpe con el coste previsto.")
+	_check(is_equal_approx(route.combat.stamina, stamina - route.STONE_GUARD_COST * route.Combat.BLOCK_STAMINA_RATIO) and route.combat.hp < health, "La guardia frontal puede bloquear el golpe con el coste previsto.")
 	route._step_stone_strike(enemy, route.STONE_IMPACT_TIME)
 	route._step_stone_strike(enemy, route.STONE_RECOVERY)
 	_check(enemy.phase == "chase", "Al terminar la apertura recupera su guardia.")

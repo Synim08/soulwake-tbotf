@@ -13,3 +13,8 @@ respaldos/
 valley*_slot*.json
 .env
 .env.*
+
+# Bancos de sonido descargados: su licencia no permite redistribuirlos
+audio-fuente/
+juego/realtime/assets/sonido/sonniss/
+.superpowers/

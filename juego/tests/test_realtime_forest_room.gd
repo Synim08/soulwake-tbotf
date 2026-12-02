@@ -214,6 +214,7 @@ func _test_counter_departure() -> void:
 	route.player = Vector2(crystal[1], crystal[2])
 	route._collect_experience()
 	var embers: String = route.Upgrade.EMBER_HEAVY
+	route.run_progress.v = route.RunProgress.ICE_VERSION  # la última versión con guion: el fuego sale primero
 	_check(route._current_upgrade_offer().has(embers) and route.choose_upgrade(embers), "El primer nivel ofrece y guarda Contraataque de brasas.")
 	if not _open_campaign():
 		return

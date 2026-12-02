@@ -101,9 +101,25 @@ func _run() -> void:
 		quit(1)
 		return
 	_load_campaign()
+	campaign.guardian_toggle.button_pressed = true
+	campaign.counter_toggle.button_pressed = true
+	_check(not campaign.guardian_toggle.button_pressed, "Guardián y Contraataque se excluyen; sin ninguno, el Guerrero base")
+	campaign.counter_toggle.button_pressed = false
 	_check(not campaign.rebuild_botica() and not campaign.select_kit(Kits.FRACTIONATED), "La Botica necesita madera y el kit requiere reconstruirla")
-	_check(campaign.bank_label.text.contains("0 madera") and campaign.world.region() == "village", "Arranca en el mapa del pueblo con almacén vacío")
-	_check(campaign.world.objects()[0].id == "depart", "El mapa reutiliza la salida del pueblo")
+	_check(campaign.bank_label.text.contains("0 madera") and campaign.pueblo.enabled, "Arranca en el pueblo con almacén vacío")
+	_check(campaign.pueblo.objects()[0].id == "depart", "El pueblo tiene la salida al bosque")
+	var pueblo = campaign.pueblo
+	pueblo.walk(Vector2(1, -1), 0.2)
+	_check(pueblo.at.x > pueblo.START.x and pueblo.at.y < pueblo.START.y, "En el pueblo se camina libre, también en diagonal")
+	for i in 60: pueblo.walk(Vector2.UP, 0.1)
+	var borde: float = pueblo.FIELD.position.y + pueblo.BODY
+	_check(pueblo.at.y >= borde and pueblo.at.y < borde + 30.0, "El borde del pueblo detiene a Caelan")
+	pueblo.at = Vector2(832, 544)
+	for i in 60: pueblo.walk(Vector2.UP, 0.1)
+	var casa: Rect2 = pueblo.HOUSES.botica.grow(pueblo.BODY)
+	_check(pueblo.at.y >= casa.end.y and pueblo.at.y < casa.end.y + 30.0, "Las casas detienen a Caelan")
+	pueblo.at = pueblo.START
+	pueblo.refresh()
 	store.fail_next_write = true
 	_depart()
 	_check(campaign.route == null and store.read().is_empty() and campaign.village.visible, "Si falla el guardado de inicio, se puede reintentar desde el pueblo")
@@ -141,7 +157,7 @@ func _run() -> void:
 	_check(route.pending_attack == "heavy", "Un clic derecho en el mapa llega al búfer de ataque pesado")
 	route.pending_attack = ""
 	route.pending_time = 0.0
-	_click(MOUSE_BUTTON_LEFT, Vector2(300, 670))
+	_click(MOUSE_BUTTON_LEFT, route.compact_hud.get_node("Hero").get_global_rect().get_center())
 	_check(route.pending_attack.is_empty(), "Los clics en el HUD no inician ataques")
 	route._toggle_pause()
 	_click(MOUSE_BUTTON_RIGHT, Vector2(300, 410))
@@ -265,7 +281,6 @@ func _run() -> void:
 	await create_timer(route.FALL_VISUAL_DURATION + 0.1).timeout
 	_check(campaign.route == null and store.read().bank == 3 and campaign.state.last_result == {"outcome": "lost", "wood": 1}, "Morir pierde el botín en riesgo y conserva el almacén")
 	_check(campaign.result_label.text == "Caída · 1 madera perdida", "El pueblo comunica el resultado")
-	_check(Store.new().path() != ExpeditionSaveStore.new().path(), "La expedición en tiempo real y el piloto usan ranuras distintas")
 
 	await _test_fork()
 	await _test_botica()
@@ -356,7 +371,7 @@ func _test_botica() -> void:
 	store.fail_next_write = true
 	_check(not campaign.rebuild_botica() and campaign.state.bank == wood and not campaign.state.botica, "Si falla el guardado no se cobra la reconstrucción")
 	campaign.build_button.pressed.emit()
-	_check(campaign.world.village_preview.campaign.botica and store.read().bank == wood - Kits.BOTICA_COST, "La reconstrucción se ve en el pueblo y cobra 3 maderas una vez")
+	_check(campaign.pueblo.botica and store.read().bank == wood - Kits.BOTICA_COST, "La reconstrucción se ve en el pueblo y cobra 3 maderas una vez")
 	_check(not campaign.rebuild_botica() and campaign.state.bank == wood - Kits.BOTICA_COST, "La Botica solo se paga una vez")
 	campaign.kit_buttons[Kits.FRACTIONATED].pressed.emit()
 	_check(store.read().potion_kit == Kits.FRACTIONATED, "El kit elegido queda guardado en el pueblo")

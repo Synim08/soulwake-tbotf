@@ -1,4 +1,10 @@
-extends "res://scripts/expedition_store.gd"
+extends RefCounted
+## Guardado de la campaña en tiempo real: escritura atómica con respaldo .bak y validación
+## estricta de lo que se lee del disco.
+
+const LIMIT := 1048576
+var last_error := ""
+
 
 const Combat = preload("res://realtime/combat_state.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
@@ -20,6 +26,58 @@ const ENEMY_MAX_HP := [48, 58, 48, 84]
 const BOSS_INDEX := 3
 const CHECKPOINT_MIN := Vector2(66, 97)
 const CHECKPOINT_MAX := Vector2(1086, 559)
+
+func write(state: Dictionary) -> bool:
+	last_error = ""
+	if not _valid_state(state):
+		last_error = "No se guardó un estado de expedición inválido. La copia anterior sigue intacta."
+		return false
+	var encoded := JSON.stringify(state, "\t")
+	if encoded.to_utf8_buffer().size() > LIMIT:
+		last_error = "La copia supera el tamaño permitido."
+		return false
+	var slot := path()
+	var file := FileAccess.open(slot + ".tmp", FileAccess.WRITE)
+	if file == null:
+		last_error = "No se pudo escribir la expedición. Exporta una copia."
+		return false
+	file.store_string(encoded)
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	if error != OK:
+		last_error = "No se pudo completar la escritura de la expedición."
+		return false
+	# Never replace a valid backup with a damaged primary file.
+	if FileAccess.file_exists(slot) and not _read_file(slot).is_empty():
+		if DirAccess.copy_absolute(slot, slot + ".bak") != OK:
+			last_error = "No se pudo conservar el respaldo anterior."
+			return false
+	if DirAccess.rename_absolute(slot + ".tmp", slot) != OK:
+		last_error = "No se pudo finalizar el guardado de la expedición."
+		return false
+	return true
+
+func read() -> Dictionary:
+	last_error = ""
+	var slot := path()
+	for candidate in [slot, slot + ".bak"]:
+		if not FileAccess.file_exists(candidate):
+			continue
+		var parsed := _read_file(candidate)
+		if not parsed.is_empty():
+			if candidate != slot:
+				last_error = "Se recuperó el respaldo de la expedición; el archivo principal no era válido."
+			return parsed
+	if FileAccess.file_exists(slot) or FileAccess.file_exists(slot + ".bak"):
+		last_error = "No se pudo cargar la expedición. Los archivos se conservaron; recupera una copia antes de guardar."
+	return {}
+
+func _read_file(filename: String) -> Dictionary:
+	var file := FileAccess.open(filename, FileAccess.READ)
+	if file == null or file.get_length() > LIMIT:
+		return {}
+	return _decode_state(file.get_as_text())
 
 func path() -> String:
 	return REALTIME_PATH
@@ -187,11 +245,13 @@ static func _valid_run(run: Dictionary) -> bool:
 	var combat := Combat.new()
 	if not combat.restore(snapshot, health_caps.size(), true):
 		return false
+	if not run.get("guardian_style", false) is bool:
+		return false
 	var counter_style: Variant = run.get("counter_style", false)
 	if not counter_style is bool or (counter_style and not run.has("run_progress")):
 		return false
 	if run.has("run_progress"):
-		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style):
+		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style, run.get("guardian_style", false)):
 			return false
 	if run.get("grove_cache_found", false) and not combat.defeated.has(expanded_first + Zones.SENDERO_EXTRA_ZONES.size() + 1):
 		return false
@@ -292,11 +352,11 @@ static func _valid_run(run: Dictionary) -> bool:
 			return false
 	return true
 
-static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool) -> bool:
+static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool, guardian_style: bool = false) -> bool:
 	if not progress is Dictionary or not integer(progress.get("v"), RunProgress.LEGACY_VERSION, RunProgress.VERSION):
 		return false
 	var ice_trial: Variant = progress.get("ice_trial", false)
-	if not ice_trial is bool or (ice_trial and int(progress.v) < RunProgress.VERSION):
+	if not ice_trial is bool or (ice_trial and int(progress.v) < RunProgress.ICE_VERSION):
 		return false
 	var choices: Variant = progress.get("choices")
 	var drops: Variant = progress.get("drops")
@@ -307,7 +367,7 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 		return false
 	var previous: Array = []
 	for choice in choices:
-		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
+		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial, guardian_style).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
 			return false
 		previous.append(choice)
 	var pending_xp := 0
@@ -326,3 +386,6 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 
 static func _valid_coordinate(value: Variant, minimum: float, maximum: float) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value >= minimum and value <= maximum
+
+static func integer(value: Variant, minimum: int = 0, maximum: int = 999999) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) == floor(float(value)) and value >= minimum and value <= maximum

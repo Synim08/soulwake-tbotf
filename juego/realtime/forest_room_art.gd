@@ -52,40 +52,6 @@ static func draw_room(canvas: Node2D, plan: Dictionary, has_fork: bool = true, z
 		_draw_waystones(canvas, _point(plan.edge), Color("#cfa576"))
 	canvas.draw_set_transform(Vector2.ZERO)
 
-static func draw_camp(canvas: Node2D, at: Vector2) -> void:
-	canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-28, 8), at + Vector2(-12, -24),
-		at + Vector2(8, -24), at + Vector2(22, 8)]), Color("#4b3d32"))
-	canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-24, 6), at + Vector2(-11, -21),
-		at + Vector2(6, -21), at + Vector2(18, 6)]), Color("#846749"))
-	canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-10, 6), at + Vector2(1, -18),
-		at + Vector2(13, 6)]), Color("#312e2b"))
-	canvas.draw_rect(Rect2(at + Vector2(20, -3), Vector2(12, 10)), Color("#76563a"))
-	canvas.draw_rect(Rect2(at + Vector2(20, -3), Vector2(12, 3)), Color("#b58b56"))
-
-static func draw_root_island(canvas: Node2D) -> void:
-	var base := Vector2(556, 322)
-	var left := PackedVector2Array([base, base + Vector2(-18, 8), base + Vector2(-38, 12), base + Vector2(-58, 31)])
-	var right := PackedVector2Array([base, base + Vector2(22, 4), base + Vector2(38, -5), base + Vector2(58, -11)])
-	var lower := PackedVector2Array([base, base + Vector2(6, 23), base + Vector2(26, 44)])
-	for root in [left, right, lower]:
-		canvas.draw_polyline(root, WOOD_EDGE, 16.0)
-		canvas.draw_polyline(root, WOOD, 9.0)
-		canvas.draw_polyline(root, WOOD_LIGHT, 3.0)
-	canvas.draw_rect(Rect2(base - Vector2(18, 15), Vector2(36, 23)), WOOD_EDGE)
-	canvas.draw_rect(Rect2(base - Vector2(14, 12), Vector2(28, 15)), WOOD_LIGHT)
-	canvas.draw_rect(Rect2(base - Vector2(8, 9), Vector2(16, 9)), WOOD)
-
-static func draw_mojon(canvas: Node2D, rune: Vector2, niche: Vector2, open: bool, used: bool) -> void:
-	canvas.draw_rect(Rect2(rune + Vector2(-13, -21), Vector2(26, 30)), STONE_EDGE)
-	canvas.draw_rect(Rect2(rune + Vector2(-10, -18), Vector2(20, 24)), STONE)
-	var glow := Color("#9be1c4") if open else Color("#548d7e")
-	canvas.draw_rect(Rect2(rune + Vector2(-2, -11), Vector2(4, 13)), glow)
-	canvas.draw_rect(Rect2(rune + Vector2(-6, -7), Vector2(12, 4)), glow)
-	canvas.draw_rect(Rect2(niche + Vector2(-15, -16), Vector2(30, 24)), STONE_EDGE)
-	canvas.draw_rect(Rect2(niche + Vector2(-10, -11), Vector2(20, 14)), Color("#1d332d") if open else STONE)
-	if open and not used:
-		canvas.draw_rect(Rect2(niche + Vector2(-4, -7), Vector2(8, 8)), glow)
-
 static func _draw_stump(canvas: Node2D, area: Rect2) -> void:
 	canvas.draw_rect(area, WOOD_EDGE)
 	canvas.draw_rect(area.grow(-1), WOOD)
@@ -93,26 +59,6 @@ static func _draw_stump(canvas: Node2D, area: Rect2) -> void:
 	var center := area.get_center().floor()
 	canvas.draw_rect(Rect2(center - Vector2(2, 1), Vector2(4, 2)), WOOD)
 	canvas.draw_rect(Rect2(center - Vector2(1, 0), Vector2(2, 1)), WOOD_EDGE)
-
-static func draw_grove_details(canvas: Node2D, trunk: Rect2, cache: Vector2, broken: bool, claimed: bool) -> void:
-	if broken:
-		for offset: float in [10, 42, 82]:
-			var chip := Rect2(trunk.position + Vector2(8, offset), Vector2(16, 8))
-			canvas.draw_rect(chip, WOOD)
-			canvas.draw_rect(Rect2(chip.position, Vector2(10, 3)), WOOD_LIGHT)
-	else:
-		canvas.draw_rect(trunk, WOOD_EDGE)
-		canvas.draw_rect(trunk.grow(-4), WOOD)
-		canvas.draw_rect(Rect2(trunk.position + Vector2(5, 8), Vector2(6, trunk.size.y - 16)), WOOD_LIGHT)
-		for offset in range(16, int(trunk.size.y) - 8, 20):
-			canvas.draw_rect(Rect2(trunk.position + Vector2(15, offset), Vector2(8, 12)), WOOD_EDGE)
-		canvas.draw_rect(Rect2(trunk.position + Vector2(6, trunk.size.y - 12), Vector2(24, 8)), WOOD_LIGHT)
-		canvas.draw_rect(Rect2(trunk.position + Vector2(12, trunk.size.y - 10), Vector2(12, 4)), WOOD)
-	canvas.draw_rect(Rect2(cache + Vector2(-15, -12), Vector2(30, 24)), WOOD_EDGE)
-	canvas.draw_rect(Rect2(cache + Vector2(-12, -9), Vector2(24, 18)), WOOD)
-	if not claimed:
-		canvas.draw_rect(Rect2(cache + Vector2(-12, -9), Vector2(24, 5)), WOOD_LIGHT)
-		canvas.draw_rect(Rect2(cache + Vector2(-3, -5), Vector2(6, 8)), Color("#c4a16a"))
 
 static func _floor_mask(plan: Dictionary) -> PackedByteArray:
 	var mask := PackedByteArray()

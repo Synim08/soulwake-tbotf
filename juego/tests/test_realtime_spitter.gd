@@ -145,7 +145,7 @@ func _run() -> void:
 	arena.guarding = true
 	_shoot()
 	_move_shot()
-	_check(arena.combat.hp == 35 and arena.combat.stamina == 100.0 - arena.SPIT_GUARD_COST, "Bloquear de frente reduce el daño y consume la estamina prevista una vez")
+	_check(arena.combat.hp == 35 and is_equal_approx(arena.combat.stamina, 100.0 - arena.SPIT_GUARD_COST * arena.Combat.BLOCK_STAMINA_RATIO), "Bloquear de frente reduce el daño y consume la estamina prevista una vez")
 
 	enemy = _start(0)
 	_shoot()

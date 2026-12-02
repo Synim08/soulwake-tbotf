@@ -8,7 +8,12 @@ const LEGACY_VERSION := 1
 const EMBER_VERSION := 2
 const WATER_VERSION := 3
 const GALE_VERSION := 4
-const VERSION := 5
+const ICE_VERSION := 5
+const STYLE_VERSION := 6  # tres estilos y elementos al azar, sin guion
+const GUARDIAN_VERSION := 7  # el Guardián recibe la tanda 2 de mejoras
+const VERSION := 7
+const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS]
+const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL]
 
 static func fresh() -> Dictionary:
 	return {"v": VERSION, "xp": 0, "choices": [], "drops": []}
@@ -22,12 +27,14 @@ static func has_offer(progress: Dictionary) -> bool:
 	var threshold := next_threshold(progress.choices)
 	return threshold > 0 and int(progress.xp) >= threshold
 
-static func offer(seed_value: int, choices: Array, counter_style: bool = false, version: int = VERSION, ice_trial: bool = false) -> Array:
+static func offer(seed_value: int, choices: Array, counter_style: bool = false, version: int = VERSION, ice_trial: bool = false, guardian_style: bool = false) -> Array:
 	if ice_trial:
 		if choices.is_empty():
 			return [Upgrade.WATER_PULSE]
 		if choices.size() == 1:
 			return [Upgrade.GALE_CUT]
+	if version >= STYLE_VERSION:
+		return _style_offer(seed_value, choices, counter_style, guardian_style, version)
 	var remaining := Upgrade.LEVEL_NAMES.keys()
 	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT]:
 		remaining.erase(elemental)
@@ -57,6 +64,33 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 		return [counter_pool[rng.randi_range(0, counter_pool.size() - 1)], remaining[rng.randi_range(0, remaining.size() - 1)]]
 	var first: String = remaining.pop_at(rng.randi_range(0, remaining.size() - 1))
 	return [first, remaining[rng.randi_range(0, remaining.size() - 1)]]
+
+## Una propia del estilo y una genérica; los elementos salen al azar, y lo que depende de uno pide su fuente.
+static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int) -> Array:
+	var own: Array = Upgrade.COUNTER_NAMES.keys() if counter_style else (Upgrade.GUARDIAN_NAMES.keys() if guardian_style else [])
+	var generic: Array = Upgrade.LEVEL_NAMES.keys()
+	var fire := choices.any(func(id: String) -> bool: return FIRE_SOURCES.has(id))
+	var water := choices.any(func(id: String) -> bool: return WATER_SOURCES.has(id))
+	if not fire:
+		generic.erase(Upgrade.EMBER_PULSE)
+		generic.erase(Upgrade.EMBER_SPREAD)
+	if not fire and not water:
+		generic.erase(Upgrade.GALE_CUT)
+	if guardian_style and version < GUARDIAN_VERSION:
+		own = own.filter(func(id: String) -> bool: return Upgrade.GUARDIAN_V6.has(id))
+	if not water:
+		own.erase(Upgrade.FROST_SHIELD)
+	if counter_style:
+		generic.erase(Upgrade.STEADY_GUARD)
+	for choice in choices:
+		own.erase(choice)
+		generic.erase(choice)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value ^ (0x53debc * (choices.size() + 1))
+	if not own.is_empty():
+		return [own[rng.randi_range(0, own.size() - 1)], generic[rng.randi_range(0, generic.size() - 1)]]
+	var first: String = generic.pop_at(rng.randi_range(0, generic.size() - 1))
+	return [first, generic[rng.randi_range(0, generic.size() - 1)]]
 
 static func grant(index: int, guardian_index: int) -> int:
 	return GUARDIAN_XP if index == guardian_index else 1
