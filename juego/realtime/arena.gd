@@ -352,6 +352,8 @@ var fire_blasts: Array[Dictionary] = []
 var lightning_arcs: Array[Dictionary] = []
 var gale_flash: Dictionary = {}
 var parry_followup := 0.0
+var combo_connected := false  # acertó el ligero del combo del arma (Impulso, Corte y parada)
+var leap_landing := false  # el golpe que se resuelve es el aterrizaje de un salto
 var parry_flash := 0.0
 var parry_facing := Vector2.RIGHT
 var parry_target: Dictionary = {}
@@ -2226,7 +2228,7 @@ func _pulse_origin() -> Vector2:
 func _start_parry() -> bool:
 	if not counter_style or parry_time > 0.0 or parry_recovery > 0.0 or pulse_time > 0.0 or arma.busy():
 		return false
-	var cancel := attack_time > 0.0 and attack_resolved and arma.second_light_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
+	var cancel := attack_time > 0.0 and attack_resolved and combo_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
 	if attack_time > 0.0 and not cancel:
 		return false
 	if not combat.spend_parry(PARRY_COST):
@@ -2266,6 +2268,7 @@ func _clear_parry() -> void:
 	parry_target = {}
 	parry_flash = 0.0
 	arma.second_light_connected = false
+	combo_connected = false
 	remote_pulse_origin = Vector2.INF
 
 func _parry_step(direction: Vector2) -> void:
@@ -2316,6 +2319,7 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 		_parry_step(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
 	parry_followup = 0.0
 	arma.second_light_connected = false
+	combo_connected = false
 	if heavy or not (second_light or follow_up):
 		arma.first_light_connected = false
 	arma.light_combo_step = 0 if heavy else (3 if follow_up else (2 if second_light else 1))
@@ -2456,13 +2460,24 @@ func _resolve_attack() -> void:
 	var hits := 0
 	var burned: Array[int] = []
 	var defeated_now: Array[int] = []
+	var min_reach: float = golpe.get("min_reach", 0.0)  # punta muerta: más cerca no pega
+	var only := -1  # golpe de un solo objetivo: el más cercano que alcanza
+	if golpe.get("single", false):
+		var nearest := INF
+		for index in enemies.size():
+			var at: Vector2 = enemies[index].position
+			if _enemy_available(index) and enemies[index].hp > 0 and player.distance_to(at) >= min_reach and player.distance_to(at) < nearest 					and _sweep_contacts(at, reach, aim_threshold, ENEMY_RADIUS) and not _path_blocked(player, at):
+				nearest = player.distance_to(at)
+				only = index
 	for index in enemies.size():
 		var enemy := enemies[index]
 		if not _enemy_available(index) or enemy.hp <= 0:
 			continue
 		if not _sweep_contacts(enemy.position, reach, aim_threshold, ENEMY_RADIUS):
 			continue
-		if _path_blocked(player, enemy.position):
+		if _path_blocked(player, enemy.position) or player.distance_to(enemy.position) < min_reach:
+			continue
+		if golpe.get("single", false) and index != only:
 			continue
 		var guard := _beetle_guard_blocking(index, player)
 		if not guard.is_empty():
@@ -2513,7 +2528,7 @@ func _resolve_attack() -> void:
 		_alert_enemy(index, exploration)
 		if exploration:
 			quiet_time = 0.0
-		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and light_second and not attack_heavy and enemy.phase == "tell"
+		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and arma.light_combo_step == arma.combo_step() and not attack_heavy and enemy.phase == "tell"
 		if (attack_heavy and (enemy.phase == "chase" or planted or _heavy_interrupts(enemy))) or cut_interrupts:
 			enemy.phase = "stun"
 			enemy.time = Upgrade.CUT_STUN if cut_interrupts else golpe.stun
@@ -2530,6 +2545,7 @@ func _resolve_attack() -> void:
 				wet_enemies[index] = WET_DURATION
 			if not tremor.is_empty() and golpe.slam:
 				tremor.touched.append(index)
+	arma.after_strike()
 	var was_broken := trunk_broken
 	var grove_was_broken := grove_trunk_broken
 	var trunk := _trunk_bounds()
@@ -2544,9 +2560,10 @@ func _resolve_attack() -> void:
 			combat.message = "Tronco roto. El centro queda abierto."
 	if hits > 0:
 		arma.second_light_connected = light_second and not attack_heavy
+		combo_connected = not attack_heavy and arma.light_combo_step == arma.combo_step()
 		arma.after_hits()
 		arma.first_light_connected = arma.first_light_connected or (arma.light_combo_step == 1 and not attack_heavy)
-		if not attack_heavy and light_second and _has_upgrade(Upgrade.IMPULSE):
+		if combo_connected and _has_upgrade(Upgrade.IMPULSE):
 			_set_upgrade_charge(Upgrade.IMPULSE, true)
 			combat.message = "Impulso listo: tu próximo pesado cuesta 35 de estamina."
 		combat.register_effective_attack()
@@ -4276,7 +4293,9 @@ func _enemy_impact(index: int) -> void:
 		return
 	var source: Vector2 = enemy.from
 	var parry_attacker: Dictionary = {} if campaign_route and index == BOSS_INDEX else enemy
+	leap_landing = true
 	_apply_enemy_hit(enemy.position, player.direction_to(source), enemy.spec.damage, enemy.spec.guard_cost, false, parry_attacker)
+	leap_landing = false
 
 func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_cost: float,
 		along_charge: bool = false, attacker: Dictionary = {}, projectile: bool = false) -> void:
@@ -4299,8 +4318,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		parry_recovery = PARRY_RECOVERY
 	if guardian_style and result.blocked:
 		guard_parries += 1
-		arma.on_block()
 		var atacante := enemies.find(attacker) if not attacker.is_empty() and not projectile else -1
+		arma.on_block(atacante, along_charge or leap_landing)
 		if atacante >= 0:
 			var mojado := wet_enemies.has(atacante)
 			if _level_upgrade(Upgrade.GUARD_EMBERS):

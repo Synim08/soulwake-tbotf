@@ -86,7 +86,18 @@ func path() -> String:
 	return REALTIME_PATH
 
 static func fresh() -> Dictionary:
-	return {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK, "forge": false, "addons": [], "weapon_addons": [], "slots": 1, "mace": false, "mace_addons": [], "mace_weapon_addons": [], "mace_slots": 1, "weapon": "sword"}
+	var state := {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK, "forge": false, "addons": [], "weapon_addons": [], "slots": 1, "weapon": "sword"}
+	_weapon_defaults(state)
+	return state
+
+## Las armas que se forjan empiezan sin forjar, sin runas y con un hueco (también en guardados antiguos).
+static func _weapon_defaults(state: Dictionary) -> void:
+	for weapon: String in Forge.WEAPONS:
+		if weapon != "sword":
+			state[weapon] = state.get(weapon, false)
+			state[Forge.key(weapon, "addons")] = state.get(Forge.key(weapon, "addons"), [])
+			state[Forge.key(weapon, "weapon_addons")] = state.get(Forge.key(weapon, "weapon_addons"), [])
+			state[Forge.key(weapon, "slots")] = int(state.get(Forge.key(weapon, "slots"), 1))
 
 func _valid_state(state: Dictionary) -> bool:
 	if not integer(state.get("schema"), 1, 1) or not integer(state.get("bank"), 0, MAX_BANK):
@@ -112,14 +123,17 @@ func _valid_state(state: Dictionary) -> bool:
 	if not botica is bool or not kit is String or not Kits.KITS.has(kit) or (not botica and kit != Kits.CONCENTRATED):
 		return false
 	var forge: Variant = state.get("forge", false)
-	var mace: Variant = state.get("mace", false)
-	if not forge is bool or not mace is bool or (mace and not forge):
-		return false
-	var chosen: Variant = state.get("weapon", "sword")
-	if not chosen in Forge.WEAPONS or (chosen == "mace" and not mace):
+	if not forge is bool:
 		return false
 	for weapon: String in Forge.WEAPONS:
-		var open: bool = forge and (weapon == "sword" or mace)  # sin herrería (o sin mazo) no hay runas ni temple
+		var forged: Variant = state.get(weapon, false) if weapon != "sword" else false
+		if not forged is bool or (forged and not forge):
+			return false
+	var chosen: Variant = state.get("weapon", "sword")
+	if not chosen in Forge.WEAPONS or not Forge.owned(state, chosen):
+		return false
+	for weapon: String in Forge.WEAPONS:
+		var open: bool = forge and Forge.owned(state, weapon)  # sin herrería (o sin forjarla) no hay runas ni temple
 		var addons: Variant = state.get(Forge.key(weapon, "addons"), [])
 		var slots: Variant = state.get(Forge.key(weapon, "slots"), 1)
 		if not Forge.valid_addon_list(addons, Forge.ADDONS.size()) or (not open and not addons.is_empty()):
@@ -161,10 +175,7 @@ func _decode_state(text: String) -> Dictionary:
 	state["weapon_addons"] = Forge.run_addons(state).duplicate()  # la herrería de un hueco guardaba un texto
 	state.erase("weapon_addon")
 	state["slots"] = int(state.get("slots", 1))
-	state["mace"] = state.get("mace", false)
-	state["mace_addons"] = state.get("mace_addons", [])
-	state["mace_weapon_addons"] = state.get("mace_weapon_addons", [])
-	state["mace_slots"] = int(state.get("mace_slots", 1))
+	_weapon_defaults(state)
 	state["weapon"] = state.get("weapon", "sword")
 	if not state.last_result.is_empty():
 		state.last_result.wood = int(state.last_result.wood)
@@ -289,7 +300,7 @@ static func _valid_run(run: Dictionary) -> bool:
 		return false
 	if not run.get("guardian_style", false) is bool:
 		return false
-	if not run.get("weapon", "sword") in ["sword", "mace"]:
+	if not run.get("weapon", "sword") in Forge.WEAPONS:
 		return false
 	if run.has("essences") and not valid_essences(run.essences, MAX_RUN_ESSENCE):
 		return false

@@ -10,7 +10,7 @@ const STAT_WOOD_COST := 4  # Filo, Aguante y Savia
 const STAT_ORE_COST := 3
 const MAX_SLOTS := 3
 const TEMPER_COSTS := [2, 4]  # mineral para abrir el 2.º y el 3.er hueco
-const MACE_COST := 3  # mineral para forjar el mazo
+const UNLOCK_COST := 3  # mineral para forjar un arma que no sea la espada
 const WEAPONS := Armas.IDS
 const NAMES := Armas.NAMES
 const ARTICLED := Armas.ARTICLED
@@ -18,6 +18,12 @@ const MACE_DESCRIPTIONS := {
 	"fire": "El pesado cargado del todo quema dos veces a todo lo que alcanza.",
 	"wind": "El segundo ligero empuja el doble.",
 }
+const SPEAR_DESCRIPTIONS := {
+	"fire": "El remate deja una carga de quemadura.",
+	"water": "Todo golpe de lanza moja al enemigo.",
+	"wind": "La estocada llega un 25 % más lejos.",
+}
+const WEAPON_DESCRIPTIONS := {"mace": MACE_DESCRIPTIONS, "spear": SPEAR_DESCRIPTIONS}
 const STAMINA_RATIO := 0.8  # Aguante
 const SAP_MANA := 3.0  # Savia, por golpe que acierta
 const ADDON_COLORS := {"fire": Color("ff9b58"), "water": Color("5bb8ec"), "wind": Color("c9dccb"), "edge": Color("edca89"), "stamina": Color("9cc98a"), "sap": Color("7fd0c0")}
@@ -32,10 +38,15 @@ const DESCRIPTIONS := {
 
 ## El campo del guardado de cada arma: los de la espada no llevan prefijo (guardados antiguos).
 static func key(weapon: String, field: String) -> String:
-	return "mace_" + field if weapon == "mace" else field
+	return field if weapon == "sword" else weapon + "_" + field
 
 static func description(weapon: String, id: String) -> String:
-	return MACE_DESCRIPTIONS.get(id, DESCRIPTIONS[id]) if weapon == "mace" else DESCRIPTIONS[id]
+	return WEAPON_DESCRIPTIONS.get(weapon, {}).get(id, DESCRIPTIONS[id])
+
+
+## La espada viene de serie; las demás, una vez forjadas (el estado guarda su id a true).
+static func owned(state: Dictionary, weapon: String) -> bool:
+	return weapon == "sword" or state.get(weapon, false) == true
 
 ## Los añadidos puestos de una expedición; las de la herrería de un hueco guardaban un texto.
 static func run_addons(run: Dictionary) -> Array:
