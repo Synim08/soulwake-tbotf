@@ -352,6 +352,7 @@ var fire_blasts: Array[Dictionary] = []
 var lightning_arcs: Array[Dictionary] = []
 var gale_flash: Dictionary = {}
 var parry_followup := 0.0
+var combo_connected := false  # acertó el ligero del combo del arma (Impulso, Corte y parada)
 var leap_landing := false  # el golpe que se resuelve es el aterrizaje de un salto
 var parry_flash := 0.0
 var parry_facing := Vector2.RIGHT
@@ -2227,7 +2228,7 @@ func _pulse_origin() -> Vector2:
 func _start_parry() -> bool:
 	if not counter_style or parry_time > 0.0 or parry_recovery > 0.0 or pulse_time > 0.0 or arma.busy():
 		return false
-	var cancel := attack_time > 0.0 and attack_resolved and arma.second_light_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
+	var cancel := attack_time > 0.0 and attack_resolved and combo_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
 	if attack_time > 0.0 and not cancel:
 		return false
 	if not combat.spend_parry(PARRY_COST):
@@ -2267,6 +2268,7 @@ func _clear_parry() -> void:
 	parry_target = {}
 	parry_flash = 0.0
 	arma.second_light_connected = false
+	combo_connected = false
 	remote_pulse_origin = Vector2.INF
 
 func _parry_step(direction: Vector2) -> void:
@@ -2317,6 +2319,7 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 		_parry_step(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
 	parry_followup = 0.0
 	arma.second_light_connected = false
+	combo_connected = false
 	if heavy or not (second_light or follow_up):
 		arma.first_light_connected = false
 	arma.light_combo_step = 0 if heavy else (3 if follow_up else (2 if second_light else 1))
@@ -2525,7 +2528,7 @@ func _resolve_attack() -> void:
 		_alert_enemy(index, exploration)
 		if exploration:
 			quiet_time = 0.0
-		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and arma.light_combo_step == arma.breaking_step() and not attack_heavy and enemy.phase == "tell"
+		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and arma.light_combo_step == arma.combo_step() and not attack_heavy and enemy.phase == "tell"
 		if (attack_heavy and (enemy.phase == "chase" or planted or _heavy_interrupts(enemy))) or cut_interrupts:
 			enemy.phase = "stun"
 			enemy.time = Upgrade.CUT_STUN if cut_interrupts else golpe.stun
@@ -2557,9 +2560,10 @@ func _resolve_attack() -> void:
 			combat.message = "Tronco roto. El centro queda abierto."
 	if hits > 0:
 		arma.second_light_connected = light_second and not attack_heavy
+		combo_connected = not attack_heavy and arma.light_combo_step == arma.combo_step()
 		arma.after_hits()
 		arma.first_light_connected = arma.first_light_connected or (arma.light_combo_step == 1 and not attack_heavy)
-		if not attack_heavy and light_second and _has_upgrade(Upgrade.IMPULSE):
+		if combo_connected and _has_upgrade(Upgrade.IMPULSE):
 			_set_upgrade_charge(Upgrade.IMPULSE, true)
 			combat.message = "Impulso listo: tu próximo pesado cuesta 35 de estamina."
 		combat.register_effective_attack()

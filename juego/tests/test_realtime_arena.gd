@@ -1058,9 +1058,9 @@ func _test_counter_combat(arena) -> void:
 	arena.arma.light_combo_step = 2
 	arena.attack_time = 0.12
 	arena.attack_resolved = true
-	arena.arma.second_light_connected = false
+	arena.combo_connected = false
 	check(not arena._start_parry(), "A missed second light cannot cancel recovery")
-	arena.arma.second_light_connected = true
+	arena.combo_connected = true
 	arena.aim = Vector2.LEFT
 	arena.combat.stamina = arena.PARRY_COST
 	check(arena._start_parry() and arena.attack_time == 0.0, "Cut and parry cancels the recovery of a confirmed second light")
@@ -1810,6 +1810,28 @@ func _test_breaking_cut(arena) -> void:
 	arena._advance_attack(L.SPEAR_FINISHER_IMPACT)
 	check(foe.phase == "stun", "Corte de ruptura: con la lanza interrumpe en la tercera estocada")
 	arena.run_upgrade = ""
+	# Impulso y Corte y parada: con la lanza, también la tercera estocada.
+	foe = _spear_setup(arena)
+	arena.run_upgrade = arena.Upgrade.IMPULSE
+	arena.counter_style = true
+	arena.run_progress = {"choices": [arena.Upgrade.CUT_AND_PARRY], "v": 99, "xp": 0}
+	foe.position = Vector2(330, 410)
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	arena._advance_attack(L.SPEAR_FIRST_DURATION - L.SPEAR_FIRST_IMPACT - 0.05)
+	_press(arena, "light")
+	arena._advance_attack(0.05)
+	arena._advance_attack(L.SPEAR_SECOND_IMPACT)
+	check(not arena._upgrade_is_charged(arena.Upgrade.IMPULSE), "Impulso: con la lanza la segunda estocada no lo carga")
+	check(not arena._start_parry(), "Corte y parada: con la lanza la segunda estocada no se corta")
+	arena._advance_attack(L.SPEAR_SECOND_DURATION - L.SPEAR_SECOND_IMPACT - 0.05)
+	_press(arena, "light")
+	arena._advance_attack(0.05)
+	arena._advance_attack(L.SPEAR_FINISHER_IMPACT)
+	check(arena._upgrade_is_charged(arena.Upgrade.IMPULSE), "Impulso: con la lanza lo carga la tercera estocada")
+	check(arena._start_parry(), "Corte y parada: con la lanza se corta la tercera estocada")
+	arena.counter_style = false
+	arena.run_progress = {}
 	arena.enemies[1].position = Vector2(850, 417)
 	arena.weapon = "sword"
 	arena.restart()

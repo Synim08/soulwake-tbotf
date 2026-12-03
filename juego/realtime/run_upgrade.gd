@@ -155,7 +155,7 @@ static func description(id: String) -> String:
 	match id:
 		RESONANT_GUARD: return "Recupera %d de maná al bloquear sin que se rompa la guardia." % int(GUARD_MANA)
 		BREAKING_CUT: return "El segundo ligero (con la lanza, la tercera estocada) interrumpe los saltos que aún están en aviso."
-		IMPULSE: return "Si aciertas el segundo ligero, tu próximo pesado cuesta %d de estamina." % int(IMPULSE_HEAVY_COST)
+		IMPULSE: return "Si aciertas el segundo ligero (con la lanza, la tercera estocada), tu próximo pesado cuesta %d de estamina." % int(IMPULSE_HEAVY_COST)
 		SAP_ECHO: return "Si el pulso alcanza a un enemigo, tu próximo ligero inflige un 50 % más de daño."
 		LIGHT_EDGE: return "+2 de daño en los ataques ligeros."
 		HEAVY_EDGE: return "+4 de daño en los ataques pesados."
@@ -164,7 +164,7 @@ static func description(id: String) -> String:
 		EFFICIENT_PULSE: return "El pulso cuesta 5 puntos menos de maná."
 		SECOND_WIND: return "Regeneras estamina un 20 % más rápido."
 		SAVIA_HUNTER: return "Recuperas 3 de maná al derrotar a un enemigo."
-		CUT_AND_PARRY: return "Tras acertar el segundo ligero, puedes cortar la recuperación con un parry."
+		CUT_AND_PARRY: return "Tras acertar el segundo ligero (con la lanza, la tercera estocada), puedes cortar la recuperación con un parry."
 		SIDESTEP_PARRY: return "Tras un parry, mantén una dirección lateral y usa un ligero para dar un paso y cortar."
 		EMBER_HEAVY: return "Tras un parry, tu siguiente pesado aplica quemadura y prende la hierba a su alcance."
 		EMBER_PULSE: return "R añade una carga a los enemigos que ya están ardiendo."

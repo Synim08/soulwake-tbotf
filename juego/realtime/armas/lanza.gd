@@ -71,8 +71,8 @@ func strike(heavy_effects: bool) -> Dictionary:
 	return golpe
 
 
-## Corte de ruptura sale con el remate: dos estocadas son demasiado rápidas para interrumpir.
-func breaking_step() -> int:
+## Corte de ruptura, Impulso y Corte y parada salen con el remate: dos estocadas son demasiado rápidas.
+func combo_step() -> int:
 	return 3
 
 

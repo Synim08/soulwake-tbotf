@@ -75,8 +75,8 @@ func after_strike() -> void:
 	pass
 
 
-## El ligero del combo que lanza Corte de ruptura.
-func breaking_step() -> int:
+## El ligero del combo que dispara Corte de ruptura, Impulso y Corte y parada.
+func combo_step() -> int:
 	return 2
 
 
