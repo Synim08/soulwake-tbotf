@@ -135,7 +135,7 @@ func guard_cost_ratio() -> float:
 	return MACE_GUARD_COST_RATIO
 
 
-func on_block() -> void:
+func on_block(_index: int = -1, _rushing: bool = false) -> void:
 	mace_stored_charge = minf(1.0, mace_stored_charge + MACE_STORED_PER_BLOCK)
 
 

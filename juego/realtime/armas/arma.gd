@@ -85,8 +85,9 @@ func guard_cost_ratio() -> float:
 	return 1.0
 
 
-## Al parar un golpe como Guardián.
-func on_block() -> void:
+## Al parar un golpe como Guardián. index: quien lo dio (-1 si nadie o un proyectil);
+## rushing: si venía saltando o cargando contra Caelan.
+func on_block(_index: int = -1, _rushing: bool = false) -> void:
 	pass
 
 

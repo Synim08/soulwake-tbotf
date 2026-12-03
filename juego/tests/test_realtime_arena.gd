@@ -1010,6 +1010,7 @@ func run() -> void:
 	_test_mace_upgrades(arena)
 	_test_weapon_switch(arena)
 	_test_spear_lights(arena)
+	_test_spear_heavy(arena)
 	_test_mace_styles(arena)
 	_test_mace_runes(arena)
 	_test_weapon_addons(arena)
@@ -1773,6 +1774,83 @@ func _test_spear_lights(arena) -> void:
 	arena.weapon_addons = []
 	check(A.excluded_upgrades("sword").find(arena.Upgrade.BREAKING_CUT) == -1, "Lanza: la espada conserva sus mejoras propias")
 	check(A.excluded_upgrades("spear").has(arena.Upgrade.BREAKING_CUT) and A.excluded_upgrades("spear").has(arena.Upgrade.CRASH), "Lanza: sin mejoras de la espada ni del mazo")
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.weapon = "sword"
+	arena.restart()
+
+func _spear_heavy(arena) -> void:
+	# Pulsa el pesado y deja pasar el impacto.
+	arena._start_attack(true)
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+
+func _test_spear_heavy(arena) -> void:
+	const L = preload("res://realtime/armas/lanza.gd")
+	var behind := _spear_setup(arena)
+	behind.position = Vector2(215, 410)
+	behind.phase = "recover"
+	var far: Dictionary = arena.enemies[1]
+	far.position = Vector2(320, 410)
+	_spear_heavy(arena)
+	check(behind.hp == 200 - L.SPEAR_HEAVY_DAMAGE and far.hp == 200, "Lanza: el pesado barre solo lo pegado")
+	check(arena.arma.busy(), "Lanza: tras el pesado empieza el salto")
+	arena.arma.step(L.SPEAR_HOP_TIME)
+	check(absf(arena.player.x - (240.0 - L.SPEAR_HOP_DISTANCE)) < 1.0 and is_equal_approx(arena.player.y, 410.0), "Lanza: tras el pesado salta hacia atrás")
+	check(not arena.arma.busy() and arena.combat.invulnerable == 0.0, "Lanza: el salto acaba y no da invulnerabilidad")
+	arena._advance_attack(0.69 - arena.HEAVY_IMPACT_TIME - 0.1)
+	_press(arena, "heavy")
+	arena._advance_attack(0.1)
+	check(arena.arma.heavy_combo_step != 2, "Lanza: no hay segundo pesado")
+	# Contra el borde: el salto se queda dentro.
+	_spear_setup(arena)
+	arena.player = Vector2(arena.FIELD.position.x + 20.0, 410)
+	_spear_heavy(arena)
+	arena.arma.step(L.SPEAR_HOP_TIME)
+	check(arena.FIELD.grow(-arena.PLAYER_RADIUS).has_point(arena.player), "Lanza: el salto no atraviesa el borde")
+	# Cortado a la mitad: no termina después.
+	_spear_setup(arena)
+	_spear_heavy(arena)
+	arena.arma.step(L.SPEAR_HOP_TIME * 0.5)
+	arena.arma.cancel()
+	var quieto: Vector2 = arena.player
+	arena.arma.step(0.2)
+	check(arena.player == quieto and not arena.arma.busy(), "Lanza: el salto se corta al cancelar")
+	# Guardián: parar cuesta más que con la espada y menos que con el mazo.
+	var foe := _spear_setup(arena)
+	arena.guardian_style = true
+	arena.guarding = true
+	foe.phase = "chase"
+	foe.position = arena.player + Vector2.DOWN * 100.0
+	var before: float = arena.combat.stamina
+	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
+	check(is_equal_approx(before - arena.combat.stamina, 20.0 * L.SPEAR_GUARD_COST_RATIO * 0.6), "Guardián con lanza: parar cuesta una estamina media")
+	# Una embestida parada: la punta la detiene a su distancia.
+	foe = _spear_setup(arena)
+	arena.guardian_style = true
+	arena.guarding = true
+	foe.phase = "ram_charge"
+	foe.position = arena.player + Vector2(20, 0)
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 10, 20.0, true, foe)
+	check(arena.player.distance_to(foe.position) >= L.SPEAR_HOLD_DISTANCE - 1.0 and foe.phase == "stun", "Guardián con lanza: la punta detiene una carga")
+	# Un salto que aterriza encima: también lo detiene.
+	foe = _spear_setup(arena)
+	arena.guardian_style = true
+	arena.guarding = true
+	foe.phase = "recover"
+	foe.position = arena.player + Vector2(20, 0)
+	foe.from = arena.player + Vector2(90, 0)
+	arena._enemy_impact(0)
+	check(arena.player.distance_to(foe.position) >= L.SPEAR_HOLD_DISTANCE - 1.0 and foe.phase == "stun", "Guardián con lanza: la punta detiene un salto")
+	# Un golpe que no es salto ni carga: el enemigo se queda donde está.
+	foe = _spear_setup(arena)
+	arena.guardian_style = true
+	arena.guarding = true
+	foe.phase = "chase"
+	foe.position = arena.player + Vector2(20, 0)
+	var antes: Vector2 = foe.position
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 10, 20.0, false, foe)
+	check(foe.position == antes, "Guardián con lanza: solo detiene saltos y cargas")
+	arena.guardian_style = false
+	arena.guarding = false
 	arena.enemies[1].position = Vector2(850, 417)
 	arena.weapon = "sword"
 	arena.restart()

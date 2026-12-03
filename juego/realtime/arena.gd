@@ -352,6 +352,7 @@ var fire_blasts: Array[Dictionary] = []
 var lightning_arcs: Array[Dictionary] = []
 var gale_flash: Dictionary = {}
 var parry_followup := 0.0
+var leap_landing := false  # el golpe que se resuelve es el aterrizaje de un salto
 var parry_flash := 0.0
 var parry_facing := Vector2.RIGHT
 var parry_target: Dictionary = {}
@@ -4288,7 +4289,9 @@ func _enemy_impact(index: int) -> void:
 		return
 	var source: Vector2 = enemy.from
 	var parry_attacker: Dictionary = {} if campaign_route and index == BOSS_INDEX else enemy
+	leap_landing = true
 	_apply_enemy_hit(enemy.position, player.direction_to(source), enemy.spec.damage, enemy.spec.guard_cost, false, parry_attacker)
+	leap_landing = false
 
 func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_cost: float,
 		along_charge: bool = false, attacker: Dictionary = {}, projectile: bool = false) -> void:
@@ -4311,8 +4314,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		parry_recovery = PARRY_RECOVERY
 	if guardian_style and result.blocked:
 		guard_parries += 1
-		arma.on_block()
 		var atacante := enemies.find(attacker) if not attacker.is_empty() and not projectile else -1
+		arma.on_block(atacante, along_charge or leap_landing)
 		if atacante >= 0:
 			var mojado := wet_enemies.has(atacante)
 			if _level_upgrade(Upgrade.GUARD_EMBERS):

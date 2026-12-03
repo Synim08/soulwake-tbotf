@@ -17,6 +17,18 @@ const SPEAR_SECOND_DURATION := 0.28
 const SPEAR_SECOND_IMPACT := 0.085
 const SPEAR_FINISHER_DURATION := 0.32
 const SPEAR_FINISHER_IMPACT := 0.10
+# Pesado: barrido corto en círculo y salto atrás, sin carga ni segundo golpe.
+const SPEAR_HEAVY_REACH := 40.0
+const SPEAR_HEAVY_DAMAGE := 16
+const SPEAR_HOP_DISTANCE := 45.0 # cae a la distancia de la punta
+const SPEAR_HOP_TIME := 0.14
+# Guardián: parar cuesta más que con la espada (1.0) y menos que con el mazo (1.6).
+const SPEAR_GUARD_COST_RATIO := 1.3
+const SPEAR_HOLD_DISTANCE := 60.0 # a quien salta o carga lo deja a esta distancia
+const SPEAR_HOLD_STUN := 0.35
+
+var hop_left := 0.0 # lo que queda del salto atrás
+var hop_direction := Vector2.ZERO
 
 
 ## Sus mejoras propias llegarán en otro PR; sin esto heredaría las de la espada.
@@ -32,13 +44,25 @@ func timing(heavy: bool, second: bool, follow_up: bool) -> Array:
 	return [SPEAR_SECOND_DURATION, SPEAR_SECOND_IMPACT] if second else [SPEAR_FIRST_DURATION, SPEAR_FIRST_IMPACT]
 
 
+## Con un golpe en curso: encadena las estocadas como la espada, pero no hay segundo pesado.
+func queue(action: String) -> bool:
+	return false if action == "heavy" else super(action)
+
+
 func strike(heavy_effects: bool) -> Dictionary:
 	var golpe := super(heavy_effects)
+	golpe.min_reach = 0.0
+	golpe.single = false
 	if arena.attack_heavy:
+		golpe.reach = SPEAR_HEAVY_REACH
+		golpe.aim = -1.0 # en círculo: también lo que está detrás
+		golpe.damage = SPEAR_HEAVY_DAMAGE
+		golpe.fire = false
 		return golpe
 	var finisher := light_combo_step == 3
 	golpe.reach = SPEAR_REACH * (SPEAR_WIND_RATIO if arena.weapon_addons.has("wind") else 1.0)
 	golpe.aim = SPEAR_AIM
+	golpe.damage = SPEAR_HEAVY_DAMAGE
 	if not heavy_effects:
 		golpe.damage = SPEAR_FINISHER_DAMAGE if finisher else (SPEAR_SECOND_DAMAGE if light_combo_step == 2 else SPEAR_FIRST_DAMAGE)
 	golpe.fire = arena.weapon_addons.has("fire") and finisher
@@ -50,3 +74,47 @@ func strike(heavy_effects: bool) -> Dictionary:
 ## El Viento alarga la estocada; no lanza el Corte de vendaval.
 func wind_cuts() -> bool:
 	return false
+
+
+## Tras el barrido del pesado, Caelan salta hacia atrás.
+func after_strike() -> void:
+	if arena.attack_heavy:
+		hop_direction = -arena.attack_direction
+		hop_left = SPEAR_HOP_TIME
+
+
+## El salto ocupa a Caelan, pero no lo hace invulnerable.
+func busy() -> bool:
+	return hop_left > 0.0
+
+
+## Avanza el salto; _slide lo para contra rocas y bordes.
+func step(delta: float) -> void:
+	if hop_left <= 0.0:
+		return
+	var dt := minf(delta, hop_left)
+	hop_left -= dt
+	arena.player = arena._slide(arena.player, hop_direction * SPEAR_HOP_DISTANCE * (dt / SPEAR_HOP_TIME), arena.PLAYER_RADIUS)
+
+
+func cancel(_refund: bool = false) -> void:
+	hop_left = 0.0
+
+
+func guard_cost_ratio() -> float:
+	return SPEAR_GUARD_COST_RATIO
+
+
+## Guardián: a quien salta o carga contra Caelan, la punta lo detiene a su distancia.
+## Jefes y élites no: una carga de jefe parada a la fuerza dejaría de ser amenaza.
+func on_block(index: int = -1, rushing: bool = false) -> void:
+	if not rushing or index < 0 or arena._elite_or_boss(index):
+		return
+	var enemy: Dictionary = arena.enemies[index]
+	var dist: float = arena.player.distance_to(enemy.position)
+	if dist < SPEAR_HOLD_DISTANCE:
+		var away: Vector2 = arena.player.direction_to(enemy.position) if dist > 0.01 else arena.aim.normalized()  # encima: delante de la punta
+		enemy.position = arena._slide(enemy.position, away * (SPEAR_HOLD_DISTANCE - dist), arena.ENEMY_RADIUS)
+	enemy.phase = "stun"
+	enemy.time = SPEAR_HOLD_STUN
+	enemy.duration = SPEAR_HOLD_STUN
