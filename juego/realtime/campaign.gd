@@ -245,7 +245,7 @@ func _build_forge_menu() -> void:
 	for k in Forge.WEAPONS.size():
 		var weapon: String = Forge.WEAPONS[k]
 		var tab := Button.new()
-		tab.name = "ForgeTab" + {"sword": "Sword", "mace": "Mace"}[weapon]
+		tab.name = "ForgeTab" + weapon.capitalize()
 		tab.text = Forge.NAMES[weapon]
 		for estado in ["normal", "disabled", "hover", "focus", "pressed"]:
 			tab.add_theme_stylebox_override(estado, StyleBoxEmpty.new())

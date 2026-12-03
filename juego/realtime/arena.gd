@@ -2456,13 +2456,24 @@ func _resolve_attack() -> void:
 	var hits := 0
 	var burned: Array[int] = []
 	var defeated_now: Array[int] = []
+	var min_reach: float = golpe.get("min_reach", 0.0)  # punta muerta: más cerca no pega
+	var only := -1  # golpe de un solo objetivo: el más cercano que alcanza
+	if golpe.get("single", false):
+		var nearest := INF
+		for index in enemies.size():
+			var at: Vector2 = enemies[index].position
+			if _enemy_available(index) and enemies[index].hp > 0 and player.distance_to(at) >= min_reach and player.distance_to(at) < nearest 					and _sweep_contacts(at, reach, aim_threshold, ENEMY_RADIUS) and not _path_blocked(player, at):
+				nearest = player.distance_to(at)
+				only = index
 	for index in enemies.size():
 		var enemy := enemies[index]
 		if not _enemy_available(index) or enemy.hp <= 0:
 			continue
 		if not _sweep_contacts(enemy.position, reach, aim_threshold, ENEMY_RADIUS):
 			continue
-		if _path_blocked(player, enemy.position):
+		if _path_blocked(player, enemy.position) or player.distance_to(enemy.position) < min_reach:
+			continue
+		if golpe.get("single", false) and index != only:
 			continue
 		var guard := _beetle_guard_blocking(index, player)
 		if not guard.is_empty():
@@ -2530,6 +2541,7 @@ func _resolve_attack() -> void:
 				wet_enemies[index] = WET_DURATION
 			if not tremor.is_empty() and golpe.slam:
 				tremor.touched.append(index)
+	arma.after_strike()
 	var was_broken := trunk_broken
 	var grove_was_broken := grove_trunk_broken
 	var trunk := _trunk_bounds()

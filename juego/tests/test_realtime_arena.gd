@@ -1009,6 +1009,7 @@ func run() -> void:
 	_test_mace_charge(arena)
 	_test_mace_upgrades(arena)
 	_test_weapon_switch(arena)
+	_test_spear_lights(arena)
 	_test_mace_styles(arena)
 	_test_mace_runes(arena)
 	_test_weapon_addons(arena)
@@ -1701,6 +1702,80 @@ func _test_mace_whirl_tremor(arena) -> void:
 	arena.weapon_addons = []
 	arena.restart()
 	check(arena.tremor.is_empty() and arena.whirl_trails.is_empty(), "Temblor: reiniciar borra las grietas")
+
+func _spear_setup(arena) -> Dictionary:
+	var foe := _combo_setup(arena)
+	arena.weapon = "spear"
+	arena.enemies[1].hp = 200
+	return foe
+
+func _test_spear_lights(arena) -> void:
+	const L = preload("res://realtime/armas/lanza.gd")
+	const A = preload("res://realtime/armas/armas.gd")
+	var foe := _spear_setup(arena)
+	check(arena.arma.get_script() == L, "Lanza: el registro da su script")
+	check(arena.arma.timing(false, false, false)[0] < 0.28, "Lanza: la estocada es más rápida que el corte")
+	foe.position = Vector2(330, 410)
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	check(foe.hp == 200 - L.SPEAR_FIRST_DAMAGE, "Lanza: la estocada llega lejos")
+	foe = _spear_setup(arena)
+	foe.position = Vector2(265, 410)
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	check(foe.hp == 200, "Lanza: de cerca la punta no pega")
+	foe = _spear_setup(arena)
+	var near: Dictionary = arena.enemies[1]
+	near.position = Vector2(300, 410)
+	foe.position = Vector2(340, 410)
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	check(near.hp < 200 and foe.hp == 200, "Lanza: la estocada pega solo al primero")
+	foe = _spear_setup(arena)
+	near = arena.enemies[1]
+	near.position = Vector2(300, 410)
+	foe.position = Vector2(340, 410)
+	arena._start_attack(false)
+	arena.attack_riposte = true
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	check(near.hp < 200 and foe.hp < 200, "Lanza: tras el parry atraviesa a todos")
+	# Remate: dos estocadas que aciertan al primero; el de detrás no cuenta.
+	foe = _spear_setup(arena)
+	near = arena.enemies[1]
+	near.position = Vector2(300, 410)
+	foe.position = Vector2(340, 410)
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	arena._advance_attack(L.SPEAR_FIRST_DURATION - L.SPEAR_FIRST_IMPACT - 0.05)
+	_press(arena, "light")
+	arena._advance_attack(0.05)
+	check(arena.arma.light_combo_step == 2, "Lanza: segunda estocada encadenada")
+	arena._advance_attack(L.SPEAR_SECOND_IMPACT)
+	check(foe.hp == 200, "Lanza: el de detrás sigue intacto tras dos estocadas")
+	arena._advance_attack(L.SPEAR_SECOND_DURATION - L.SPEAR_SECOND_IMPACT - 0.05)
+	_press(arena, "light")
+	arena._advance_attack(0.05)
+	check(arena.arma.light_combo_step == 3, "Lanza: tercera estocada tras dos aciertos")
+	var before: int = near.hp
+	arena._advance_attack(L.SPEAR_FINISHER_IMPACT)
+	check(before - near.hp == L.SPEAR_FINISHER_DAMAGE, "Lanza: el remate hace su daño")
+	foe = _spear_setup(arena)
+	foe.position = Vector2(370, 410)
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	check(foe.hp == 200, "Lanza: sin Viento no llega a 130 px")
+	foe = _spear_setup(arena)
+	foe.position = Vector2(370, 410)
+	arena.weapon_addons = ["wind"]
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	check(foe.hp < 200, "Lanza: el Viento alarga la estocada")
+	arena.weapon_addons = []
+	check(A.excluded_upgrades("sword").find(arena.Upgrade.BREAKING_CUT) == -1, "Lanza: la espada conserva sus mejoras propias")
+	check(A.excluded_upgrades("spear").has(arena.Upgrade.BREAKING_CUT) and A.excluded_upgrades("spear").has(arena.Upgrade.CRASH), "Lanza: sin mejoras de la espada ni del mazo")
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.weapon = "sword"
+	arena.restart()
 
 func _test_weapon_switch(arena) -> void:
 	# Cambiar de arma deja la nueva limpia: sin restos del combo de la anterior.

@@ -70,6 +70,11 @@ func after_hits() -> void:
 	pass
 
 
+## Una vez por golpe, tras repartirlo entre los enemigos (haya acertado o no).
+func after_strike() -> void:
+	pass
+
+
 ## Si el Viento de la herrería alimenta Corte de vendaval con esta arma.
 func wind_cuts() -> bool:
 	return true
