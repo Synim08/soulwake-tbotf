@@ -9,6 +9,8 @@ const Store = preload("res://realtime/run_store.gd")
 const Hud = preload("res://realtime/prototype_hud.gd")
 const CompactHud = preload("res://hud/compact_hud.tscn")
 const CaelanVisual = preload("res://realtime/caelan_sprite.gd")
+const Armas = preload("res://realtime/armas/armas.gd")
+const Espada = preload("res://realtime/armas/espada.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
 const Fork = preload("res://realtime/route_fork.gd")
 const RouteLayout = preload("res://realtime/route_layout.gd")
@@ -233,51 +235,7 @@ const ENEMY_RADIUS := 19.0
 const PLAYER_SPEED := 242.4
 const SLIME_JUMP_DURATION := 0.23 / 1.2
 const INPUT_BUFFER := 0.20 # segundos que se recuerda un ataque pulsado antes de poder usarse
-const COMBO_WINDOW := 0.18 # últimos 180 ms del primer ligero para preparar el segundo
-const COMBO_SECOND_DURATION := 0.36 # segundo ligero con una recuperación algo mayor
-const COMBO_SECOND_IMPACT := 0.11
-const COMBO_SECOND_DAMAGE := 15
-# Remate: tercer ligero, solo si los dos primeros acertaron. Estocada recta.
-const FINISHER_DAMAGE := 18
-const FINISHER_REACH := 76.0
-const FINISHER_AIM_THRESHOLD := 0.80
-const FINISHER_DURATION := 0.40
-const FINISHER_IMPACT := 0.13
-const FINISHER_PREPARATION := 0.06
-const FINISHER_SWEEP_TIME := 0.12
-# Segundo pesado: barrido de vuelta encadenado en la ventana final del primero.
-const HEAVY_SECOND_DAMAGE := 22
-const HEAVY_SECOND_COST_RATIO := 0.5
-const HEAVY_COMBO_WINDOW := 0.20
-const HEAVY_SECOND_DURATION := 0.60
-const HEAVY_SECOND_IMPACT := 0.24
-const HEAVY_SECOND_PREPARATION := 0.10
-const HEAVY_SECOND_SWEEP_TIME := 0.18
-# Animación ligera: opción 3 (apertura corta + barrido amplio) con el acabado
-# técnico de la opción 4 (anticipación breve y recuperación controlada).
-# Las fases cambian solo la animación; los momentos de impacto se conservan.
-# Cada ligero tiene su propia zona de impacto. La estela deriva de estos valores:
-# el primero abre con un corte realmente corto, el segundo barre un área mayor.
-const LIGHT_FIRST_DAMAGE := 12
-const LIGHT_FIRST_AIM_THRESHOLD := 0.78 # ≈ ±39°: cono compacto del primer ligero
-const LIGHT_SECOND_AIM_THRESHOLD := 0.52 # ≈ ±59°: barrido amplio del segundo
-const LIGHT_FIRST_REACH := 60.0 # alcance del filo; el radio del slime cuenta aparte
-const LIGHT_SECOND_REACH := 68.0
-const LIGHT_FIRST_SWEEP_RADIUS := LIGHT_FIRST_REACH - 4.0
-const LIGHT_SECOND_SWEEP_RADIUS := LIGHT_SECOND_REACH - 1.0
-const HEAVY_DAMAGE := 28 # antes 23: el combo ligero (12 + 15) ya superaba al pesado por estamina
 const DRINK_INPUT_WINDOW := 0.12 # en los últimos 0,12 s de la bebida ya se recuerda un ataque
-const LIGHT_FIRST_PREPARATION := 0.040
-const LIGHT_SECOND_PREPARATION := 0.052
-const LIGHT_FIRST_SWEEP_TIME := 0.112
-const LIGHT_SECOND_SWEEP_TIME := 0.132
-# Opción 2 corporal: impulso dibujado, NO desplazamiento del jugador.
-# El segundo ligero adelanta un poco más el torso; los pies se quedan detrás
-# parte del movimiento para sugerir apoyo e inercia sin mover las colisiones.
-const LIGHT_FIRST_BODY_PUSH := 5.0
-const LIGHT_SECOND_BODY_PUSH := 7.0
-const LIGHT_BODY_BACKSWING := 1.8
-const LIGHT_FOOT_LAG_FACTOR := 0.42
 # Reposo · opción 2 «Cambio de peso»: solo se mueve el dibujo.
 # Los pies quedan anclados y el movimiento alterna suavemente entre las piernas.
 const IDLE_WEIGHT_CYCLE := 3.2 # segundos para completar izquierda-centro-derecha-centro
@@ -298,20 +256,6 @@ const MOTION_TURN_DOT := 0.75 # diferencias mayores a ~41° cuentan como giro
 const MOTION_LEAN_START := 2.4
 const MOTION_LEAN_STOP := 2.2
 const MOTION_LEAN_TURN := 1.8
-# Estelas temporales: cada segmento representa una posición anterior del filo.
-# Historia = longitud de cola; fade = tiempo que persiste después del barrido.
-const TRAIL_FIRST_HISTORY := 0.064
-const TRAIL_SECOND_HISTORY := 0.088
-const TRAIL_HEAVY_HISTORY := 0.155
-const TRAIL_FIRST_FADE := 0.060
-const TRAIL_SECOND_FADE := 0.092
-const TRAIL_HEAVY_FADE := 0.155
-const TRAIL_SEGMENTS := 12
-# El golpe pesado conserva su duración (0,69 s) y contacto (0,32 s).
-# Solo se anima la espada para que la estela acompañe un barrido real.
-const HEAVY_PREPARATION := 0.225
-const HEAVY_SWEEP_TIME := 0.185
-const HEAVY_VISUAL_RADIUS := 90.0
 # Beber poción · opción 2 «rápido desde el cinturón».
 const DRINK_MOVE_MULTIPLIER := 0.32 # movimiento reducido mientras bebe
 # 0.1.18: reacción mínima al daño (solo visual, no desplaza al jugador).
@@ -323,34 +267,9 @@ const HURT_HEAD_SHIFT := 1.05 # la cabeza se mueve menos que el torso
 const HITSTOP_LIGHT := 0.045 # 45 ms: congela jugador, enemigos y acciones al conectar
 const HITSTOP_HEAVY := 0.06 # 60 ms para el ataque pesado
 const HITSTOP_CRASH := 0.10 # Choque: el golpe contra algo se nota más que el pesado
-const CRASH_MARGIN := 14.0 # Choque: mira un poco más allá de donde llega el empujón
-const CRASH_BOUNCE := 10.0 # Choque: el empujado rebota hacia atrás
 const HIT_FLASH_DURATION := 0.10 # destello blanco, también visible tras el freno
 const KNOCKBACK_LIGHT := 11.0
 # Mazo (prueba): dos ligeros anchos que empujan, sin remate; cifras para ajustar jugando.
-const MACE_LIGHT_FIRST_DAMAGE := 16
-const MACE_LIGHT_SECOND_DAMAGE := 20
-const MACE_LIGHT_AIM_THRESHOLD := 0.30 # ≈ ±72°
-const MACE_LIGHT_REACH := 86.0
-const MACE_PUSH_FIRST := 22.0
-const MACE_PUSH_SECOND := 48.0
-const MACE_LIGHT_FIRST_DURATION := 0.60  # 30 % más lentos que la primera prueba (0.42 y 0.48)
-const MACE_LIGHT_FIRST_IMPACT := 0.24
-const MACE_LIGHT_SECOND_DURATION := 0.69
-const MACE_LIGHT_SECOND_IMPACT := 0.29
-const MACE_STAMINA_RATIO := 1.35
-const MACE_CHARGE_FULL := 0.8 # carga completa
-const MACE_CHARGE_HOLD := 0.6 # lo que aguanta en alto antes de que el golpe salga solo
-const MACE_SLAM_DAMAGE_MIN := 30
-const MACE_SLAM_DAMAGE_MAX := 50
-const MACE_SLAM_RADIUS_MIN := 70.0
-const MACE_SLAM_RADIUS_MAX := 110.0  # antes 140: limpiaba la sala entera
-const MACE_SLAM_EDGE_RATIO := 0.1  # baja en línea del centro (100 %) al borde (10 %); aturde igual
-const MACE_SLAM_STUN_MIN := 0.6
-const MACE_SLAM_STUN_MAX := 1.2
-const MACE_CHARGE_PACE := 0.35
-const MACE_GUARD_COST_RATIO := 1.6 # Guardián con mazo: parar cuesta más...
-const MACE_STORED_PER_BLOCK := 1.0 / 3.0 # ...y cada golpe parado carga el pesado
 const KNOCKBACK_HEAVY := 24.0
 const HEAVY_IMPACT_TIME := 0.32
 const HEAVY_HINT_DURATION := 5.0
@@ -374,7 +293,12 @@ var sendero_events: Dictionary = {}
 var run_progress: Dictionary = {}
 var counter_style := false
 var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
-var weapon := "sword"  # "sword" o "mace" (mazo · prueba)
+var weapon := "sword":  # el id guardado ("sword", "mace"); al cambiarlo se crea su arma
+	set(value):
+		weapon = value
+		arma = Armas.create(value, self)
+var arma: Espada  # el arma en la mano: sus cifras, su combo y sus poses (realtime/armas/)
+# shortcut: tipada como la espada (el mazo hereda de ella) porque la arena aún lee su combo; con un arma que no herede de la espada, ese estado debe pasar a la base
 var weapon_addons: Array = []  # añadidos de la herrería puestos en la espada (ids de Forge.ADDONS)
 var guard_parries := 0  # golpes parados en el bloqueo actual (Onda de guardia)
 var guard_wave_cooldown := 0.0
@@ -432,7 +356,6 @@ var parry_flash := 0.0
 var parry_facing := Vector2.RIGHT
 var parry_target: Dictionary = {}
 var duel_marks: Dictionary = {}  # Marca de duelo: índice del enemigo -> segundos que le quedan
-var second_light_connected := false
 var remote_pulse_origin := Vector2.INF
 var sendero_enemies: Array[Dictionary] = []
 var paired_spitter_rooms: Array[String] = []
@@ -473,16 +396,7 @@ var attack_duration := 0.0
 var attack_riposte := false
 var riposte_target := -1
 var attack_resolved := false
-var mace_charging := false
-var mace_charge_time := 0.0 # segundos mantenidos, incluido el límite
-var mace_charge_paid := 0.0 # estamina pagada al empezar, por si una pausa la cancela
-var mace_stored_charge := 0.0 # 0-1: carga ganada bloqueando (Guardián); se pierde al cambiar de sala
 var attack_charge := 0.0 # 0-1: con cuánta carga sale el pesado del mazo en curso
-var light_combo_step := 0 # 0: sin combo, 1: primer ligero, 2: segundo ligero, 3: remate
-var heavy_combo_step := 0 # 0: sin pesado, 1: primer pesado, 2: segundo pesado
-var heavy_queued := false
-var first_light_connected := false
-var combo_queued := false # solo se permite encadenar una vez
 var hitstop_remaining := 0.0
 var ground_labels: Array[Dictionary] = []  # rótulos de suelo que la vista 3D escribe en pantalla
 var impact_sparks: Array[Dictionary] = []
@@ -542,6 +456,9 @@ var hurt_visual_time := 0.0
 var hurt_visual_direction := Vector2.ZERO
 var vista: Node3D # D34: la vista diorama representa estas reglas; no existe en --test-mode
 var lienzo: CanvasItem # dónde se dibujan las marcas de suelo: lo fija vista_3d.gd antes de cada _draw_*
+
+func _init() -> void:
+	arma = Armas.create(weapon, self)
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -726,10 +643,10 @@ func _reset_positions() -> void:
 	attack_duration = 0.0
 	attack_impact = 0.0
 	attack_resolved = false
-	light_combo_step = 0
-	heavy_combo_step = 0
-	heavy_queued = false
-	combo_queued = false
+	arma.light_combo_step = 0
+	arma.heavy_combo_step = 0
+	arma.heavy_queued = false
+	arma.combo_queued = false
 	hitstop_remaining = 0.0
 	impact_sparks.clear()
 	projectiles.clear()
@@ -775,8 +692,8 @@ func _reset_positions() -> void:
 	fall_visual_time = 0.0
 
 func restart() -> void:
-	_cancel_mace_charge()
-	mace_stored_charge = 0.0
+	arma.cancel()
+	arma.drop_stored()
 	tremor = {}
 	whirl_trails.clear()
 	if campaign_route:
@@ -793,9 +710,6 @@ func restart() -> void:
 	hud.set_paused(false)
 	_save()
 	_sync()
-
-func is_mace() -> bool:
-	return weapon == "mace"
 
 func snapshot_run() -> Dictionary:
 	var enemy_health: Array[int] = []
@@ -838,8 +752,8 @@ func snapshot_run() -> Dictionary:
 			snapshot["counter_style"] = true
 		if guardian_style:
 			snapshot["guardian_style"] = true
-	if is_mace():
-		snapshot["weapon"] = "mace"
+	if weapon != "sword":
+		snapshot["weapon"] = weapon
 	if not weapon_addons.is_empty():  # la espada los lleva aunque la expedición no tenga mejoras de nivel
 		snapshot["weapon_addons"] = weapon_addons.duplicate()
 	if trial_enabled:
@@ -871,8 +785,8 @@ func snapshot_run() -> Dictionary:
 	return snapshot
 
 func restore_run(run: Dictionary) -> void:
-	_cancel_mace_charge()
-	mace_stored_charge = 0.0
+	arma.cancel()
+	arma.drop_stored()
 	tremor = {}
 	whirl_trails.clear()
 	var mixed: bool = run.get("mixed_linde", false)
@@ -1286,7 +1200,7 @@ func _interact_fork() -> bool:
 		pending_attack = ""
 		pending_time = 0.0
 		potion_buffer = 0.0
-		combo_queued = false
+		arma.combo_queued = false
 		_sync()
 		return true
 	if zone in [Zones.RIVER, Zones.EDGE]:
@@ -1401,7 +1315,7 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	zone = destination
 	player = arrival
 	checkpoint = player
-	mace_stored_charge = 0.0
+	arma.drop_stored()
 	tremor = {}
 	whirl_trails.clear()
 	_save()
@@ -1414,10 +1328,10 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	_configure_zone()
 	_place_second_spitter()
 	attack_time = 0.0
-	light_combo_step = 0
-	heavy_combo_step = 0
-	heavy_queued = false
-	combo_queued = false
+	arma.light_combo_step = 0
+	arma.heavy_combo_step = 0
+	arma.heavy_queued = false
+	arma.combo_queued = false
 	pending_attack = ""
 	pending_time = 0.0
 	potion_buffer = 0.0
@@ -1536,7 +1450,7 @@ func _story_upgrade_pending() -> bool:
 
 func _current_upgrade_offer() -> Array:
 	if _level_offer_pending():
-		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons, is_mace())
+		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons, weapon)
 	return Upgrade.offer_for_seed(layout_seed, run_upgrade) if zone == Zones.TRIAL else upgrade_offer
 
 func _level_offer_pending() -> bool:
@@ -1581,7 +1495,7 @@ func choose_upgrade(choice: String) -> bool:
 	return true
 
 func _level_upgrade(id: String) -> bool:
-	if id == Upgrade.GALE_CUT and weapon_addons.has("wind") and not is_mace():  # el Viento del mazo empuja
+	if id == Upgrade.GALE_CUT and weapon_addons.has("wind") and arma.wind_cuts():
 		return true
 	return not run_progress.is_empty() and run_progress.choices.has(id)
 
@@ -1612,7 +1526,7 @@ func _collect_experience() -> void:
 			pending_attack = ""
 			pending_time = 0.0
 			potion_buffer = 0.0
-			combo_queued = false
+			arma.combo_queued = false
 	_sync()
 
 func _has_upgrade(id: String) -> bool:
@@ -1690,7 +1604,7 @@ func _toggle_pause() -> void:
 	pending_attack = ""
 	pending_time = 0.0
 	potion_buffer = 0.0
-	combo_queued = false
+	arma.combo_queued = false
 	if paused: _save()
 	hud.set_paused(paused)
 	_sync()
@@ -1830,14 +1744,14 @@ func _queue_attack(action: String) -> bool:
 	if combat.is_drinking() and combat.drink_time > DRINK_INPUT_WINDOW:
 		return false
 	# No aceptar un tercer ligero ni borrar otra acción pendiente por esta pulsación inválida.
-	if action == "light" and attack_time > 0.0 and (light_combo_step == 3 or (light_combo_step == 2 and not _finisher_ready())):
+	if action == "light" and attack_time > 0.0 and (arma.light_combo_step == 3 or (arma.light_combo_step == 2 and not arma.finisher_ready())):
 		return false
 	potion_buffer = 0.0
 	# El pesado posterior reemplaza incluso un segundo ligero ya preparado.
 	if action != "light":
-		combo_queued = false
+		arma.combo_queued = false
 	if action != "heavy":
-		heavy_queued = false
+		arma.heavy_queued = false
 	pending_attack = action
 	pending_time = INPUT_BUFFER
 	return true
@@ -1855,7 +1769,7 @@ func _queue_potion() -> bool:
 	# Una poción posterior sustituye ataques almacenados y el segundo ligero en cola.
 	pending_attack = ""
 	pending_time = 0.0
-	combo_queued = false
+	arma.combo_queued = false
 	potion_buffer = INPUT_BUFFER
 	return true
 
@@ -1872,16 +1786,14 @@ func _notification(what: int) -> void:
 
 func _physics_process(delta: float) -> void:
 	if paused or upgrade_pending() or spring_open or altar_open:
-		if mace_charging:  # al volver no debe salir un golpe que nadie soltó
-			combat.stamina = minf(combat.STAMINA_MAX, combat.stamina + mace_charge_paid)
-			_cancel_mace_charge()
+		arma.cancel(true)
 		return
 	# Hitstop real: la pausa de 45-60 ms no avanza ataques, IA ni movimiento.
 	if hitstop_remaining > 0.0:
 		hitstop_remaining = maxf(0.0, hitstop_remaining - delta)
 		return
 	if combat.status != "active":
-		_cancel_mace_charge()
+		arma.cancel()
 		var falling := is_falling()
 		if falling:
 			fall_visual_time = minf(FALL_VISUAL_DURATION, fall_visual_time + delta)
@@ -1895,10 +1807,9 @@ func _physics_process(delta: float) -> void:
 	_update_aim()
 	_advance_parry(delta)
 	pulse_time = maxf(0.0, pulse_time - delta)
-	if mace_charging:
-		_mace_charge_step(delta)
+	arma.step(delta)
 	var was_guarding := guarding
-	guarding = not mace_charging and not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
+	guarding = not arma.busy() and not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
 	guard_wave_cooldown = maxf(0.0, guard_wave_cooldown - delta)
 	shield_bash_time = maxf(0.0, shield_bash_time - delta)
 	for marcado: int in duel_marks.keys():
@@ -1909,7 +1820,7 @@ func _physics_process(delta: float) -> void:
 		_guard_released()
 	var was_drinking := combat.is_drinking()
 	var stamina_multiplier := Upgrade.SECOND_WIND_MULTIPLIER if _level_upgrade(Upgrade.SECOND_WIND) else 1.0
-	combat.tick(delta, guarding, attack_time > 0.0 or pulse_time > 0.0 or mace_charging, exploration and _exit_open(), stamina_multiplier)
+	combat.tick(delta, guarding, attack_time > 0.0 or pulse_time > 0.0 or arma.busy(), exploration and _exit_open(), stamina_multiplier)
 	if was_drinking and not combat.is_drinking():
 		_save() # Guarda el gasto y la curación juntos tras terminar de beber.
 	_potion_step(delta)
@@ -1918,7 +1829,7 @@ func _physics_process(delta: float) -> void:
 	if _level_upgrade(Upgrade.QUICK_STEP):
 		pace *= Upgrade.QUICK_STEP_MULTIPLIER
 	if combat.is_drinking(): pace *= DRINK_MOVE_MULTIPLIER
-	elif mace_charging: pace *= MACE_CHARGE_PACE
+	elif arma.busy(): pace *= arma.pace()
 	elif guarding: pace *= _guard_pace()
 	elif pulse_time > 0.0: pace *= 0.60
 	elif attack_time > 0.0: pace *= 0.45 if attack_heavy else 0.76
@@ -2179,7 +2090,7 @@ func _try_drink() -> bool:
 	pending_attack = ""
 	pending_time = 0.0
 	potion_buffer = 0.0
-	combo_queued = false
+	arma.combo_queued = false
 	_save()
 	return true
 
@@ -2189,7 +2100,7 @@ func _potion_step(delta: float) -> void:
 	if combat.is_drinking():
 		potion_buffer = 0.0
 		return
-	if not (guarding or attack_time > 0.0 or pulse_time > 0.0 or parry_time > 0.0 or mace_charging):
+	if not (guarding or attack_time > 0.0 or pulse_time > 0.0 or parry_time > 0.0 or arma.busy()):
 		potion_buffer = 0.0
 		_try_drink()
 		return
@@ -2203,36 +2114,23 @@ func _buffered_attack_step(delta: float) -> void:
 	if pending_time <= 0.0:
 		pending_attack = ""
 	if combat.is_drinking():
-		combo_queued = false
+		arma.combo_queued = false
 		if combat.drink_time > DRINK_INPUT_WINDOW:
 			pending_attack = ""
 			pending_time = 0.0
 		return
-	if pending_attack == "light" and (light_combo_step == 1 or _finisher_ready()) and attack_time > 0.0 and attack_time <= COMBO_WINDOW:
-		# La segunda pulsación usa el búfer existente y no gasta estamina aún.
-		combo_queued = true
+	if attack_time > 0.0 and pending_attack in ["light", "heavy"] and arma.queue(pending_attack):
+		# El arma decide si la pulsación encadena su combo; no gasta estamina aún.
 		pending_attack = ""
 		pending_time = 0.0
 		return
-	if pending_attack == "heavy" and heavy_combo_step == 1 and not is_mace() and attack_time > 0.0 and attack_time <= HEAVY_COMBO_WINDOW:
-		heavy_queued = true
-		pending_attack = ""
-		pending_time = 0.0
-		return
-	if pending_attack == "light" and light_combo_step >= 2 and attack_time > 0.0:
-		# Fuera del remate, ningún golpe extra se cuela por el búfer.
-		pending_attack = ""
-		pending_time = 0.0
-		return
-	if pending_attack.is_empty() or attack_time > 0.0 or pulse_time > 0.0 or guarding or mace_charging:
+	if pending_attack.is_empty() or attack_time > 0.0 or pulse_time > 0.0 or guarding or arma.busy():
 		return
 	var started := false
 	if pending_attack == "pulse":
 		started = _start_pulse()
-	elif pending_attack == "heavy" and is_mace():
-		started = _begin_mace_charge()
 	else:
-		started = _start_attack(pending_attack == "heavy")
+		started = arma.begin(pending_attack == "heavy")
 	if started:
 		pending_attack = ""
 		pending_time = 0.0
@@ -2326,18 +2224,18 @@ func _pulse_origin() -> Vector2:
 	return player if remote_pulse_origin == Vector2.INF else remote_pulse_origin
 
 func _start_parry() -> bool:
-	if not counter_style or parry_time > 0.0 or parry_recovery > 0.0 or pulse_time > 0.0 or mace_charging:
+	if not counter_style or parry_time > 0.0 or parry_recovery > 0.0 or pulse_time > 0.0 or arma.busy():
 		return false
-	var cancel := attack_time > 0.0 and attack_resolved and second_light_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
+	var cancel := attack_time > 0.0 and attack_resolved and arma.second_light_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
 	if attack_time > 0.0 and not cancel:
 		return false
 	if not combat.spend_parry(PARRY_COST):
 		return false
 	attack_time = 0.0
-	light_combo_step = 0
-	heavy_combo_step = 0
-	heavy_queued = false
-	combo_queued = false
+	arma.light_combo_step = 0
+	arma.heavy_combo_step = 0
+	arma.heavy_queued = false
+	arma.combo_queued = false
 	pending_attack = ""
 	pending_time = 0.0
 	potion_buffer = 0.0
@@ -2367,7 +2265,7 @@ func _clear_parry() -> void:
 	parry_followup = 0.0
 	parry_target = {}
 	parry_flash = 0.0
-	second_light_connected = false
+	arma.second_light_connected = false
 	remote_pulse_origin = Vector2.INF
 
 func _parry_step(direction: Vector2) -> void:
@@ -2390,53 +2288,8 @@ func _update_aim() -> void:
 		if target.distance_to(player) > 3:  # sin franja inferior: los botones de la HUD ya consumen sus clics
 			aim = player.direction_to(target)
 
-## follow_up: el remate (ligero) o el segundo pesado (pesado).
-## Daño del mazazo a `distance` del centro: entero en el centro, la mitad en el borde.
-func mace_slam_damage(base: int, distance: float, reach: float) -> int:
-	return maxi(1, roundi(base * lerpf(1.0, MACE_SLAM_EDGE_RATIO, clampf(distance / reach, 0.0, 1.0))))
-
-func mace_charge() -> float:
-	return clampf(mace_charge_time / MACE_CHARGE_FULL, 0.0, 1.0)
-
 func _heavy_held() -> bool:
 	return Input.is_action_pressed("heavy")
-
-func _begin_mace_charge() -> bool:
-	if parry_time > 0.0:
-		return false
-	var cost := Combat.HEAVY_COST * MACE_STAMINA_RATIO * (Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0)
-	if not combat.spend_attack(true, cost):
-		return false
-	if parry_followup > 0.0:  # Contraataque: tras el parry sale cargado al instante
-		attack_charge = 1.0
-		return _start_attack(true, false, false, true)
-	mace_charging = true
-	mace_charge_time = mace_stored_charge * MACE_CHARGE_FULL
-	mace_stored_charge = 0.0
-	mace_charge_paid = cost
-	return true
-
-func _mace_charge_step(delta: float) -> void:
-	if not mace_charging:
-		return
-	if combat.guard_break > 0.0:
-		_cancel_mace_charge()
-		return
-	if _heavy_held():
-		mace_charge_time += delta
-	if not _heavy_held() or mace_charge_time >= MACE_CHARGE_FULL + MACE_CHARGE_HOLD:
-		_release_mace_charge()
-
-func _release_mace_charge() -> void:
-	var charge := mace_charge()
-	_cancel_mace_charge()
-	attack_charge = charge
-	_start_attack(true, false, false, true)
-
-func _cancel_mace_charge() -> void:
-	mace_charging = false
-	mace_charge_time = 0.0
-	mace_charge_paid = 0.0
 
 func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = false, prepaid: bool = false) -> bool:
 	if parry_time > 0.0:
@@ -2444,10 +2297,9 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	var impulse := heavy and not follow_up and _upgrade_is_charged(Upgrade.IMPULSE)
 	var heavy_cost := Upgrade.IMPULSE_HEAVY_COST if impulse else Combat.HEAVY_COST
 	if heavy and follow_up:
-		heavy_cost = Combat.HEAVY_COST * HEAVY_SECOND_COST_RATIO
+		heavy_cost = Combat.HEAVY_COST * arma.HEAVY_SECOND_COST_RATIO
 	var endurance := Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0
-	if is_mace():
-		endurance *= MACE_STAMINA_RATIO
+	endurance *= arma.stamina_ratio()
 	if not prepaid and not combat.spend_attack(heavy, heavy_cost * endurance, Combat.LIGHT_COST * endurance):
 		return false
 	attack_has_echo = not heavy and _upgrade_is_charged(Upgrade.SAP_ECHO)
@@ -2463,22 +2315,16 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 		_advance_riposte(0.0)
 		_parry_step(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
 	parry_followup = 0.0
-	second_light_connected = false
+	arma.second_light_connected = false
 	if heavy or not (second_light or follow_up):
-		first_light_connected = false
-	light_combo_step = 0 if heavy else (3 if follow_up else (2 if second_light else 1))
-	heavy_combo_step = (2 if follow_up else 1) if heavy else 0
-	combo_queued = false
-	heavy_queued = false
-	if heavy:
-		attack_duration = HEAVY_SECOND_DURATION if follow_up else 0.69
-		attack_impact = HEAVY_SECOND_IMPACT if follow_up else HEAVY_IMPACT_TIME
-	else:
-		attack_duration = FINISHER_DURATION if follow_up else (COMBO_SECOND_DURATION if second_light else 0.28)
-		attack_impact = FINISHER_IMPACT if follow_up else (COMBO_SECOND_IMPACT if second_light else 0.095)
-		if is_mace():
-			attack_duration = MACE_LIGHT_SECOND_DURATION if second_light else MACE_LIGHT_FIRST_DURATION
-			attack_impact = MACE_LIGHT_SECOND_IMPACT if second_light else MACE_LIGHT_FIRST_IMPACT
+		arma.first_light_connected = false
+	arma.light_combo_step = 0 if heavy else (3 if follow_up else (2 if second_light else 1))
+	arma.heavy_combo_step = (2 if follow_up else 1) if heavy else 0
+	arma.combo_queued = false
+	arma.heavy_queued = false
+	var timing: Array = arma.timing(heavy, second_light, follow_up)
+	attack_duration = timing[0]
+	attack_impact = timing[1]
 	attack_time = attack_duration
 	attack_resolved = false
 	save_pending = true
@@ -2490,7 +2336,7 @@ func _find_riposte_target() -> int:
 	var best := -1
 	var parried_index := -1
 	var best_score := -INF
-	var reach := LIGHT_FIRST_REACH + ENEMY_RADIUS + RIPOSTE_ADVANCE_DISTANCE
+	var reach := arma.LIGHT_FIRST_REACH + ENEMY_RADIUS + RIPOSTE_ADVANCE_DISTANCE
 	for index in enemies.size():
 		if not _enemy_available(index) or enemies[index].hp <= 0:
 			continue
@@ -2537,16 +2383,8 @@ func _advance_attack(delta: float) -> void:
 		_resolve_attack()
 	if attack_time <= 0.0:
 		# El golpe encadenado inicia al terminar el anterior y paga su coste aparte.
-		if combo_queued and light_combo_step in [1, 2] and combat.status == "active":
-			if _start_attack(false, light_combo_step == 1, light_combo_step == 2):
-				return
-		elif heavy_queued and heavy_combo_step == 1 and combat.status == "active":
-			if _start_attack(true, false, true):
-				return
-		light_combo_step = 0
-		heavy_combo_step = 0
-		heavy_queued = false
-		combo_queued = false
+		if arma.chain():
+			return
 
 func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius: float) -> bool:
 	var offset := target - player
@@ -2565,26 +2403,15 @@ func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius
 	return offset.distance_squared_to(contact) <= radius * radius
 
 func _resolve_attack() -> void:
-	var light_second := light_combo_step == 2
-	var finisher := light_combo_step == 3
-	var reach := 92.0 if attack_heavy else (FINISHER_REACH if finisher else (LIGHT_SECOND_REACH if light_second else LIGHT_FIRST_REACH))
-	var mace_light := is_mace() and not attack_heavy
-	var mace_slam := is_mace() and attack_heavy
-	if mace_light:
-		reach = MACE_LIGHT_REACH
-	elif mace_slam:
-		reach = lerpf(MACE_SLAM_RADIUS_MIN, MACE_SLAM_RADIUS_MAX, attack_charge)
+	var light_second := arma.light_combo_step == 2
 	# Golpe de escudo: el ligero sigue siendo ligero (alcance, animación), pero pega y activa lo del pesado.
 	var bash := not attack_heavy and shield_bash_time > 0.0
 	if bash:
 		shield_bash_time = 0.0
 	var heavy_effects := attack_heavy or bash
-	var heavy_damage := HEAVY_SECOND_DAMAGE if heavy_combo_step == 2 else HEAVY_DAMAGE
-	if mace_slam:
-		heavy_damage = roundi(lerpf(MACE_SLAM_DAMAGE_MIN, MACE_SLAM_DAMAGE_MAX, attack_charge))
-	var damage := heavy_damage if heavy_effects else (FINISHER_DAMAGE if finisher else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE))
-	if mace_light and not heavy_effects:
-		damage = MACE_LIGHT_SECOND_DAMAGE if light_second else MACE_LIGHT_FIRST_DAMAGE
+	var golpe: Dictionary = arma.strike(heavy_effects)
+	var reach: float = golpe.reach
+	var damage: int = golpe.damage
 	if heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
 		damage += Upgrade.HEAVY_EDGE_DAMAGE
 	elif not heavy_effects and _level_upgrade(Upgrade.LIGHT_EDGE):
@@ -2602,17 +2429,8 @@ func _resolve_attack() -> void:
 		damage = roundi(damage * Combat.PACT_DAMAGE_MULTIPLIER)
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
-	var aim_threshold := 0.44 if attack_heavy else (FINISHER_AIM_THRESHOLD if finisher else (LIGHT_SECOND_AIM_THRESHOLD if light_second else LIGHT_FIRST_AIM_THRESHOLD))
-	if mace_light:
-		aim_threshold = MACE_LIGHT_AIM_THRESHOLD
-	elif mace_slam:
-		aim_threshold = -1.0 # la onda golpea alrededor
-		mace_wave = {"position": player, "radius": reach}
-	var mace_fire := mace_slam and weapon_addons.has("fire") and attack_charge >= 1.0  # Fuego en el mazo: solo la carga completa
-	var whirl := mace_slam and attack_charge >= 1.0 and _level_upgrade(Upgrade.WHIRL)
-	if mace_slam and attack_charge >= 1.0 and _level_upgrade(Upgrade.TREMOR):
-		tremor = {"position": player, "radius": reach, "time": Upgrade.TREMOR_DURATION, "touched": []}
-	var embers := attack_has_embers or mace_fire or (not is_mace() and weapon_addons.has("fire") and (finisher or (attack_heavy and heavy_combo_step == 2)))
+	var aim_threshold: float = golpe.aim
+	var embers: bool = attack_has_embers or golpe.fire
 	attack_has_embers = false
 	if embers:
 		for index in fire_grass.size():
@@ -2656,7 +2474,8 @@ func _resolve_attack() -> void:
 		var facing_player: bool = Vector2(enemy.facing).dot(Vector2(enemy.position).direction_to(player)) >= 0.5
 		var planted: bool = enemy.phase == "beetle_guard"
 		var armored: bool = facing_player and stone and enemy.phase != "stone_recover"
-		var base := mace_slam_damage(damage, player.distance_to(enemy.position), reach) if mace_slam else damage
+		golpe.damage = damage
+		var base: int = arma.damage_at(golpe, player.distance_to(enemy.position))
 		var dealt := maxi(1, roundi(base * STONE_ARMOR_RATIO)) if armored else base
 		if duel_marks.has(index):
 			dealt = roundi(dealt * Upgrade.DUEL_MARK_MULTIPLIER)
@@ -2674,17 +2493,10 @@ func _resolve_attack() -> void:
 			enemy.phase = "stun"
 			enemy.time = 0.48
 		enemy.hit_flash = HIT_FLASH_DURATION
-		# Retroceso lejos del jugador, sujeto a los bordes y al tronco.
-		var push := KNOCKBACK_HEAVY if heavy_effects else KNOCKBACK_LIGHT
-		if mace_light and not heavy_effects:
-			push = MACE_PUSH_SECOND * (2.0 if weapon_addons.has("wind") else 1.0) if light_second else MACE_PUSH_FIRST
 		var old_position: Vector2 = enemy.position
 		if not stone and zone != Zones.RIDGE and enemy.phase not in ["dash_tell", "dash"]:
-			if mace_light and not heavy_effects:
-				_mace_push(index, player, push, defeated_now)
-			else:
-				enemy.position = _slide(old_position, player.direction_to(old_position) * push, ENEMY_RADIUS)
-			if whirl and player.distance_to(old_position) >= reach * 0.5:
+			arma.knockback(index, heavy_effects, defeated_now)
+			if golpe.whirl and player.distance_to(old_position) >= reach * 0.5:
 				var pulled := _slide(enemy.position, enemy.position.direction_to(player) * enemy.position.distance_to(player) * Upgrade.WHIRL_PULL, ENEMY_RADIUS)
 				whirl_trails.append({"from": enemy.position, "to": pulled, "time": WHIRL_TRAIL_TIME})
 				enemy.position = pulled
@@ -2704,7 +2516,7 @@ func _resolve_attack() -> void:
 		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and light_second and not attack_heavy and enemy.phase == "tell"
 		if (attack_heavy and (enemy.phase == "chase" or planted or _heavy_interrupts(enemy))) or cut_interrupts:
 			enemy.phase = "stun"
-			enemy.time = Upgrade.CUT_STUN if cut_interrupts else (lerpf(MACE_SLAM_STUN_MIN, MACE_SLAM_STUN_MAX, attack_charge) if mace_slam else HEAVY_STUN)
+			enemy.time = Upgrade.CUT_STUN if cut_interrupts else golpe.stun
 			enemy.duration = enemy.time
 		var damage_color := Color("efb4ec") if retaliation else (Color("9ce3d2") if echo else Color("f7da9a"))
 		_float_damage(enemy.position, applied, Color("c8f0ff") if shatters_ice else damage_color)
@@ -2716,7 +2528,7 @@ func _resolve_attack() -> void:
 				burned.append(index)
 			if weapon_addons.has("water"):
 				wet_enemies[index] = WET_DURATION
-			if not tremor.is_empty() and mace_slam:
+			if not tremor.is_empty() and golpe.slam:
 				tremor.touched.append(index)
 	var was_broken := trunk_broken
 	var grove_was_broken := grove_trunk_broken
@@ -2731,10 +2543,9 @@ func _resolve_attack() -> void:
 			trunk_broken = true
 			combat.message = "Tronco roto. El centro queda abierto."
 	if hits > 0:
-		second_light_connected = light_second and not attack_heavy
-		if second_light_connected and is_mace() and _level_upgrade(Upgrade.INERTIA):
-			mace_stored_charge = maxf(mace_stored_charge, Upgrade.INERTIA_CHARGE)
-		first_light_connected = first_light_connected or (light_combo_step == 1 and not attack_heavy)
+		arma.second_light_connected = light_second and not attack_heavy
+		arma.after_hits()
+		arma.first_light_connected = arma.first_light_connected or (arma.light_combo_step == 1 and not attack_heavy)
 		if not attack_heavy and light_second and _has_upgrade(Upgrade.IMPULSE):
 			_set_upgrade_charge(Upgrade.IMPULSE, true)
 			combat.message = "Impulso listo: tu próximo pesado cuesta 35 de estamina."
@@ -2744,7 +2555,7 @@ func _resolve_attack() -> void:
 			return
 		for index in burned:
 			_apply_burn(index)
-			if mace_fire:  # el mazazo cargado deja dos cargas de golpe
+			if golpe.burns > 1:
 				_apply_burn(index)
 		_save()
 		if upgrade_pending():
@@ -2806,7 +2617,7 @@ func _register_defeats(defeated_now: Array[int]) -> bool:
 		pending_attack = ""
 		pending_time = 0.0
 		potion_buffer = 0.0
-		combo_queued = false
+		arma.combo_queued = false
 	elif not linde_was_cleared and _edge_reward():
 		combat.message = "+%d madera · Pulso de savia" % (2 if mixed_linde else 1)
 	elif not slope_was_cleared and _slope_cleared():
@@ -2816,7 +2627,7 @@ func _register_defeats(defeated_now: Array[int]) -> bool:
 		pending_attack = ""
 		pending_time = 0.0
 		potion_buffer = 0.0
-		combo_queued = false
+		arma.combo_queued = false
 	return false
 
 
@@ -2869,54 +2680,6 @@ func _ignite_grass(index: int) -> void:
 	if fire_grass[index].distance_to(fire_water) <= GRASS_RADIUS + WATER_RADIUS:
 		return
 	grass_fires[index] = FIRE_DURATION
-
-## Empuje del mazo: aleja al enemigo de `from`. Con Choque, estrellarlo contra una roca u otro enemigo duele.
-## Quien lo llame corrige `from` si el enemigo va en el aire (el bucle del ataque ya lo hace).
-func _mace_push(index: int, from: Vector2, distance: float, defeated_now: Array[int]) -> void:
-	var enemy := enemies[index]
-	var start: Vector2 = enemy.position
-	var direction := from.direction_to(start)
-	if not _level_upgrade(Upgrade.CRASH):
-		enemy.position = _slide(start, direction * distance, ENEMY_RADIUS)
-		return
-	# Choque: cualquier enemigo en el camino del empujón (un poco más allá) lo frena al tocarlo.
-	var length := distance + CRASH_MARGIN
-	var travel := distance
-	var struck: Array[int] = []
-	var touch := ENEMY_RADIUS * 2.0
-	for other in enemies.size():
-		if other == index or not _enemy_available(other) or enemies[other].hp <= 0:
-			continue
-		var to_other: Vector2 = Vector2(enemies[other].position) - start
-		var along := to_other.dot(direction)
-		var side := absf(to_other.cross(direction))
-		if along <= 0.0 or side >= touch:
-			continue
-		var contact := along - sqrt(touch * touch - side * side)  # donde se tocan los dos círculos
-		if contact <= length:
-			struck.append(other)
-			travel = minf(travel, maxf(0.0, contact))
-	var crashed := not struck.is_empty() or _path_blocked(start, start + direction * length, ENEMY_RADIUS)  # el borde del campo no cuenta
-	enemy.position = _slide(start, direction * travel, ENEMY_RADIUS)
-	if crashed:
-		enemy.position = _slide(enemy.position, -direction * CRASH_BOUNCE, ENEMY_RADIUS)
-		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_CRASH)
-		for other in struck:
-			_crash_hit(other, defeated_now)
-		_crash_hit(index, defeated_now)
-
-func _crash_hit(index: int, defeated_now: Array[int]) -> void:
-	var enemy := enemies[index]
-	var applied := mini(enemy.hp, Upgrade.CRASH_DAMAGE)
-	enemy.hp -= applied
-	enemy.hit_flash = HIT_FLASH_DURATION
-	_float_damage(enemy.position, applied, Color("f7da9a"))
-	impact_sparks.append({"position": enemy.position, "time": INTERRUPT_FLASH_DURATION, "heavy_interrupt": true, "crash": true})
-	if enemy.hp == 0:
-		if not defeated_now.has(index):
-			defeated_now.append(index)
-	elif enemy.phase != "stun" or float(enemy.time) < Upgrade.CRASH_STUN:  # nunca acorta un aturdimiento más largo
-		_stun_enemy(index, Upgrade.CRASH_STUN)
 
 func _apply_burn(index: int) -> void:
 	if not _enemy_available(index) or enemies[index].hp <= 0:
@@ -3058,7 +2821,7 @@ func _advance_tremor(delta: float) -> void:
 		if not _enemy_available(index) or enemies[index].hp <= 0 or not _in_tremor(index):
 			continue
 		if _heavy_interrupts(enemies[index]):
-			_stun_enemy(index, MACE_SLAM_STUN_MAX)
+			_stun_enemy(index, float(tremor.stun))
 			impact_sparks.append({"position": enemies[index].position, "time": INTERRUPT_FLASH_DURATION, "heavy_interrupt": true})
 		if not tremor.touched.has(index):
 			tremor.touched.append(index)
@@ -4526,8 +4289,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		guard_cost *= Upgrade.STEADY_GUARD_MULTIPLIER
 	if projectile and guardian_style:
 		guard_cost *= GUARDIAN_PROJECTILE_COST_RATIO
-	if guardian_style and is_mace():
-		guard_cost *= MACE_GUARD_COST_RATIO
+	if guardian_style:
+		guard_cost *= arma.guard_cost_ratio()
 	var result: Dictionary = combat.receive_hit(damage, guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return
@@ -4536,8 +4299,7 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		parry_recovery = PARRY_RECOVERY
 	if guardian_style and result.blocked:
 		guard_parries += 1
-		if is_mace():
-			mace_stored_charge = minf(1.0, mace_stored_charge + MACE_STORED_PER_BLOCK)
+		arma.on_block()
 		var atacante := enemies.find(attacker) if not attacker.is_empty() and not projectile else -1
 		if atacante >= 0:
 			var mojado := wet_enemies.has(atacante)
@@ -4569,10 +4331,10 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 	if result.broken:
 		guarding = false
 		attack_time = 0.0
-		light_combo_step = 0
-		heavy_combo_step = 0
-		heavy_queued = false
-		combo_queued = false
+		arma.light_combo_step = 0
+		arma.heavy_combo_step = 0
+		arma.heavy_queued = false
+		arma.combo_queued = false
 	if campaign_route and combat.status == "lost":
 		_finish_route("lost")
 		return
@@ -4608,11 +4370,8 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 			attacker.phase = "stun"
 			attacker.time = PARRY_BOSS_STUN if boss_charge else PARRY_STUN
 			attacker.duration = attacker.time
-			if marcado >= 0 and not projectile and is_mace() and _level_upgrade(Upgrade.MACE_PARRY):
-				var derrotados: Array[int] = []
-				_mace_push(marcado, player, MACE_PUSH_SECOND, derrotados)  # con Choque: Parada contra el muro
-				if _register_defeats(derrotados):
-					return true
+			if _register_defeats(arma.on_parry(marcado, projectile)):
+				return true
 	if _has_upgrade(Upgrade.RESONANT_GUARD):
 		combat.gain_mana(Upgrade.GUARD_MANA)
 	if combat.pact == Combat.RETALIATION_PACT:
@@ -4654,11 +4413,11 @@ func _sync() -> void:
 	elif parry_followup > 0.0: mode = "Réplica lista"
 	elif guarding: mode = "Bloqueando"
 	elif attack_time > 0.0:
-		if attack_heavy: mode = "Pesado 2/2" if heavy_combo_step == 2 else "Ataque pesado"
+		if attack_heavy: mode = "Pesado 2/2" if arma.heavy_combo_step == 2 else "Ataque pesado"
 		elif attack_riposte: mode = "Réplica"
-		elif light_combo_step == 3: mode = "Ligero 3/3 · remate"
-		elif light_combo_step == 2: mode = "Ligero 2/2"
-		elif combo_queued: mode = "Ligero 1/2 (encadenado)"
+		elif arma.light_combo_step == 3: mode = "Ligero 3/3 · remate"
+		elif arma.light_combo_step == 2: mode = "Ligero 2/2"
+		elif arma.combo_queued: mode = "Ligero 1/2 (encadenado)"
 		else: mode = "Ligero 1/2"
 	var hud_state := combat.hud_data(enemies.size(), mode)
 	hud_state["counter_style"] = counter_style
@@ -4777,7 +4536,7 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 ## Se dibujan sobre «lienzo», la textura del suelo de la vista 3D (vista_3d.gd).
 func _draw_ground_marks_back() -> void:
 	_draw_fire_trial()
-	_draw_mace_reach()
+	arma.draw_ground(lienzo)
 	for trail in whirl_trails:  # Remolino: el arrastre se seca como tinta
 		var fade := float(trail.time) / WHIRL_TRAIL_TIME
 		lienzo.draw_line(trail.from, trail.to, Color("281820", 0.65 * fade), 1.0 + 7.0 * fade, true)
@@ -4824,30 +4583,6 @@ func _draw_ground_marks_front() -> void:
 			_draw_interrupt_crack(spark.position, remaining, 10.0 * (1.0 - remaining) + 2.0)
 	_draw_player()
 
-
-## Mientras carga el mazo: el área que cubrirá el golpe, en tinta. Crece con la carga, con el borde
-## a trazos que giran; llena, el borde se cierra y late hasta que suelta o sale solo.
-func _draw_mace_reach() -> void:
-	if not mace_charging:
-		return
-	var charge := mace_charge()
-	var radius := lerpf(MACE_SLAM_RADIUS_MIN, MACE_SLAM_RADIUS_MAX, charge)
-	var ink := Color("281820")
-	var clock := Time.get_ticks_msec() / 1000.0
-	lienzo.draw_circle(player, radius, Color(ink, 0.10 + 0.08 * charge))
-	for k in range(1, 4):  # más oscuro hacia el centro, donde pega más
-		lienzo.draw_circle(player, radius * (1.0 - 0.25 * k), Color(ink, 0.06))
-	if charge >= 1.0:
-		var beat := 0.5 + 0.5 * sin(clock * 14.0)
-		lienzo.draw_arc(player, radius, 0.0, TAU, 64, Color(ink, 0.75 + 0.25 * beat), 4.0 + 2.0 * beat, true)
-		lienzo.draw_arc(player, radius - 7.0, 0.0, TAU, 64, Color("d9cbb0", 0.35 * beat), 2.0, true)
-		return
-	var dashes := 20
-	var spin := clock * 1.6
-	for k in dashes:
-		var a := spin + TAU * k / dashes
-		lienzo.draw_arc(player, radius, a, a + TAU / dashes * 0.55, 6, Color(ink, 0.55 + 0.3 * charge), 3.0, true)
-	lienzo.draw_arc(player, MACE_SLAM_RADIUS_MAX, 0.0, TAU, 64, Color(ink, 0.12), 1.5, true)  # hasta dónde puede llegar
 
 ## El consejo del golpe pesado mientras deba verse; vacío si no. La vista 3D lo pone en un cartel.
 func heavy_hint_text() -> String:
@@ -5045,252 +4780,15 @@ func _light_ease(t: float) -> float:
 	var x: float = clampf(t, 0.0, 1.0)
 	return x * x * (3.0 - 2.0 * x)
 
-# Opción 4: control y elegancia sobre los dos cortes de la opción 3.
-# Cada arco usa el cono de impacto de su golpe (acos del umbral de apuntado).
-# El golpe 1 tiene menos alcance y ángulo; el golpe 2 abre el barrido en sentido
-# contrario. El contacto sigue resolviéndose una vez por ataque, sin cambiar tiempos.
-# Una fase de anticipación breve coloca la espada, la fase activa la mueve
-# con aceleración continua y la recuperación asienta espada y cuerpo en neutral.
-# La punta parte y termina en la postura de reposo (extension=0), por lo que
-# tampoco salta al iniciar el segundo golpe ni al volver a caminar.
-func _light_swing_pose(elapsed: float, step: int) -> Dictionary:
-	var second: bool = step == 2
-	var finisher: bool = step == 3
-	var windup: float = LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION
-	var swing_time: float = LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME
-	var total: float = COMBO_SECOND_DURATION if second else 0.28
-	var half_angle: float = acos(LIGHT_SECOND_AIM_THRESHOLD if second else LIGHT_FIRST_AIM_THRESHOLD)
-	var start_angle: float = half_angle if second else -half_angle
-	var end_angle: float = -half_angle if second else half_angle
-	var neutral_angle: float = 0.0
-	var forward_lean: float = LIGHT_SECOND_BODY_PUSH if second else LIGHT_FIRST_BODY_PUSH
-	var twist_sign: float = -1.0 if second else 1.0
-	var twist_amount: float = 2.4 if second else 1.7
-	if finisher:  # estocada: la hoja apenas gira y el cuerpo se lanza hacia delante
-		windup = FINISHER_PREPARATION
-		swing_time = FINISHER_SWEEP_TIME
-		total = FINISHER_DURATION
-		start_angle = 0.28
-		end_angle = 0.0
-		forward_lean = 9.0
-		twist_amount = 1.0
-	var time: float = clampf(elapsed, 0.0, total)
-	var blade_angle: float = neutral_angle
-	var progress: float = 0.0
-	var extension: float = 0.0
-	var lean: float = 0.0
-	var torso_twist: float = 0.0
-	var body_dip: float = 0.0
-	var phase: String = "preparation"
-	var t: float = 0.0
-	if time < windup:
-		t = _light_ease(time / windup)
-		blade_angle = lerpf(neutral_angle, start_angle, t)
-		extension = t
-		lean = lerpf(0.0, -LIGHT_BODY_BACKSWING, t)
-		torso_twist = lerpf(0.0, -twist_sign * twist_amount * 0.75, t)
-		body_dip = lerpf(0.0, 1.2, t)
-	elif time < windup + swing_time:
-		phase = "swing"
-		t = _light_ease((time - windup) / swing_time)
-		progress = t
-		blade_angle = lerpf(start_angle, end_angle, t)
-		extension = 1.0
-		lean = lerpf(-LIGHT_BODY_BACKSWING, forward_lean, t)
-		torso_twist = lerpf(-twist_sign * twist_amount * 0.75, twist_sign * twist_amount, t)
-		body_dip = lerpf(1.2, -0.8, t)
-	else:
-		phase = "recovery"
-		progress = 1.0
-		var recover_time: float = total - windup - swing_time
-		t = _light_ease((time - windup - swing_time) / recover_time)
-		blade_angle = lerpf(end_angle, neutral_angle, t)
-		lean = lerpf(forward_lean, 0.0, t)
-		torso_twist = lerpf(twist_sign * twist_amount, 0.0, t)
-		body_dip = lerpf(-0.8, 0.0, t)
-		# La espada acorta su extensión únicamente en la segunda mitad
-		# de la recuperación, coincidiendo con el arma del reposo.
-		extension = 1.0 - _light_ease((t - 0.50) / 0.50)
-
-	# Estela sincronizada con el filo: no aparece en la preparación,
-	# sigue una porción reciente del arco y se desvanece al recuperar.
-	var trail: Dictionary = _trail_window(time, windup, swing_time,
-		TRAIL_SECOND_HISTORY if second or finisher else TRAIL_FIRST_HISTORY,
-		TRAIL_SECOND_FADE if second or finisher else TRAIL_FIRST_FADE)
-	var alpha: float = float(trail.alpha)
-	var tail_length: float = 0.39 if second else 0.45
-	var tail: float = maxf(0.0, progress - tail_length)
-	return {
-		"phase": phase,
-		"blade_offset": blade_angle,
-		"arc_from": lerpf(start_angle, end_angle, tail),
-		"arc_to": lerpf(start_angle, end_angle, progress),
-		"alpha": alpha,
-		"radius": FINISHER_REACH - 2.0 if finisher else (LIGHT_SECOND_SWEEP_RADIUS if second else LIGHT_FIRST_SWEEP_RADIUS),
-		"width": 6.0 if second or finisher else 3.5,
-		"extension": extension,
-		"body_lean": lean,
-		"torso_twist": torso_twist,
-		"body_dip": body_dip,
-		"foot_lag": maxf(0.0, lean) * LIGHT_FOOT_LAG_FACTOR,
-	}
-
-# La cola de la estela recorre SOLO posiciones del barrido activo.
-# Al entrar en recuperación se congela en la trayectoria final y se desvanece;
-# no dibuja un arco adelantado al arma ni vuelve a aparecer al guardar la espada.
-func _trail_window(elapsed: float, preparation: float, swing_time: float, history: float, fade_time: float) -> Dictionary:
-	var end_swing: float = preparation + swing_time
-	if elapsed <= preparation:
-		return {"start": preparation, "end": preparation, "alpha": 0.0}
-	var head: float = minf(elapsed, end_swing)
-	var tail: float = maxf(preparation, head - history)
-	var appearing: float = _light_ease((head - preparation) / 0.018)
-	var fading: float = 1.0 - _light_ease(maxf(0.0, elapsed - end_swing) / fade_time)
-	return {"start": tail, "end": head, "alpha": appearing * fading}
-
-# Preparación / barrido / recuperación del arma pesada. El impacto sigue
-# resolviéndose por _advance_attack() a los 0,32 segundos, como antes.
-func _heavy_swing_pose(elapsed: float, back: bool = false) -> Dictionary:
-	var total: float = HEAVY_SECOND_DURATION if back else 0.69
-	var time: float = clampf(elapsed, 0.0, total)
-	var windup: float = HEAVY_SECOND_PREPARATION if back else HEAVY_PREPARATION
-	var sweep_time: float = HEAVY_SECOND_SWEEP_TIME if back else HEAVY_SWEEP_TIME
-	# Opción 5 · corte en arco amplio: la espada describe un barrido grande,
-	# casi horizontal, con bastante presencia visual sin cambiar hitbox ni daño.
-	var start_angle: float = 1.12 if back else -1.18
-	var end_angle: float = -1.18 if back else 1.12
-	var neutral_angle: float = 0.0
-	var offset: float = neutral_angle
-	var extension: float = 0.0
-	var lean: float = 0.0
-	var torso_twist: float = 0.0
-	var body_dip: float = 0.0
-	var phase: String = "preparation"
-	var t: float = 0.0
-	if time < windup:
-		t = _light_ease(time / windup)
-		offset = lerpf(neutral_angle, start_angle, t)
-		extension = t
-		lean = lerpf(0.0, -4.2, t)
-		torso_twist = lerpf(0.0, -3.6, t)
-		body_dip = lerpf(0.0, 2.2, t)
-	elif time < windup + sweep_time:
-		phase = "swing"
-		t = _light_ease((time - windup) / sweep_time)
-		offset = lerpf(start_angle, end_angle, t)
-		extension = 1.0
-		lean = lerpf(-4.2, 6.6, t)
-		torso_twist = lerpf(-3.6, 3.8, t)
-		body_dip = lerpf(2.2, -1.4, t)
-	else:
-		phase = "recovery"
-		var recover_time: float = total - windup - sweep_time
-		t = _light_ease((time - windup - sweep_time) / recover_time)
-		offset = lerpf(end_angle, neutral_angle, t)
-		lean = lerpf(6.6, 0.0, t)
-		torso_twist = lerpf(3.8, 0.0, t)
-		body_dip = lerpf(-1.4, 0.0, t)
-		extension = 1.0 - _light_ease((t - 0.46) / 0.54)
-	var trail: Dictionary = _trail_window(time, windup, sweep_time, TRAIL_HEAVY_HISTORY, TRAIL_HEAVY_FADE)
-	return {
-		"phase": phase,
-		"blade_offset": offset,
-		"extension": extension,
-		"body_lean": lean,
-		"torso_twist": torso_twist,
-		"body_dip": body_dip,
-		"foot_lag": maxf(0.0, lean) * 0.42,
-		"radius": HEAVY_VISUAL_RADIUS + 8.0,
-		"alpha": float(trail.alpha),
-	}
-
-# Desplazamiento lateral mínimo del hombro; la espada sale del mismo brazo
-# que acompaña el corte. También se usa al calcular las estelas históricas.
-func _light_weapon_offset(pose: Dictionary, facing: Vector2) -> Vector2:
-	return Vector2(-facing.y, facing.x) * float(pose.torso_twist) * 0.42 + Vector2(0.0, float(pose.body_dip) * 0.28)
-
-func _light_sprite_row_offset(pose: Dictionary, facing: Vector2, row: int) -> Vector2:
-	var sideways: Vector2 = Vector2(-facing.y, facing.x)
-	if row < 8: # cabeza, acompaña con una fracción del giro
-		return (sideways * float(pose.torso_twist) * 0.58 + Vector2(0.0, float(pose.body_dip) * 0.45)).round()
-	if row < 14: # hombros y torso, transmiten el impulso principal
-		return (sideways * float(pose.torso_twist) + Vector2(0.0, float(pose.body_dip))).round()
-	return (-facing * float(pose.foot_lag)).round() # apoyo de los pies
-
-## Número de golpe para poses, estela y vista: 1, 2, 3 ligeros; 0 primer pesado; 4 segundo pesado.
-func swing_step() -> int:
-	if attack_heavy:
-		return 4 if heavy_combo_step == 2 else 0
-	return maxi(1, light_combo_step)
-
-func _finisher_ready() -> bool:
-	return not is_mace() and light_combo_step == 2 and first_light_connected and second_light_connected
-
-func _swing_action(step: int) -> String:
-	if step == 0 or step == 4:
-		return "heavy"
-	return "light_second" if step == 2 else "light_first"
-
-func _swing_duration(step: int) -> float:
-	match step:
-		0: return 0.69
-		2: return COMBO_SECOND_DURATION
-		3: return FINISHER_DURATION
-		4: return HEAVY_SECOND_DURATION
-	return 0.28
-
-func _swing_pose(step: int, elapsed: float) -> Dictionary:
-	if step == 0 or step == 4:
-		return _heavy_swing_pose(elapsed, step == 4)
-	return _light_swing_pose(elapsed, step)
-
-func _blade_length(step: int, extension: float) -> float:
-	var full_length := 41.0 if step == 0 or step == 4 else (40.0 if step == 3 else (34.0 if step == 2 else 30.0))
-	return lerpf(19.0, full_length, extension)
-
-## El arma en un instante del golpe: mano (desplazamiento sobre el sprite), dirección del filo
-## en el plano del suelo y largo. La usan la estela 2D y la vista 3D.
-func sword_sample(step: int, facing: float, sample_time: float) -> Dictionary:
-	var pose: Dictionary = _swing_pose(step, sample_time)
-	return {
-		"grip": CaelanVisual.grip_offset(_swing_action(step), Vector2.from_angle(facing), sample_time / _swing_duration(step)),
-		"direction": Vector2.from_angle(facing + float(pose.blade_offset)),
-		"length": _blade_length(step, float(pose.extension)),
-	}
-
-func _trail_point(origin: Vector2, facing: float, sample_time: float, step: int, inset: float = 0.0) -> Vector2:
-	var sample := sword_sample(step, facing, sample_time)
-	return origin + sample.grip + sample.direction * (float(sample.length) - inset)
-
-## Tramo visible de la estela (inicio, cabeza, opacidad) y su grosor.
-func sword_trail_window(step: int, elapsed: float) -> Dictionary:
-	var heavy: bool = step == 0 or step == 4
-	var second: bool = step == 2 or step == 3
-	var preparation: float = HEAVY_PREPARATION if heavy else (LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION)
-	var swing_time: float = HEAVY_SWEEP_TIME if heavy else (LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME)
-	match step:
-		3:
-			preparation = FINISHER_PREPARATION
-			swing_time = FINISHER_SWEEP_TIME
-		4:
-			preparation = HEAVY_SECOND_PREPARATION
-			swing_time = HEAVY_SECOND_SWEEP_TIME
-	var history: float = TRAIL_HEAVY_HISTORY if heavy else (TRAIL_SECOND_HISTORY if second else TRAIL_FIRST_HISTORY)
-	var fade: float = TRAIL_HEAVY_FADE if heavy else (TRAIL_SECOND_FADE if second else TRAIL_FIRST_FADE)
-	var state: Dictionary = _trail_window(elapsed, preparation, swing_time, history, fade)
-	# Más anchura y duración en el pesado; el primer ligero conserva un trazo fino.
-	state["thick"] = 11.0 if heavy else (7.0 if second else 4.0)
-	return state
-
 func _pose_sword() -> void:
-	var step := swing_step()
+	var step := arma.swing_step()
 	var elapsed := clampf(attack_duration - attack_time, 0.0, attack_duration)
 	var facing := attack_direction.angle()
-	var pose: Dictionary = _swing_pose(step, elapsed)
+	var pose: Dictionary = arma._swing_pose(step, elapsed)
 	var extension := float(pose.extension)
-	var grip := CaelanVisual.grip_offset(_swing_action(step), attack_direction, elapsed / _swing_duration(step))
+	var grip := CaelanVisual.grip_offset(arma._swing_action(step), attack_direction, elapsed / arma._swing_duration(step))
 	var blade := Vector2.from_angle(facing + float(pose.blade_offset))
-	caelan_view.call("display_sword", grip, blade, _blade_length(step, extension), attack_heavy)
+	caelan_view.call("display_sword", grip, blade, arma._blade_length(step, extension), attack_heavy)
 
 # Selección de cuatro vistas redibujadas en resolución de juego y paleta
 # compartida. Las dos laterales parten del concepto A aprobado.
@@ -5328,8 +4826,8 @@ func _update_caelan_visual() -> void:
 		return
 	if combat.status == "active" and attack_time > 0.0 and combat.guard_break <= 0.0:
 		_pose_sword()
-	elif mace_charging:  # el mazo en alto: la pose de preparación del pesado
-		var alto := sword_sample(0, aim.angle(), HEAVY_PREPARATION)
+	elif arma.busy():  # el mazo en alto: la pose de preparación del pesado
+		var alto := arma.sword_sample(0, aim.angle(), arma.HEAVY_PREPARATION)
 		caelan_view.call("display_sword", alto.grip, alto.direction, alto.length, true)
 	else:
 		caelan_view.call("hide_sword")
@@ -5347,7 +4845,7 @@ func _update_caelan_visual() -> void:
 		action = "drink"
 		progress = 1.0 - combat.drink_time / Combat.POTION_DRINK_TIME
 	elif attack_time > 0.0:
-		action = _swing_action(swing_step())
+		action = arma._swing_action(arma.swing_step())
 		facing = attack_direction
 		progress = (attack_duration - attack_time) / maxf(attack_duration, 0.001)
 	elif pulse_time > 0.0:

@@ -4,6 +4,7 @@ extends SceneTree
 const P = preload("res://realtime/run_progress.gd")
 const U = preload("res://realtime/run_upgrade.gd")
 const Store = preload("res://realtime/expedition_store.gd")
+const Armas = preload("res://realtime/armas/armas.gd")
 const SEMILLAS := 200
 
 var checks := 0
@@ -86,31 +87,36 @@ func _run() -> void:
 	var espada_igual := true
 	for semilla in 30:
 		for estilo in [[false, false], [true, false], [false, true]]:
-			var con_mazo: Array = P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], true)
-			if con_mazo.any(func(id: String) -> bool: return P.SWORD_ONLY.has(id)):
+			var con_mazo: Array = P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], "mace")
+			if con_mazo.any(func(id: String) -> bool: return Armas.SCRIPTS.sword.own_upgrades().has(id)):
 				mazo_limpio = false
-			if P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], false) != P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1]):
+			if P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], "sword") != P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1]):
 				espada_igual = false
 	_check(mazo_limpio, "Mazo: las ofertas no traen mejoras propias de la espada")
 	_check(espada_igual, "Espada: las ofertas no cambian")
+	var desconocida := true
+	for semilla in 30:
+		if P.offer(semilla, [], false, P.VERSION, false, true, [], "inexistente") != P.offer(semilla, [], false, P.VERSION, false, true, [], "sword"):
+			desconocida = false
+	_check(desconocida, "Un arma desconocida ofrece lo mismo que la espada")
 	# Mejoras propias del mazo: solo con el mazo y solo desde la versión 9.
-	var es_del_mazo := func(id: String) -> bool: return P.MACE_ONLY.has(id)
+	var es_del_mazo := func(id: String) -> bool: return Armas.SCRIPTS.mace.own_upgrades().has(id)
 	var sin_espada := true
 	var sin_v8 := true
 	var vistas_mazo := {}
 	for semilla in SEMILLAS:
 		for estilo in [[false, false], [true, false], [false, true]]:
-			if P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], false).any(es_del_mazo):
+			if P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], "sword").any(es_del_mazo):
 				sin_espada = false
-			if P.offer(semilla, [], estilo[0], P.COUNTER_VERSION, false, estilo[1], [], true).any(es_del_mazo):
+			if P.offer(semilla, [], estilo[0], P.COUNTER_VERSION, false, estilo[1], [], "mace").any(es_del_mazo):
 				sin_v8 = false
-			for id in P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], true):
-				if P.MACE_ONLY.has(id):
+			for id in P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], "mace"):
+				if Armas.SCRIPTS.mace.own_upgrades().has(id):
 					vistas_mazo[id] = true
 	_check(sin_espada, "Mejoras del mazo: nunca con espada")
 	_check(sin_v8, "Mejoras del mazo: no en ofertas de la versión 8")
 	_check(vistas_mazo.size() == 5, "Mejoras del mazo: las cinco se ofrecen con el mazo")
 	_check(U.SYNERGIES.get("Parada contra el muro", []) == [U.MACE_PARRY, U.CRASH], "Sinergia Parada contra el muro")
-	_check(P.MACE_ONLY.all(func(id: String) -> bool: return U.description(id) != "" and U.display_name(id) != id), "Mejoras del mazo: nombre y descripción")
+	_check(Armas.SCRIPTS.mace.own_upgrades().all(func(id: String) -> bool: return U.description(id) != "" and U.display_name(id) != id), "Mejoras del mazo: nombre y descripción")
 	print("Ofertas por estilo: %d comprobaciones, %d fallos." % [checks, failures])
 	quit(1 if failures else 0)

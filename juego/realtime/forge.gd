@@ -1,5 +1,6 @@
 extends RefCounted
 ## Herrería: la casa del patio, el temple (huecos) y los añadidos de la espada.
+const Armas = preload("res://realtime/armas/armas.gd")
 
 const FORGE_COST := 5  # madera
 const ADDON_COST := 10  # esencias del elemento del añadido
@@ -10,9 +11,9 @@ const STAT_ORE_COST := 3
 const MAX_SLOTS := 3
 const TEMPER_COSTS := [2, 4]  # mineral para abrir el 2.º y el 3.er hueco
 const MACE_COST := 3  # mineral para forjar el mazo
-const WEAPONS := ["sword", "mace"]
-const NAMES := {"sword": "Espada", "mace": "Mazo"}
-const ARTICLED := {"sword": "la espada", "mace": "el mazo"}
+const WEAPONS := Armas.IDS
+const NAMES := Armas.NAMES
+const ARTICLED := Armas.ARTICLED
 const MACE_DESCRIPTIONS := {
 	"fire": "El pesado cargado del todo quema dos veces a todo lo que alcanza.",
 	"wind": "El segundo ligero empuja el doble.",

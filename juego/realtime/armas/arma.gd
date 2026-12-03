@@ -1,0 +1,95 @@
+extends RefCounted
+## Un arma de Caelan. La arena guarda lo común (entrada, estamina, enemigos, elementos, parry) y
+## llama al arma en puntos fijos: al pulsar con un ataque en curso, al empezar desde parado, al
+## fijar los tiempos del golpe y al acabarlo. Cada arma lleva su propio combo o su carga.
+
+var arena  # la arena que la lleva en la mano
+
+
+func _init(owner) -> void:
+	arena = owner
+
+
+## Con un ataque en curso: true si la pulsación encadena el combo del arma.
+func queue(_action: String) -> bool:
+	return false
+
+
+## Desde parado: empieza el ligero o el pesado. False si no puede (estamina, parry).
+func begin(heavy: bool) -> bool:
+	return arena._start_attack(heavy)
+
+
+## [duración, impacto] del golpe que empieza.
+func timing(_heavy: bool, _second: bool, _follow_up: bool) -> Array:
+	return [0.28, 0.095]
+
+
+## Multiplica el coste en estamina de sus golpes.
+func stamina_ratio() -> float:
+	return 1.0
+
+
+## Al acabar un golpe: true si empezó el siguiente del combo.
+func chain() -> bool:
+	return false
+
+
+## Si el siguiente ligero sería el remate del combo.
+func finisher_ready() -> bool:
+	return false
+
+
+## Si ocupa a Caelan sin un golpe en curso (el mazo cargando): no guarda, no bebe, no ataca.
+func busy() -> bool:
+	return false
+
+
+## Cada cuadro de combate.
+func step(_delta: float) -> void:
+	pass
+
+
+## Corta lo que esté preparando (pausa, rotura de guardia, reinicio). refund devuelve lo pagado.
+func cancel(_refund: bool = false) -> void:
+	pass
+
+
+## Pierde lo acumulado entre golpes al cambiar de sala o reiniciar.
+func drop_stored() -> void:
+	pass
+
+
+## Multiplica el paso de Caelan mientras está ocupado.
+func pace() -> float:
+	return 1.0
+
+
+## Tras el bucle de golpes, si alguno acertó.
+func after_hits() -> void:
+	pass
+
+
+## Si el Viento de la herrería alimenta Corte de vendaval con esta arma.
+func wind_cuts() -> bool:
+	return true
+
+
+## Multiplica lo que cuesta parar un golpe como Guardián.
+func guard_cost_ratio() -> float:
+	return 1.0
+
+
+## Al parar un golpe como Guardián.
+func on_block() -> void:
+	pass
+
+
+## Tras un parry a `index` (-1 si no hay enemigo marcado). Devuelve los derrotados.
+func on_parry(_index: int, _projectile: bool) -> Array[int]:
+	return []
+
+
+## Marcas propias en el suelo (por ejemplo, el área de carga).
+func draw_ground(_lienzo: Node2D) -> void:
+	pass

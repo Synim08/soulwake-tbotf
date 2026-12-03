@@ -41,7 +41,7 @@ func _run() -> void:
 		route.enemies[index].position = route.player + Vector2.RIGHT.rotated(TAU * index / route.enemies.size()) * 100.0
 	route.combat.stamina = route.combat.STAMINA_MAX
 	Input.action_press("heavy")
-	route._begin_mace_charge()
+	route.arma._begin_mace_charge()
 	await create_timer(0.85).timeout
 	Input.action_release("heavy")
 	for foto in [["mazo-remolino.png", 0.35], ["mazo-temblor-1s.png", 1.0], ["mazo-temblor-2s.png", 1.2]]:
