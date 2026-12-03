@@ -1004,6 +1004,9 @@ func run() -> void:
 	_test_counter_tanda_3(arena)
 	_test_essences(arena)
 	_test_sword_combo(arena)
+	_test_mace_lights(arena)
+	_test_mace_charge(arena)
+	_test_mace_styles(arena)
 	_test_weapon_addons(arena)
 	_test_guardian_projectile_cost(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
@@ -1511,6 +1514,207 @@ func _combo_setup(arena) -> Dictionary:
 	foe.position = Vector2(295, 410)
 	foe.hp = 200
 	return foe
+
+func _test_mace_lights(arena) -> void:
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	var before: float = arena.combat.stamina
+	arena._start_attack(false)
+	check(is_equal_approx(before - arena.combat.stamina, 25.0 * arena.MACE_STAMINA_RATIO), "Mazo: el ligero cuesta más estamina")
+	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
+	check(foe.hp == 200 - arena.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el primer ligero hace su daño")
+	check(foe.position.x - 295.0 >= arena.MACE_PUSH_FIRST - 1.0, "Mazo: el primer ligero empuja")
+	var after_first: float = foe.position.x
+	arena._advance_attack(arena.MACE_LIGHT_FIRST_DURATION - arena.MACE_LIGHT_FIRST_IMPACT - 0.1)
+	_press(arena, "light")
+	check(arena.combo_queued, "Mazo: el segundo ligero se encadena en la ventana final")
+	arena._advance_attack(0.11)
+	check(arena.light_combo_step == 2, "Mazo: sale el segundo ligero")
+	arena._advance_attack(arena.MACE_LIGHT_SECOND_IMPACT)
+	check(foe.hp == 200 - arena.MACE_LIGHT_FIRST_DAMAGE - arena.MACE_LIGHT_SECOND_DAMAGE, "Mazo: el segundo ligero hace su daño")
+	check(foe.position.x - after_first >= arena.MACE_PUSH_SECOND - 1.0, "Mazo: el segundo ligero empuja más")
+	arena._advance_attack(arena.MACE_LIGHT_SECOND_DURATION - arena.MACE_LIGHT_SECOND_IMPACT - 0.1)
+	_press(arena, "light")
+	arena._advance_attack(0.11)
+	check(arena.light_combo_step == 0 and arena.attack_time == 0.0 and not arena.combo_queued, "Mazo: sin remate tras dos ligeros acertados")
+	# Arco ancho: a 60° del apuntado, fuera del cono del primer ligero de la espada.
+	foe = _combo_setup(arena)
+	foe.position = arena.player + Vector2.RIGHT.rotated(deg_to_rad(60.0)) * 55.0
+	arena._start_attack(false)
+	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
+	check(foe.hp == 200 - arena.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el arco del ligero es ancho")
+	arena.weapon = "sword"
+
+func _mace_slam(arena, held: float) -> Dictionary:
+	# Pulsa el pesado, lo mantiene `held` segundos, lo suelta y deja pasar el impacto.
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	foe.phase = "chase"
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	if held > 0.0:
+		arena._mace_charge_step(held)
+	Input.action_release("heavy")
+	arena._mace_charge_step(0.01)
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	return foe
+
+func _test_mace_charge(arena) -> void:
+	# Pulsado: onda pequeña en todas direcciones, también detrás.
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	foe.phase = "chase"
+	foe.position = arena.player + Vector2.LEFT * 60.0
+	arena.enemies[1].position = arena.player + Vector2.UP * 100.0
+	arena.enemies[1].hp = 200
+	var before: float = arena.combat.stamina
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	check(arena.mace_charging and arena.attack_time == 0.0, "Mazo: el pesado empieza a cargar en vez de salir")
+	check(is_equal_approx(before - arena.combat.stamina, 50.0 * arena.MACE_STAMINA_RATIO), "Mazo: la estamina se paga al empezar a cargar")
+	var paid: float = arena.combat.stamina
+	Input.action_release("heavy")
+	arena._mace_charge_step(0.01)
+	check(not arena.mace_charging and arena.attack_heavy and arena.attack_time > 0.0, "Mazo: al soltar sale el golpe")
+	check(arena.combat.stamina == paid, "Mazo: soltar no vuelve a cobrar")
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MIN, "Mazo: el pesado pulsado golpea detrás")
+	check(foe.phase == "stun" and is_equal_approx(foe.time, arena.MACE_SLAM_STUN_MIN), "Mazo: el pesado pulsado aturde poco")
+	check(arena.enemies[1].hp == 200, "Mazo: el pesado pulsado no llega lejos")
+	# Cargado del todo: doble radio, más daño y aturdimiento.
+	foe = _combo_setup(arena)
+	arena.weapon = "mace"
+	foe.phase = "chase"
+	foe.position = arena.player + Vector2.DOWN * 100.0
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	arena._mace_charge_step(arena.MACE_CHARGE_FULL)
+	check(is_equal_approx(arena.mace_charge(), 1.0), "Mazo: la carga se completa a los 0,8 s")
+	Input.action_release("heavy")
+	arena._mace_charge_step(0.01)
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MAX, "Mazo: el pesado cargado llega al doble de radio con todo su daño")
+	check(foe.phase == "stun" and is_equal_approx(foe.time, arena.MACE_SLAM_STUN_MAX), "Mazo: el pesado cargado aturde más")
+	# A medias: interpolado.
+	foe = _mace_slam(arena, 0.4)
+	check(foe.hp == 200 - 40, "Mazo: media carga, medio camino de daño")
+	# Límite: sin soltar, el golpe sale solo con carga completa.
+	foe = _combo_setup(arena)
+	arena.weapon = "mace"
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	arena._mace_charge_step(arena.MACE_CHARGE_FULL)
+	arena._mace_charge_step(arena.MACE_CHARGE_HOLD - 0.05)
+	check(arena.mace_charging, "Mazo: se puede mantener un rato con la carga llena")
+	arena._mace_charge_step(0.1)
+	check(not arena.mace_charging and arena.attack_time > 0.0 and is_equal_approx(arena.attack_charge, 1.0), "Mazo: pasado el límite, el golpe sale solo")
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MAX, "Mazo: el golpe automático sale con todo")
+	Input.action_release("heavy")
+	# Mientras carga: sin guardia y paso lento.
+	foe = _combo_setup(arena)
+	arena.weapon = "mace"
+	foe.position = Vector2(850, 300)
+	arena.set_physics_process(true)
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	Input.action_press("guard")
+	Input.action_press("move_down")
+	var start: Vector2 = arena.player
+	arena._physics_process(0.05)
+	check(not arena.guarding, "Mazo: no se bloquea mientras carga")
+	check(absf(arena.player.distance_to(start) - arena.PLAYER_SPEED * arena.MACE_CHARGE_PACE * 0.05) < 0.5, "Mazo: mientras carga se anda despacio")
+	Input.action_release("guard")
+	Input.action_release("move_down")
+	# Romper la guardia o perder cancela sin golpe ni devolución.
+	arena.combat.guard_break = 1.0
+	var left: float = arena.combat.stamina
+	arena._mace_charge_step(0.01)
+	check(not arena.mace_charging and arena.attack_time == 0.0 and arena.combat.stamina == left, "Mazo: romper la guardia cancela la carga sin golpe")
+	arena.combat.guard_break = 0.0
+	_press(arena, "heavy")
+	arena.restart()
+	check(not arena.mace_charging, "Mazo: reiniciar deja el mazo sin carga")
+	Input.action_release("heavy")
+	arena.set_physics_process(false)
+	# Pausar a mitad de carga la cancela y devuelve la estamina: al volver no sale nada.
+	_combo_setup(arena)
+	arena.weapon = "mace"
+	var full: float = arena.combat.stamina
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	arena.paused = true
+	arena._physics_process(0.05)
+	arena.paused = false
+	Input.action_release("heavy")
+	arena._physics_process(0.01)
+	check(not arena.mace_charging and arena.attack_time == 0.0 and arena.combat.stamina == full, "Mazo: pausar cancela la carga sin golpe")
+	# Con espada, el pesado sigue saliendo al pulsar.
+	_combo_setup(arena)
+	arena.weapon = "sword"
+	_press(arena, "heavy")
+	check(arena.attack_time > 0.0 and not arena.mace_charging, "Espada: el pesado sale al instante")
+
+func _test_mace_styles(arena) -> void:
+	# Base: el mismo bloqueo frontal que la espada.
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	arena.guarding = true
+	var hp: int = arena.combat.hp
+	arena._apply_enemy_hit(arena.player + Vector2(40, 0), Vector2.RIGHT, 10, 20.0)
+	check(hp - arena.combat.hp == 4, "Mazo: el bloqueo base deja pasar el 40 %")
+	# Guardián: cada golpe parado cuesta más y carga el pesado.
+	foe = _combo_setup(arena)
+	arena.weapon = "mace"
+	arena.guardian_style = true
+	arena.guarding = true
+	foe.phase = "chase"
+	foe.position = arena.player + Vector2.DOWN * 100.0
+	var before: float = arena.combat.stamina
+	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
+	check(is_equal_approx(before - arena.combat.stamina, 20.0 * arena.MACE_GUARD_COST_RATIO * 0.6), "Guardián con mazo: parar cuesta más estamina")
+	check(is_equal_approx(arena.mace_stored_charge, 1.0 / 3.0), "Guardián con mazo: un golpe parado suma un tercio")
+	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
+	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
+	check(is_equal_approx(arena.mace_stored_charge, 1.0), "Guardián con mazo: tres golpes parados llenan la carga")
+	arena.guarding = false
+	arena.combat.stamina = arena.Combat.STAMINA_MAX
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	Input.action_release("heavy")
+	arena._mace_charge_step(0.01)
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MAX, "Guardián con mazo: el pesado sale con la carga guardada")
+	check(arena.mace_stored_charge == 0.0, "Guardián con mazo: la carga guardada se gasta")
+	_combo_setup(arena)
+	arena.guarding = true
+	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
+	arena.guarding = false
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	arena._mace_charge_step(0.4)
+	check(is_equal_approx(arena.mace_charge(), 1.0 / 3.0 + 0.5), "Guardián con mazo: mantener sigue cargando desde lo guardado")
+	Input.action_release("heavy")
+	arena._cancel_mace_charge()
+	arena.mace_stored_charge = 0.5
+	arena.restart()
+	check(arena.mace_stored_charge == 0.0, "Guardián con mazo: reiniciar pierde la carga guardada")
+	arena.guardian_style = false
+	# Contraataque: tras un parry, el pesado sale cargado al instante.
+	_combo_setup(arena)
+	arena.weapon = "mace"
+	arena.counter_style = true
+	arena.parry_followup = 0.4
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	Input.action_release("heavy")
+	check(not arena.mace_charging and arena.attack_time > 0.0 and arena.attack_charge == 1.0, "Contraataque con mazo: tras el parry el pesado sale cargado al instante")
+	arena._advance_attack(arena.attack_time)
+	arena.combat.stamina = arena.Combat.STAMINA_MAX
+	check(arena._start_attack(false), "Contraataque con mazo: sale un ligero")
+	check(not arena._start_parry(), "Contraataque con mazo: no se cancela un ataque con el parry")
+	arena.counter_style = false
+	arena.weapon = "sword"
 
 func _test_sword_combo(arena) -> void:
 	# Remate: tras dos ligeros acertados, una pulsación en la ventana final del segundo.

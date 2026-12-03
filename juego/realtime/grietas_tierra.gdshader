@@ -12,7 +12,7 @@ uniform float alfa = 1.0;
 uniform float semilla = 0.0;
 uniform vec4 fondo : source_color = vec4(0.17, 0.11, 0.13, 1.0);  // el interior de la grieta
 uniform vec4 tierra : source_color = vec4(0.45, 0.33, 0.22, 1.0);
-const int GRIETAS = 5;
+uniform int grietas = 5;  // el mazo abre el círculo entero con más
 
 float azar(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -38,8 +38,8 @@ void fragment() {
 	if (tras < 16.0) {
 		color = vec4(tierra.rgb * mix(0.8, 1.1, ruido(p * 0.35)), 0.35 * (1.0 - tras / 16.0));
 	}
-	for (int k = 0; k < GRIETAS; k++) {
-		float base = mix(-mitad, mitad, (float(k) + 0.5) / float(GRIETAS)) + (azar(vec2(float(k), semilla)) - 0.5) * 0.18;
+	for (int k = 0; k < grietas; k++) {
+		float base = mix(-mitad, mitad, (float(k) + 0.5) / float(grietas)) + (azar(vec2(float(k), semilla)) - 0.5) * 0.18;
 		float largo = alcance * (0.75 + 0.25 * azar(vec2(float(k), semilla + 3.0)));
 		// el zigzag: un desvío lateral (px) que cambia de lado a tramos y se interpola entre ellos
 		float tramo = r / 9.0;

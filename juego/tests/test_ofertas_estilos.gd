@@ -81,5 +81,17 @@ func _run() -> void:
 	_check(Store._valid_progress(con_pulso, semilla_fuego, cuatro, false, false, ["fire"]), "El guardado acepta una mejora que solo ofrece el añadido")
 	_check(not Store._valid_progress(con_pulso, semilla_fuego, cuatro, false, false), "Sin el añadido esa misma mejora se rechaza")
 	_check(U.display_name(U.GUARD_WAVE) == "Onda de guardia" and U.display_name(U.EMBER_HEAVY) == "Contraataque de brasas", "Nombres de todas las mejoras")
+	# Mazo: nunca ofrece mejoras propias de la espada; con espada, nada cambia.
+	var mazo_limpio := true
+	var espada_igual := true
+	for semilla in 30:
+		for estilo in [[false, false], [true, false], [false, true]]:
+			var con_mazo: Array = P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], true)
+			if con_mazo.any(func(id: String) -> bool: return P.SWORD_ONLY.has(id)):
+				mazo_limpio = false
+			if P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], false) != P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1]):
+				espada_igual = false
+	_check(mazo_limpio, "Mazo: las ofertas no traen mejoras propias de la espada")
+	_check(espada_igual, "Espada: las ofertas no cambian")
 	print("Ofertas por estilo: %d comprobaciones, %d fallos." % [checks, failures])
 	quit(1 if failures else 0)
