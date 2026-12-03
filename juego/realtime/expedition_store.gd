@@ -86,7 +86,7 @@ func path() -> String:
 	return REALTIME_PATH
 
 static func fresh() -> Dictionary:
-	return {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK, "forge": false, "addons": [], "weapon_addons": [], "slots": 1}
+	return {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK, "forge": false, "addons": [], "weapon_addons": [], "slots": 1, "mace": false, "mace_addons": [], "mace_weapon_addons": [], "mace_slots": 1, "weapon": "sword"}
 
 func _valid_state(state: Dictionary) -> bool:
 	if not integer(state.get("schema"), 1, 1) or not integer(state.get("bank"), 0, MAX_BANK):
@@ -112,17 +112,25 @@ func _valid_state(state: Dictionary) -> bool:
 	if not botica is bool or not kit is String or not Kits.KITS.has(kit) or (not botica and kit != Kits.CONCENTRATED):
 		return false
 	var forge: Variant = state.get("forge", false)
-	var addons: Variant = state.get("addons", [])
-	var slots: Variant = state.get("slots", 1)
-	if not forge is bool or not Forge.valid_addon_list(addons, Forge.ADDONS.size()) or (not forge and not addons.is_empty()):
+	var mace: Variant = state.get("mace", false)
+	if not forge is bool or not mace is bool or (mace and not forge):
 		return false
-	if not integer(slots, 1, Forge.MAX_SLOTS) or (not forge and int(slots) > 1):
+	var chosen: Variant = state.get("weapon", "sword")
+	if not chosen in Forge.WEAPONS or (chosen == "mace" and not mace):
 		return false
+	for weapon: String in Forge.WEAPONS:
+		var open: bool = forge and (weapon == "sword" or mace)  # sin herrería (o sin mazo) no hay runas ni temple
+		var addons: Variant = state.get(Forge.key(weapon, "addons"), [])
+		var slots: Variant = state.get(Forge.key(weapon, "slots"), 1)
+		if not Forge.valid_addon_list(addons, Forge.ADDONS.size()) or (not open and not addons.is_empty()):
+			return false
+		if not integer(slots, 1, Forge.MAX_SLOTS) or (not open and int(slots) > 1):
+			return false
+		var worn: Variant = state.get(Forge.key(weapon, "weapon_addons"), [])
+		if not Forge.valid_addon_list(worn, int(slots)) or worn.any(func(id: String) -> bool: return not addons.has(id)):
+			return false
 	var legacy: Variant = state.get("weapon_addon", "")
-	if not legacy is String or (not legacy.is_empty() and not addons.has(legacy)):
-		return false
-	var worn: Variant = state.get("weapon_addons", [])
-	if not Forge.valid_addon_list(worn, int(slots)) or worn.any(func(id: String) -> bool: return not addons.has(id)):
+	if not legacy is String or (not legacy.is_empty() and not state.get("addons", []).has(legacy)):
 		return false
 	if not result.is_empty():
 		if result.get("outcome") not in ["retired", "won", "lost"] or not integer(result.get("wood"), 0, MAX_RUN_WOOD):
@@ -153,6 +161,11 @@ func _decode_state(text: String) -> Dictionary:
 	state["weapon_addons"] = Forge.run_addons(state).duplicate()  # la herrería de un hueco guardaba un texto
 	state.erase("weapon_addon")
 	state["slots"] = int(state.get("slots", 1))
+	state["mace"] = state.get("mace", false)
+	state["mace_addons"] = state.get("mace_addons", [])
+	state["mace_weapon_addons"] = state.get("mace_weapon_addons", [])
+	state["mace_slots"] = int(state.get("mace_slots", 1))
+	state["weapon"] = state.get("weapon", "sword")
 	if not state.last_result.is_empty():
 		state.last_result.wood = int(state.last_result.wood)
 		if state.last_result.has("ore"):

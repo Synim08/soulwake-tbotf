@@ -1007,6 +1007,7 @@ func run() -> void:
 	_test_mace_lights(arena)
 	_test_mace_charge(arena)
 	_test_mace_styles(arena)
+	_test_mace_runes(arena)
 	_test_weapon_addons(arena)
 	_test_guardian_projectile_cost(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
@@ -1654,6 +1655,33 @@ func _test_mace_charge(arena) -> void:
 	arena.weapon = "sword"
 	_press(arena, "heavy")
 	check(arena.attack_time > 0.0 and not arena.mace_charging, "Espada: el pesado sale al instante")
+
+func _test_mace_runes(arena) -> void:
+	# Viento: el segundo ligero empuja el doble y el mazo nunca lanza el Corte de vendaval.
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	arena.weapon_addons = ["wind"]
+	check(not arena._level_upgrade(arena.Upgrade.GALE_CUT), "Viento en el mazo: no da el Corte de vendaval")
+	arena._start_attack(false)
+	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
+	check(foe.position.x - 295.0 < arena.MACE_PUSH_FIRST + 1.0, "Viento en el mazo: el primer ligero empuja lo normal")
+	var after_first: float = foe.position.x
+	arena._advance_attack(arena.MACE_LIGHT_FIRST_DURATION - arena.MACE_LIGHT_FIRST_IMPACT - 0.1)
+	_press(arena, "light")
+	arena._advance_attack(0.11)
+	arena._advance_attack(arena.MACE_LIGHT_SECOND_IMPACT)
+	check(foe.position.x - after_first >= 2.0 * arena.MACE_PUSH_SECOND - 1.0, "Viento en el mazo: el segundo ligero empuja el doble")
+	# Fuego: solo la carga completa quema, y deja dos cargas.
+	arena.weapon_addons = ["fire"]
+	foe = _mace_slam(arena, arena.MACE_CHARGE_FULL)
+	check(arena.burns.has(0) and int(arena.burns[0].stacks) == 2, "Fuego en el mazo: el pesado cargado deja dos cargas")
+	arena.weapon_addons = ["fire"]
+	foe = _mace_slam(arena, arena.MACE_CHARGE_FULL * 0.5)
+	check(not arena.burns.has(0), "Fuego en el mazo: sin carga completa no quema")
+	arena.weapon = "sword"
+	arena.weapon_addons = ["wind"]
+	check(arena._level_upgrade(arena.Upgrade.GALE_CUT), "Viento en la espada: sigue dando el vendaval")
+	arena.weapon_addons = []
 
 func _test_mace_styles(arena) -> void:
 	# Base: el mismo bloqueo frontal que la espada.

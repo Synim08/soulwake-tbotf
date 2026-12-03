@@ -331,10 +331,10 @@ const MACE_LIGHT_AIM_THRESHOLD := 0.30 # ≈ ±72°
 const MACE_LIGHT_REACH := 86.0
 const MACE_PUSH_FIRST := 22.0
 const MACE_PUSH_SECOND := 48.0
-const MACE_LIGHT_FIRST_DURATION := 0.42
-const MACE_LIGHT_FIRST_IMPACT := 0.17
-const MACE_LIGHT_SECOND_DURATION := 0.48
-const MACE_LIGHT_SECOND_IMPACT := 0.20
+const MACE_LIGHT_FIRST_DURATION := 0.60  # 30 % más lentos que la primera prueba (0.42 y 0.48)
+const MACE_LIGHT_FIRST_IMPACT := 0.24
+const MACE_LIGHT_SECOND_DURATION := 0.69
+const MACE_LIGHT_SECOND_IMPACT := 0.29
 const MACE_STAMINA_RATIO := 1.35
 const MACE_CHARGE_FULL := 0.8 # carga completa
 const MACE_CHARGE_HOLD := 0.6 # lo que aguanta en alto antes de que el golpe salga solo
@@ -1568,7 +1568,7 @@ func choose_upgrade(choice: String) -> bool:
 	return true
 
 func _level_upgrade(id: String) -> bool:
-	if id == Upgrade.GALE_CUT and weapon_addons.has("wind"):
+	if id == Upgrade.GALE_CUT and weapon_addons.has("wind") and not is_mace():  # el Viento del mazo empuja
 		return true
 	return not run_progress.is_empty() and run_progress.choices.has(id)
 
@@ -2590,7 +2590,8 @@ func _resolve_attack() -> void:
 	elif mace_slam:
 		aim_threshold = -1.0 # la onda golpea alrededor
 		mace_wave = {"position": player, "radius": reach}
-	var embers := attack_has_embers or (weapon_addons.has("fire") and (finisher or (attack_heavy and heavy_combo_step == 2)))
+	var mace_fire := mace_slam and weapon_addons.has("fire") and attack_charge >= 1.0  # Fuego en el mazo: solo la carga completa
+	var embers := attack_has_embers or mace_fire or (not is_mace() and weapon_addons.has("fire") and (finisher or (attack_heavy and heavy_combo_step == 2)))
 	attack_has_embers = false
 	if embers:
 		for index in fire_grass.size():
@@ -2654,7 +2655,7 @@ func _resolve_attack() -> void:
 		# Retroceso lejos del jugador, sujeto a los bordes y al tronco.
 		var push := KNOCKBACK_HEAVY if heavy_effects else KNOCKBACK_LIGHT
 		if mace_light and not heavy_effects:
-			push = MACE_PUSH_SECOND if light_second else MACE_PUSH_FIRST
+			push = MACE_PUSH_SECOND * (2.0 if weapon_addons.has("wind") else 1.0) if light_second else MACE_PUSH_FIRST
 		var old_position: Vector2 = enemy.position
 		if not stone and zone != Zones.RIDGE and enemy.phase not in ["dash_tell", "dash"]:
 			enemy.position = _slide(old_position, player.direction_to(old_position) * push, ENEMY_RADIUS)
@@ -2709,6 +2710,8 @@ func _resolve_attack() -> void:
 			return
 		for index in burned:
 			_apply_burn(index)
+			if mace_fire:  # el mazazo cargado deja dos cargas de golpe
+				_apply_burn(index)
 		_save()
 		if upgrade_pending():
 			_sync()

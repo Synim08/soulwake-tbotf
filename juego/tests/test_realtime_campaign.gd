@@ -296,6 +296,8 @@ func _run() -> void:
 	await _test_trial()
 	await _test_forge()
 	await _test_mace()
+	_test_forge_store()
+	_test_forge_weapons()
 	for suffix in ["", ".tmp", ".bak"]:
 		var filename: String = store.path() + suffix
 		if FileAccess.file_exists(filename):
@@ -409,9 +411,10 @@ func _test_mace() -> void:
 	seeded.forge = true
 	seeded.addons = ["water"]
 	seeded.weapon_addons = ["water"]
+	seeded.mace = true
+	seeded.weapon = "mace"
 	_check(store.write(seeded), "Mazo: estado de prueba guardado")
 	_load_campaign()
-	campaign.mace_toggle.button_pressed = true
 	_depart()
 	_check(campaign.route.weapon == "mace" and store.read().active_run.get("weapon", "") == "mace", "Mazo: la expedición sale con el mazo y lo guarda")
 	_check(campaign.route.weapon_addons == [], "Mazo: las runas de la espada no van en el mazo")
@@ -428,6 +431,82 @@ func _test_mace() -> void:
 	_check(store._valid_state(invalid_run), "Mazo: una expedición sin arma sigue valiendo")
 	campaign.route.weapon = "sword"
 	_check(not campaign.route.snapshot_run().has("weapon"), "Espada: el guardado no añade el campo del arma")
+
+func _test_forge_weapons() -> void:
+	root.remove_child(campaign)
+	campaign.queue_free()
+	var seeded := Store.fresh()
+	seeded.forge = true
+	seeded.bank_ore = Forge.MACE_COST
+	seeded.bank_essences = {"fire": Forge.ADDON_COST, "water": 0, "wind": 0}
+	_check(store.write(seeded), "Mazo en la herrería: estado de prueba guardado")
+	_load_campaign()
+	var tab_mace: Button = campaign.find_child("ForgeTabMace", true, false)
+	var unlock: Button = campaign.find_child("ForgeUnlockMace", true, false)
+	var carry: Button = campaign.find_child("ForgeCarry", true, false)
+	_check(tab_mace != null and unlock != null and carry != null, "Herrería: pestañas y botones del arma")
+	if tab_mace == null or unlock == null or carry == null:
+		return
+	tab_mace.pressed.emit()
+	_check(campaign.forge_tab == "mace" and campaign.forge_sword.mace and campaign.forge_sword.locked, "Herrería: la pestaña Mazo dibuja el mazo bloqueado")
+	_check(unlock.visible and unlock.text.contains("3 mineral") and not carry.visible, "Herrería: el mazo bloqueado ofrece forjarlo")
+	_check(not campaign.craft_addon("fire") and campaign.state.bank_essences.fire == Forge.ADDON_COST, "Mazo: bloqueado no fabrica ni cobra")
+	_check(not campaign.temper_forge() and not campaign.choose_weapon("mace"), "Mazo: bloqueado no se templa ni se elige")
+	_check(campaign.unlock_mace() and campaign.state.mace and campaign.state.bank_ore == 0, "Mazo: se forja por 3 de mineral")
+	_check(not campaign.unlock_mace(), "Mazo: se forja una sola vez")
+	_check(not unlock.visible and not campaign.forge_sword.locked and carry.visible and carry.text == "Llevar en la expedición" and not carry.disabled, "Herrería: forjado, se puede llevar")
+	_check(campaign.craft_addon("fire") and campaign.state.mace_addons == ["fire"] and campaign.state.addons == [], "Runas: el Fuego del mazo no es de la espada")
+	_check(campaign.equip_addon("fire") and campaign.state.mace_weapon_addons == ["fire"] and campaign.state.weapon_addons == [], "Runas: se ponen en el mazo")
+	campaign.set_forge_tab("sword")
+	_check(not campaign.equip_addon("fire"), "Runas: la espada no puede ponerse el Fuego del mazo")
+	campaign.set_forge_tab("mace")
+	carry.pressed.emit()
+	_check(store.read().weapon == "mace" and carry.disabled and carry.text == "La llevas", "Mazo: se elige para la expedición")
+	campaign.forge_sword.hammer_slot = 1
+	campaign.forge_sword.reveal = 0.3
+	campaign.forge_sword.hammer_at = Vector2(10, 10)
+	campaign.set_forge_tab("sword")
+	_check(campaign.forge_sword.reveal == 1.0 and campaign.forge_sword.hammer_at == Vector2.INF, "Herrería: cortar la forja deja el mazo pintado y sin martillo")
+	_check(campaign.forge_sword.hammer_slot == -1 and not campaign.forge_sword.mace and campaign.forge_sword.slots == int(campaign.state.slots) and campaign.forge_sword.worn == [], "Herrería: cambiar de pestaña corta el martillo y dibuja la espada")
+	_check(not carry.disabled and carry.text == "Llevar en la expedición", "Herrería: la espada no es la elegida")
+	_check(campaign.forge_button.text.begins_with("Herrería · Mazo · Fuego"), "Herrería: el botón del pueblo muestra el arma elegida y sus runas")
+	_depart()
+	_check(campaign.route.weapon == "mace" and campaign.route.weapon_addons == ["fire"], "Mazo: la expedición sale con el mazo y sus runas")
+	_check(not campaign.choose_weapon("sword") and not campaign.unlock_mace(), "Herrería: con expedición activa no se cambia de arma")
+	_check(store.read().weapon == "mace", "Herrería: el arma elegida sigue guardada")
+
+func _test_forge_store() -> void:
+	var s := Store.fresh()
+	_check(s.mace == false and s.mace_addons == [] and s.mace_weapon_addons == [] and s.mace_slots == 1 and s.weapon == "sword", "Mazo: estado nuevo con el mazo bloqueado y la espada elegida")
+	_check(Forge.key("sword", "slots") == "slots" and Forge.key("mace", "slots") == "mace_slots", "Herrería: cada arma tiene sus campos")
+	var viejo := Store.fresh()
+	for k in ["mace", "mace_addons", "mace_weapon_addons", "mace_slots", "weapon"]:
+		viejo.erase(k)
+	_check(store._valid_state(viejo), "Mazo: un guardado sin los campos del mazo sigue valiendo")
+	var malo := Store.fresh()
+	malo.weapon = "mace"
+	_check(not store._valid_state(malo), "Mazo: no se puede elegir sin desbloquearlo")
+	malo = Store.fresh()
+	malo.mace_addons = ["fire"]
+	_check(not store._valid_state(malo), "Mazo: sin desbloquear no tiene runas")
+	malo = Store.fresh()
+	malo.mace_slots = 2
+	_check(not store._valid_state(malo), "Mazo: sin desbloquear no tiene temple")
+	malo = Store.fresh()
+	malo.forge = true
+	malo.mace = true
+	malo.mace_addons = ["fire"]
+	malo.mace_weapon_addons = ["water"]
+	_check(not store._valid_state(malo), "Mazo: solo lleva puestas runas fabricadas para él")
+	malo.mace_weapon_addons = ["fire"]
+	malo.weapon = "mace"
+	_check(store._valid_state(malo), "Mazo: un estado con el mazo forjado y elegido vale")
+	malo.weapon = "hacha"
+	_check(not store._valid_state(malo), "Herrería: un arma desconocida no vale")
+	malo.weapon = "mace"
+	malo.forge = false
+	_check(not store._valid_state(malo), "Mazo: sin herrería no hay mazo")
+	_check(Forge.description("mace", "fire") != Forge.description("sword", "fire") and Forge.description("mace", "wind") != Forge.description("sword", "wind") and Forge.description("mace", "edge") == Forge.description("sword", "edge"), "Herrería: Fuego y Viento cambian en el mazo y Filo no")
 
 func _test_forge() -> void:
 	root.remove_child(campaign)

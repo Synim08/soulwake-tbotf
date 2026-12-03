@@ -9,6 +9,14 @@ const STAT_WOOD_COST := 4  # Filo, Aguante y Savia
 const STAT_ORE_COST := 3
 const MAX_SLOTS := 3
 const TEMPER_COSTS := [2, 4]  # mineral para abrir el 2.º y el 3.er hueco
+const MACE_COST := 3  # mineral para forjar el mazo
+const WEAPONS := ["sword", "mace"]
+const NAMES := {"sword": "Espada", "mace": "Mazo"}
+const ARTICLED := {"sword": "la espada", "mace": "el mazo"}
+const MACE_DESCRIPTIONS := {
+	"fire": "El pesado cargado del todo quema dos veces a todo lo que alcanza.",
+	"wind": "El segundo ligero empuja el doble.",
+}
 const STAMINA_RATIO := 0.8  # Aguante
 const SAP_MANA := 3.0  # Savia, por golpe que acierta
 const ADDON_COLORS := {"fire": Color("ff9b58"), "water": Color("5bb8ec"), "wind": Color("c9dccb"), "edge": Color("edca89"), "stamina": Color("9cc98a"), "sap": Color("7fd0c0")}
@@ -20,6 +28,13 @@ const DESCRIPTIONS := {
 	"stamina": "Ligeros y pesados cuestan un 20 % menos de estamina.",
 	"sap": "+3 de maná por cada golpe que acierta.",
 }
+
+## El campo del guardado de cada arma: los de la espada no llevan prefijo (guardados antiguos).
+static func key(weapon: String, field: String) -> String:
+	return "mace_" + field if weapon == "mace" else field
+
+static func description(weapon: String, id: String) -> String:
+	return MACE_DESCRIPTIONS.get(id, DESCRIPTIONS[id]) if weapon == "mace" else DESCRIPTIONS[id]
 
 ## Los añadidos puestos de una expedición; las de la herrería de un hueco guardaban un texto.
 static func run_addons(run: Dictionary) -> Array:
