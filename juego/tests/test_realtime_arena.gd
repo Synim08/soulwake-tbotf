@@ -1006,6 +1006,7 @@ func run() -> void:
 	_test_sword_combo(arena)
 	_test_mace_lights(arena)
 	_test_mace_charge(arena)
+	_test_mace_upgrades(arena)
 	_test_mace_styles(arena)
 	_test_mace_runes(arena)
 	_test_weapon_addons(arena)
@@ -1545,6 +1546,159 @@ func _test_mace_lights(arena) -> void:
 	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
 	check(foe.hp == 200 - arena.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el arco del ligero es ancho")
 	arena.weapon = "sword"
+
+func _mace_upgrade_setup(arena, choices: Array) -> Dictionary:
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	arena.run_progress = arena.RunProgress.fresh()
+	arena.run_progress.choices = choices
+	arena.route_obstacles.clear()
+	foe.phase = "chase"
+	return foe
+
+func _mace_first_light(arena) -> void:
+	arena._start_attack(false)
+	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
+
+func _test_mace_upgrades(arena) -> void:
+	var U = arena.Upgrade
+	var first: int = arena.MACE_LIGHT_FIRST_DAMAGE
+	# Choque contra una roca: el empujón se frena.
+	var foe := _mace_upgrade_setup(arena, [U.CRASH])
+	arena.route_obstacles.assign([Rect2(foe.position.x + arena.ENEMY_RADIUS + 8.0, 380, 40, 60)])
+	_mace_first_light(arena)
+	check(foe.hp == 200 - first - U.CRASH_DAMAGE and foe.phase == "stun" and foe.time >= U.CRASH_STUN - 0.001, "Choque: estrellar contra una roca hace daño y aturde")
+	# Sin la mejora, la misma roca no añade nada.
+	foe = _mace_upgrade_setup(arena, [])
+	arena.route_obstacles.assign([Rect2(foe.position.x + arena.ENEMY_RADIUS + 8.0, 380, 40, 60)])
+	_mace_first_light(arena)
+	check(foe.hp == 200 - first, "Choque: solo con la mejora")
+	# Contra otro enemigo: los dos reciben el choque.
+	foe = _mace_upgrade_setup(arena, [U.CRASH])
+	var other: Dictionary = arena.enemies[1]
+	other.position = foe.position + Vector2(55, 0)  # fuera del alcance del ligero, a menos de dos radios tras el empujón
+	other.hp = 200
+	other.phase = "chase"
+	_mace_first_light(arena)
+	check(foe.hp == 200 - first - U.CRASH_DAMAGE and other.hp == 200 - U.CRASH_DAMAGE and other.phase == "stun", "Choque: contra otro enemigo, los dos")
+	# Un enemigo en el camino, más lejos de lo que llega el empujón por sí solo, también cuenta;
+	# el empujado se para al tocarlo y rebota.
+	foe = _mace_upgrade_setup(arena, [U.CRASH])
+	other = arena.enemies[1]
+	other.position = foe.position + Vector2(70, 0)
+	other.hp = 200
+	other.phase = "chase"
+	_mace_first_light(arena)
+	check(other.hp == 200 - U.CRASH_DAMAGE and foe.hp == 200 - first - U.CRASH_DAMAGE, "Choque: cuenta un enemigo en el camino del empujón")
+	check(foe.position.x <= other.position.x - arena.ENEMY_RADIUS * 2.0 + 0.5, "Choque: el empujado no atraviesa al otro")
+	check(arena.hitstop_remaining >= arena.HITSTOP_CRASH - 0.001, "Choque: pausa de impacto")
+	check(arena.impact_sparks.any(func(c: Dictionary) -> bool: return c.get("crash", false)), "Choque: la chispa se pinta como un golpe pesado")
+	# El borde de la sala no es un choque.
+	foe = _mace_upgrade_setup(arena, [U.CRASH])
+	foe.position = Vector2(arena.FIELD.end.x - arena.ENEMY_RADIUS - 5.0, 410)
+	arena.player = foe.position - Vector2(55, 0)
+	_mace_first_light(arena)
+	check(foe.hp == 200 - first, "Choque: llegar al borde de la sala no cuenta")
+	# Inercia: el segundo ligero acertado guarda un tercio de carga, sin bajar la que hubiera.
+	for previa in [0.0, 0.66]:
+		foe = _mace_upgrade_setup(arena, [U.INERTIA])
+		arena.mace_stored_charge = previa
+		_mace_first_light(arena)
+		arena._advance_attack(arena.MACE_LIGHT_FIRST_DURATION - arena.MACE_LIGHT_FIRST_IMPACT - 0.1)
+		_press(arena, "light")
+		arena._advance_attack(0.11)
+		arena._advance_attack(arena.MACE_LIGHT_SECOND_IMPACT)
+		check(is_equal_approx(arena.mace_stored_charge, maxf(previa, U.INERTIA_CHARGE)), "Inercia: el segundo ligero deja %.2f de carga guardada" % maxf(previa, U.INERTIA_CHARGE))
+	# Mazo y parada: el parry aparta al atacante; con espada no.
+	for arma in ["mace", "sword"]:
+		foe = _mace_upgrade_setup(arena, [U.MACE_PARRY])
+		arena.weapon = arma
+		arena.counter_style = true
+		arena.parry_time = 0.2
+		var antes: float = foe.position.x
+		arena._try_parry(foe, false)
+		var movido: float = foe.position.x - antes
+		check(movido >= arena.MACE_PUSH_SECOND - 1.0 if arma == "mace" else is_zero_approx(movido), "Mazo y parada: %s" % arma)
+	# Parar un proyectil no empuja al tirador, que está lejos.
+	foe = _mace_upgrade_setup(arena, [U.MACE_PARRY])
+	arena.counter_style = true
+	arena.parry_time = 0.2
+	var lejos: Vector2 = foe.position
+	arena._try_parry(foe, true)
+	check(foe.position == lejos, "Mazo y parada: un proyectil parado no empuja al tirador")
+	# Parada contra el muro: con Choque, el parry contra una roca también choca.
+	for elegidas in [[U.MACE_PARRY, U.CRASH], [U.MACE_PARRY]]:
+		foe = _mace_upgrade_setup(arena, elegidas)
+		arena.counter_style = true
+		arena.parry_time = 0.2
+		arena.route_obstacles.assign([Rect2(foe.position.x + arena.ENEMY_RADIUS + 8.0, 380, 40, 60)])
+		arena._try_parry(foe, false)
+		check(foe.hp == (200 - U.CRASH_DAMAGE if elegidas.size() == 2 else 200), "Parada contra el muro: %d mejoras" % elegidas.size())
+	arena.counter_style = false
+	_test_mace_whirl_tremor(arena)
+	arena.weapon = "sword"
+	arena.restart()
+
+func _mace_upgrade_slam(arena, choices: Array, at: Vector2, held: float, addons: Array = [], rocks: Array[Rect2] = []) -> Dictionary:
+	# Como `_mace_slam`, con mejoras elegidas y el enemigo en `at` respecto a Caelan.
+	var foe := _mace_upgrade_setup(arena, choices)
+	arena.weapon_addons = addons
+	arena.route_obstacles.assign(rocks)
+	foe.position = arena.player + at
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	arena._mace_charge_step(held)
+	Input.action_release("heavy")
+	arena._mace_charge_step(0.01)
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	return foe
+
+func _test_mace_whirl_tremor(arena) -> void:
+	var U = arena.Upgrade
+	var full: float = arena.MACE_CHARGE_FULL
+	# Remolino: con carga completa atrae a los de la mitad exterior; a medias, no.
+	var foe := _mace_upgrade_slam(arena, [U.WHIRL], Vector2.DOWN * 100.0, full)
+	check(arena.player.distance_to(foe.position) < 100.0 - 20.0 and not arena.whirl_trails.is_empty(), "Remolino: el pesado cargado atrae al enemigo del borde")
+	foe = _mace_upgrade_slam(arena, [U.WHIRL], Vector2.DOWN * 80.0, 0.4)
+	check(arena.player.distance_to(foe.position) >= 80.0, "Remolino: el pesado a medias no atrae")
+	foe = _mace_upgrade_slam(arena, [U.WHIRL], Vector2.DOWN * 40.0, full)
+	check(arena.player.distance_to(foe.position) >= 40.0, "Remolino: la mitad interior no se atrae")
+	# Remolino junto a una roca: nunca acaba dentro.
+	var roca := Rect2(Vector2(240, 410) + Vector2(10, 90), Vector2(25, 20))  # 240,410: donde `_combo_setup` pone a Caelan
+	foe = _mace_upgrade_slam(arena, [U.WHIRL], Vector2(60, 80), full, [], [roca])  # el tirón en x roza la roca
+	check(not roca.grow(arena.ENEMY_RADIUS - 1.0).has_point(foe.position), "Remolino: no mete al enemigo en una roca")
+	# Temblor: grietas de 3 s que frenan a la mitad.
+	foe = _mace_upgrade_slam(arena, [U.TREMOR], Vector2.DOWN * 60.0, full)
+	check(not arena.tremor.is_empty() and is_equal_approx(arena.tremor.time, U.TREMOR_DURATION), "Temblor: el pesado cargado agrieta el suelo 3 s")
+	check(is_equal_approx(arena._enemy_time_rate(0), U.TREMOR_SLOW), "Temblor: dentro van a la mitad")
+	arena._advance_tremor(U.TREMOR_DURATION + 0.01)
+	check(arena.tremor.is_empty() and arena._enemy_time_rate(0) == 1.0, "Temblor: al secarse, velocidad normal")
+	foe = _mace_upgrade_slam(arena, [U.TREMOR], Vector2.DOWN * 60.0, 0.4)
+	check(arena.tremor.is_empty(), "Temblor: el pesado a medias no agrieta")
+	# Temblor: corta los avisos que empiezan dentro; no aturde por estar dentro.
+	foe = _mace_upgrade_slam(arena, [U.TREMOR], Vector2.DOWN * 60.0, full)
+	foe.phase = "chase"
+	foe.time = 0.0
+	var other: Dictionary = arena.enemies[1]
+	other.position = arena.player + Vector2.UP * 50.0
+	other.hp = 200
+	other.phase = "tell"
+	other.time = 0.8
+	arena._advance_tremor(0.016)
+	check(other.phase == "stun", "Temblor: corta un aviso dentro de las grietas")
+	check(foe.phase == "chase", "Temblor: no aturde por estar dentro")
+	# Temblor: la runa del mazo, una vez por enemigo.
+	foe = _mace_upgrade_slam(arena, [U.TREMOR], Vector2.DOWN * 60.0, full, ["fire"])
+	other = arena.enemies[1]
+	other.position = arena.player + Vector2.UP * 50.0
+	other.hp = 200
+	other.phase = "chase"
+	for frame in 5:
+		arena._advance_tremor(0.016)
+	check(arena.burns.has(1) and int(arena.burns[1].stacks) == 1, "Temblor: la runa de fuego, una sola carga")
+	arena.weapon_addons = []
+	arena.restart()
+	check(arena.tremor.is_empty() and arena.whirl_trails.is_empty(), "Temblor: reiniciar borra las grietas")
 
 func _mace_slam(arena, held: float) -> Dictionary:
 	# Pulsa el pesado, lo mantiene `held` segundos, lo suelta y deja pasar el impacto.

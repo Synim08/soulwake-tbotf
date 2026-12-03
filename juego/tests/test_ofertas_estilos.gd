@@ -93,5 +93,24 @@ func _run() -> void:
 				espada_igual = false
 	_check(mazo_limpio, "Mazo: las ofertas no traen mejoras propias de la espada")
 	_check(espada_igual, "Espada: las ofertas no cambian")
+	# Mejoras propias del mazo: solo con el mazo y solo desde la versión 9.
+	var es_del_mazo := func(id: String) -> bool: return P.MACE_ONLY.has(id)
+	var sin_espada := true
+	var sin_v8 := true
+	var vistas_mazo := {}
+	for semilla in SEMILLAS:
+		for estilo in [[false, false], [true, false], [false, true]]:
+			if P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], false).any(es_del_mazo):
+				sin_espada = false
+			if P.offer(semilla, [], estilo[0], P.COUNTER_VERSION, false, estilo[1], [], true).any(es_del_mazo):
+				sin_v8 = false
+			for id in P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], true):
+				if P.MACE_ONLY.has(id):
+					vistas_mazo[id] = true
+	_check(sin_espada, "Mejoras del mazo: nunca con espada")
+	_check(sin_v8, "Mejoras del mazo: no en ofertas de la versión 8")
+	_check(vistas_mazo.size() == 5, "Mejoras del mazo: las cinco se ofrecen con el mazo")
+	_check(U.SYNERGIES.get("Parada contra el muro", []) == [U.MACE_PARRY, U.CRASH], "Sinergia Parada contra el muro")
+	_check(P.MACE_ONLY.all(func(id: String) -> bool: return U.description(id) != "" and U.display_name(id) != id), "Mejoras del mazo: nombre y descripción")
 	print("Ofertas por estilo: %d comprobaciones, %d fallos." % [checks, failures])
 	quit(1 if failures else 0)

@@ -1215,7 +1215,9 @@ func _ola() -> void:
 		_sembrar_terrones()
 	pulso_previo = arena.pulse_time
 	ola_t += get_process_delta_time()
-	ola.visible = ola_t < OLA_DURA
+	var temblor: bool = ola_mitad >= PI and not arena.tremor.is_empty()  # Temblor: las grietas del mazo se quedan
+	var dura: float = arena.Upgrade.TREMOR_DURATION if temblor else OLA_DURA
+	ola.visible = ola_t < dura
 	if not ola.visible:
 		_asentar()
 		for t in terrones:
@@ -1234,7 +1236,7 @@ func _ola() -> void:
 	m.set_shader_parameter("rumbo", ola_rumbo)
 	m.set_shader_parameter("mitad", ola_mitad)
 	m.set_shader_parameter("grietas", 5 if ola_mitad < PI else 9)
-	m.set_shader_parameter("alfa", 1.0 - smoothstep(float(arena.PULSE_DURATION), OLA_DURA, ola_t))  # se seca después de golpear
+	m.set_shader_parameter("alfa", 1.0 - smoothstep(dura - 0.5 if temblor else float(arena.PULSE_DURATION), dura, ola_t))  # se seca después de golpear
 	# el fondo de las grietas: tierra oscura; barro azulado con la mejora de agua; brasa con la de fuego
 	var elemento: Color = arena.pulse_color() if ola_mitad < PI else Color.BLACK  # el mazo no lleva el elemento del pulso
 	var fondo := Color("#2a1c22")
@@ -1340,7 +1342,7 @@ func _impactos(delta: float) -> void:
 		if chispa.has("vista"):
 			continue
 		chispa["vista"] = true  # marca de la vista: cada golpe se pinta una sola vez
-		var pesado: bool = arena.attack_heavy
+		var pesado: bool = arena.attack_heavy or chispa.get("crash", false)  # Choque suena y bota como un pesado
 		var en := a_3d(chispa.position, 0.45)
 		pelea = PELEA_DURA
 		_borron(en, pesado)

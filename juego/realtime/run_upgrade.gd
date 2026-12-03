@@ -29,6 +29,7 @@ const COUNTER_NAMES := {
 	FROST_PARRY: "Parry gélido",
 	RETURN_SHOT: "Devolución",
 	DUEL_MARK: "Marca de duelo",
+	MACE_PARRY: "Mazo y parada",  # del mazo: al final, para que las ofertas guardadas no cambien
 }
 const COUNTER_V7 := [EMBER_HEAVY, CUT_AND_PARRY, SIDESTEP_PARRY, REMOTE_PULSE]  # las ofertas guardadas hasta la versión 7 solo conocen estas
 const TIDE_PARRY := "tide_parry"
@@ -89,7 +90,22 @@ const LEVEL_NAMES := {
 	EFFICIENT_PULSE: "Pulso eficiente",
 	SECOND_WIND: "Segundo aliento",
 	SAVIA_HUNTER: "Cazador de savia",
+	CRASH: "Choque",  # del mazo: al final, para que las ofertas guardadas no cambien
+	INERTIA: "Inercia",
+	WHIRL: "Remolino",
+	TREMOR: "Temblor",
 }
+const CRASH := "crash"
+const INERTIA := "inertia"
+const WHIRL := "whirl"
+const TREMOR := "tremor"
+const MACE_PARRY := "mace_parry"
+const CRASH_DAMAGE := 8
+const CRASH_STUN := 0.4
+const INERTIA_CHARGE := 1.0 / 3.0
+const WHIRL_PULL := 0.4
+const TREMOR_DURATION := 3.0
+const TREMOR_SLOW := 0.5
 const LEGACY_OFFER := [RESONANT_GUARD, BREAKING_CUT]
 const NAMES := {
 	RESONANT_GUARD: "Bloqueo resonante",
@@ -117,6 +133,7 @@ const SYNERGIES := {
 	"Golpe tras la onda": [GUARD_WAVE, SHIELD_BASH],
 	"Brasas del duelo": [EMBER_HEAVY, DUEL_MARK],
 	"Devolución ardiente": [RETURN_SHOT, EMBER_HEAVY],
+	"Parada contra el muro": [MACE_PARRY, CRASH],
 }
 
 ## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
@@ -166,5 +183,10 @@ static func description(id: String) -> String:
 		FROST_PARRY: return "Un parry a un enemigo mojado lo congela."
 		RETURN_SHOT: return "Un parry a un proyectil se lo devuelve a quien lo lanzó."
 		DUEL_MARK: return "El enemigo del parry recibe un 20 % más de daño de tus golpes durante 3 s."
+		CRASH: return "Si un ligero del mazo estrella a un enemigo contra una roca u otro enemigo, los dos reciben +%d de daño y quedan aturdidos." % CRASH_DAMAGE
+		INERTIA: return "Si aciertas el segundo ligero, el siguiente pesado empieza con un tercio de carga."
+		WHIRL: return "El pesado con carga completa atrae hacia ti a los enemigos de la mitad exterior de su área."
+		TREMOR: return "El pesado con carga completa agrieta el suelo %d s: frena a los enemigos, corta sus avisos y les pasa la runa del mazo." % int(TREMOR_DURATION)
+		MACE_PARRY: return "Un parry con el mazo aparta al atacante como el segundo ligero."
 		REMOTE_PULSE: return "Tras un parry cuerpo a cuerpo, el pulso sale del atacante en la dirección que apuntes."
 	return ""
