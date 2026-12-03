@@ -32,6 +32,7 @@ var notice_label: Label
 var depart_button: Button
 var counter_toggle: CheckButton
 var guardian_toggle: CheckButton
+var mace_toggle: CheckButton  # arma de la expedición mientras no hay elección en la herrería
 var botica_button: Button
 var botica_menu: ColorRect
 var botica_note: Label
@@ -175,6 +176,11 @@ func _build_village() -> void:
 	# Sin ninguno de los dos, el Guerrero base; son excluyentes.
 	counter_toggle.toggled.connect(func(on: bool) -> void: if on: guardian_toggle.button_pressed = false)
 	guardian_toggle.toggled.connect(func(on: bool) -> void: if on: counter_toggle.button_pressed = false)
+	mace_toggle = CheckButton.new()
+	mace_toggle.name = "MaceWeapon"
+	mace_toggle.text = "Mazo · prueba"
+	mace_toggle.tooltip_text = "Sale con el mazo: ligeros que empujan y un pesado que se carga."
+	_place(mace_toggle, Rect2(880, 522, 236, 32))
 	botica_button = Button.new()
 	botica_button.name = "Apothecary"
 	botica_button.text = "Botica de campaña"
@@ -728,6 +734,8 @@ func _sync_village() -> void:
 	counter_toggle.disabled = blocked or _menu_open()
 	guardian_toggle.visible = counter_toggle.visible
 	guardian_toggle.disabled = counter_toggle.disabled
+	mace_toggle.visible = counter_toggle.visible
+	mace_toggle.disabled = counter_toggle.disabled
 	pueblo.botica = state.botica
 	pueblo.forge = state.forge
 	forge_button.text = " · ".join(["Herrería"] + state.weapon_addons.map(func(id: String) -> String: return Forge.ADDONS[id]))
@@ -806,7 +814,8 @@ func depart() -> void:
 	next.campaign_route = true
 	if state.active_run.is_empty():
 		next.combat.prepare_kit(state.potion_kit)
-		next.weapon_addons = state.weapon_addons.duplicate()
+		next.weapon = "mace" if mace_toggle.button_pressed else "sword"
+		next.weapon_addons = [] if next.is_mace() else state.weapon_addons.duplicate()  # las runas son de la espada
 		next.layout_seed = _next_layout_seed()
 		if int(state.narrow_streak) >= Store.MAX_NARROW_STREAK:
 			next.layout_seed &= ~Layout.LINDE_MASK
@@ -860,6 +869,7 @@ func depart() -> void:
 		next.run_progress = state.active_run.get("run_progress", {})
 		next.counter_style = state.active_run.get("counter_style", false)
 		next.guardian_style = state.active_run.get("guardian_style", false)
+		next.weapon = state.active_run.get("weapon", "sword")
 		next.weapon_addons = Forge.run_addons(state.active_run).duplicate()
 	add_child(next)
 	if state.active_run.is_empty():

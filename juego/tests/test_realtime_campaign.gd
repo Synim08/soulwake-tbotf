@@ -295,6 +295,7 @@ func _run() -> void:
 	await _test_new_upgrade_offers()
 	await _test_trial()
 	await _test_forge()
+	await _test_mace()
 	for suffix in ["", ".tmp", ".bak"]:
 		var filename: String = store.path() + suffix
 		if FileAccess.file_exists(filename):
@@ -400,6 +401,33 @@ func _test_botica() -> void:
 	_check(not campaign.select_kit(Kits.CONCENTRATED), "Un kit de una expedición activa está bloqueado en el pueblo")
 	_depart()
 	_check(campaign.route.combat.potion_kit == Kits.FRACTIONATED and campaign.route.combat.potions == 3 and campaign.route.combat.hp == 18, "Al reanudar se conserva el kit y sus recursos")
+
+func _test_mace() -> void:
+	root.remove_child(campaign)
+	campaign.queue_free()
+	var seeded := Store.fresh()
+	seeded.forge = true
+	seeded.addons = ["water"]
+	seeded.weapon_addons = ["water"]
+	_check(store.write(seeded), "Mazo: estado de prueba guardado")
+	_load_campaign()
+	campaign.mace_toggle.button_pressed = true
+	_depart()
+	_check(campaign.route.weapon == "mace" and store.read().active_run.get("weapon", "") == "mace", "Mazo: la expedición sale con el mazo y lo guarda")
+	_check(campaign.route.weapon_addons == [], "Mazo: las runas de la espada no van en el mazo")
+	campaign.route._save()
+	root.remove_child(campaign)
+	campaign.queue_free()
+	_load_campaign()
+	_depart()
+	_check(campaign.route.weapon == "mace", "Mazo: al reanudar la expedición lo conserva")
+	var invalid_run: Dictionary = store.read()
+	invalid_run.active_run.weapon = "hacha"
+	_check(not store._valid_state(invalid_run), "Mazo: la expedición rechaza un arma desconocida")
+	invalid_run.active_run.erase("weapon")
+	_check(store._valid_state(invalid_run), "Mazo: una expedición sin arma sigue valiendo")
+	campaign.route.weapon = "sword"
+	_check(not campaign.route.snapshot_run().has("weapon"), "Espada: el guardado no añade el campo del arma")
 
 func _test_forge() -> void:
 	root.remove_child(campaign)

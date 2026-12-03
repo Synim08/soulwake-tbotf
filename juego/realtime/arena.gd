@@ -324,6 +324,29 @@ const HITSTOP_LIGHT := 0.045 # 45 ms: congela jugador, enemigos y acciones al co
 const HITSTOP_HEAVY := 0.06 # 60 ms para el ataque pesado
 const HIT_FLASH_DURATION := 0.10 # destello blanco, también visible tras el freno
 const KNOCKBACK_LIGHT := 11.0
+# Mazo (prueba): dos ligeros anchos que empujan, sin remate; cifras para ajustar jugando.
+const MACE_LIGHT_FIRST_DAMAGE := 16
+const MACE_LIGHT_SECOND_DAMAGE := 20
+const MACE_LIGHT_AIM_THRESHOLD := 0.30 # ≈ ±72°
+const MACE_LIGHT_REACH := 86.0
+const MACE_PUSH_FIRST := 22.0
+const MACE_PUSH_SECOND := 48.0
+const MACE_LIGHT_FIRST_DURATION := 0.42
+const MACE_LIGHT_FIRST_IMPACT := 0.17
+const MACE_LIGHT_SECOND_DURATION := 0.48
+const MACE_LIGHT_SECOND_IMPACT := 0.20
+const MACE_STAMINA_RATIO := 1.35
+const MACE_CHARGE_FULL := 0.8 # carga completa
+const MACE_CHARGE_HOLD := 0.6 # lo que aguanta en alto antes de que el golpe salga solo
+const MACE_SLAM_DAMAGE_MIN := 30
+const MACE_SLAM_DAMAGE_MAX := 50
+const MACE_SLAM_RADIUS_MIN := 70.0
+const MACE_SLAM_RADIUS_MAX := 140.0
+const MACE_SLAM_STUN_MIN := 0.6
+const MACE_SLAM_STUN_MAX := 1.2
+const MACE_CHARGE_PACE := 0.35
+const MACE_GUARD_COST_RATIO := 1.6 # Guardián con mazo: parar cuesta más...
+const MACE_STORED_PER_BLOCK := 1.0 / 3.0 # ...y cada golpe parado carga el pesado
 const KNOCKBACK_HEAVY := 24.0
 const HEAVY_IMPACT_TIME := 0.32
 const HEAVY_HINT_DURATION := 5.0
@@ -347,11 +370,13 @@ var sendero_events: Dictionary = {}
 var run_progress: Dictionary = {}
 var counter_style := false
 var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
+var weapon := "sword"  # "sword" o "mace" (mazo · prueba)
 var weapon_addons: Array = []  # añadidos de la herrería puestos en la espada (ids de Forge.ADDONS)
 var guard_parries := 0  # golpes parados en el bloqueo actual (Onda de guardia)
 var guard_wave_cooldown := 0.0
 var shield_bash_time := 0.0  # Golpe de escudo: ventana para el ligero reforzado
 var guard_wave: Dictionary = {}  # {position}; la vista lo marca con "vista" al pintarlo
+var mace_wave: Dictionary = {}  # {position, radius}: la onda del pesado del mazo, igual que guard_wave
 const GUARDIAN_PACE := 0.45
 const GUARDIAN_FIRE_COST := 8.0
 const GUARDIAN_PROJECTILE_COST_RATIO := 1.3  # parar proyectiles en 360° no puede salir gratis
@@ -441,6 +466,11 @@ var attack_duration := 0.0
 var attack_riposte := false
 var riposte_target := -1
 var attack_resolved := false
+var mace_charging := false
+var mace_charge_time := 0.0 # segundos mantenidos, incluido el límite
+var mace_charge_paid := 0.0 # estamina pagada al empezar, por si una pausa la cancela
+var mace_stored_charge := 0.0 # 0-1: carga ganada bloqueando (Guardián); se pierde al cambiar de sala
+var attack_charge := 0.0 # 0-1: con cuánta carga sale el pesado del mazo en curso
 var light_combo_step := 0 # 0: sin combo, 1: primer ligero, 2: segundo ligero, 3: remate
 var heavy_combo_step := 0 # 0: sin pesado, 1: primer pesado, 2: segundo pesado
 var heavy_queued := false
@@ -738,6 +768,8 @@ func _reset_positions() -> void:
 	fall_visual_time = 0.0
 
 func restart() -> void:
+	_cancel_mace_charge()
+	mace_stored_charge = 0.0
 	if campaign_route:
 		if route_outcome.is_empty():
 			_finish_route("lost")
@@ -752,6 +784,9 @@ func restart() -> void:
 	hud.set_paused(false)
 	_save()
 	_sync()
+
+func is_mace() -> bool:
+	return weapon == "mace"
 
 func snapshot_run() -> Dictionary:
 	var enemy_health: Array[int] = []
@@ -794,6 +829,8 @@ func snapshot_run() -> Dictionary:
 			snapshot["counter_style"] = true
 		if guardian_style:
 			snapshot["guardian_style"] = true
+	if is_mace():
+		snapshot["weapon"] = "mace"
 	if not weapon_addons.is_empty():  # la espada los lleva aunque la expedición no tenga mejoras de nivel
 		snapshot["weapon_addons"] = weapon_addons.duplicate()
 	if trial_enabled:
@@ -825,6 +862,8 @@ func snapshot_run() -> Dictionary:
 	return snapshot
 
 func restore_run(run: Dictionary) -> void:
+	_cancel_mace_charge()
+	mace_stored_charge = 0.0
 	var mixed: bool = run.get("mixed_linde", false)
 	var has_trial: bool = run.get("trial_enabled", false)
 	var has_ascent: bool = run.get("ascent_enabled", false)
@@ -867,6 +906,7 @@ func restore_run(run: Dictionary) -> void:
 	run_progress = run.get("run_progress", {}).duplicate(true)
 	counter_style = run.get("counter_style", false)
 	guardian_style = run.get("guardian_style", false)
+	weapon = run.get("weapon", "sword")
 	weapon_addons = Forge.run_addons(run).duplicate()
 	var saved_essences: Dictionary = run.get("essences", {})
 	for key in essences:
@@ -1350,6 +1390,7 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	zone = destination
 	player = arrival
 	checkpoint = player
+	mace_stored_charge = 0.0
 	_save()
 	if not save_error.is_empty():
 		zone = previous_zone
@@ -1482,7 +1523,7 @@ func _story_upgrade_pending() -> bool:
 
 func _current_upgrade_offer() -> Array:
 	if _level_offer_pending():
-		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons)
+		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons, is_mace())
 	return Upgrade.offer_for_seed(layout_seed, run_upgrade) if zone == Zones.TRIAL else upgrade_offer
 
 func _level_offer_pending() -> bool:
@@ -1818,12 +1859,16 @@ func _notification(what: int) -> void:
 
 func _physics_process(delta: float) -> void:
 	if paused or upgrade_pending() or spring_open or altar_open:
+		if mace_charging:  # al volver no debe salir un golpe que nadie soltó
+			combat.stamina = minf(combat.STAMINA_MAX, combat.stamina + mace_charge_paid)
+			_cancel_mace_charge()
 		return
 	# Hitstop real: la pausa de 45-60 ms no avanza ataques, IA ni movimiento.
 	if hitstop_remaining > 0.0:
 		hitstop_remaining = maxf(0.0, hitstop_remaining - delta)
 		return
 	if combat.status != "active":
+		_cancel_mace_charge()
 		var falling := is_falling()
 		if falling:
 			fall_visual_time = minf(FALL_VISUAL_DURATION, fall_visual_time + delta)
@@ -1837,8 +1882,10 @@ func _physics_process(delta: float) -> void:
 	_update_aim()
 	_advance_parry(delta)
 	pulse_time = maxf(0.0, pulse_time - delta)
+	if mace_charging:
+		_mace_charge_step(delta)
 	var was_guarding := guarding
-	guarding = not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
+	guarding = not mace_charging and not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
 	guard_wave_cooldown = maxf(0.0, guard_wave_cooldown - delta)
 	shield_bash_time = maxf(0.0, shield_bash_time - delta)
 	for marcado: int in duel_marks.keys():
@@ -1849,7 +1896,7 @@ func _physics_process(delta: float) -> void:
 		_guard_released()
 	var was_drinking := combat.is_drinking()
 	var stamina_multiplier := Upgrade.SECOND_WIND_MULTIPLIER if _level_upgrade(Upgrade.SECOND_WIND) else 1.0
-	combat.tick(delta, guarding, attack_time > 0.0 or pulse_time > 0.0, exploration and _exit_open(), stamina_multiplier)
+	combat.tick(delta, guarding, attack_time > 0.0 or pulse_time > 0.0 or mace_charging, exploration and _exit_open(), stamina_multiplier)
 	if was_drinking and not combat.is_drinking():
 		_save() # Guarda el gasto y la curación juntos tras terminar de beber.
 	_potion_step(delta)
@@ -1858,6 +1905,7 @@ func _physics_process(delta: float) -> void:
 	if _level_upgrade(Upgrade.QUICK_STEP):
 		pace *= Upgrade.QUICK_STEP_MULTIPLIER
 	if combat.is_drinking(): pace *= DRINK_MOVE_MULTIPLIER
+	elif mace_charging: pace *= MACE_CHARGE_PACE
 	elif guarding: pace *= _guard_pace()
 	elif pulse_time > 0.0: pace *= 0.60
 	elif attack_time > 0.0: pace *= 0.45 if attack_heavy else 0.76
@@ -2127,7 +2175,7 @@ func _potion_step(delta: float) -> void:
 	if combat.is_drinking():
 		potion_buffer = 0.0
 		return
-	if not (guarding or attack_time > 0.0 or pulse_time > 0.0 or parry_time > 0.0):
+	if not (guarding or attack_time > 0.0 or pulse_time > 0.0 or parry_time > 0.0 or mace_charging):
 		potion_buffer = 0.0
 		_try_drink()
 		return
@@ -2152,7 +2200,7 @@ func _buffered_attack_step(delta: float) -> void:
 		pending_attack = ""
 		pending_time = 0.0
 		return
-	if pending_attack == "heavy" and heavy_combo_step == 1 and attack_time > 0.0 and attack_time <= HEAVY_COMBO_WINDOW:
+	if pending_attack == "heavy" and heavy_combo_step == 1 and not is_mace() and attack_time > 0.0 and attack_time <= HEAVY_COMBO_WINDOW:
 		heavy_queued = true
 		pending_attack = ""
 		pending_time = 0.0
@@ -2162,9 +2210,15 @@ func _buffered_attack_step(delta: float) -> void:
 		pending_attack = ""
 		pending_time = 0.0
 		return
-	if pending_attack.is_empty() or attack_time > 0.0 or pulse_time > 0.0 or guarding:
+	if pending_attack.is_empty() or attack_time > 0.0 or pulse_time > 0.0 or guarding or mace_charging:
 		return
-	var started := _start_pulse() if pending_attack == "pulse" else _start_attack(pending_attack == "heavy")
+	var started := false
+	if pending_attack == "pulse":
+		started = _start_pulse()
+	elif pending_attack == "heavy" and is_mace():
+		started = _begin_mace_charge()
+	else:
+		started = _start_attack(pending_attack == "heavy")
 	if started:
 		pending_attack = ""
 		pending_time = 0.0
@@ -2258,7 +2312,7 @@ func _pulse_origin() -> Vector2:
 	return player if remote_pulse_origin == Vector2.INF else remote_pulse_origin
 
 func _start_parry() -> bool:
-	if not counter_style or parry_time > 0.0 or parry_recovery > 0.0 or pulse_time > 0.0:
+	if not counter_style or parry_time > 0.0 or parry_recovery > 0.0 or pulse_time > 0.0 or mace_charging:
 		return false
 	var cancel := attack_time > 0.0 and attack_resolved and second_light_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
 	if attack_time > 0.0 and not cancel:
@@ -2323,7 +2377,50 @@ func _update_aim() -> void:
 			aim = player.direction_to(target)
 
 ## follow_up: el remate (ligero) o el segundo pesado (pesado).
-func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = false) -> bool:
+func mace_charge() -> float:
+	return clampf(mace_charge_time / MACE_CHARGE_FULL, 0.0, 1.0)
+
+func _heavy_held() -> bool:
+	return Input.is_action_pressed("heavy")
+
+func _begin_mace_charge() -> bool:
+	if parry_time > 0.0:
+		return false
+	var cost := Combat.HEAVY_COST * MACE_STAMINA_RATIO * (Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0)
+	if not combat.spend_attack(true, cost):
+		return false
+	if parry_followup > 0.0:  # Contraataque: tras el parry sale cargado al instante
+		attack_charge = 1.0
+		return _start_attack(true, false, false, true)
+	mace_charging = true
+	mace_charge_time = mace_stored_charge * MACE_CHARGE_FULL
+	mace_stored_charge = 0.0
+	mace_charge_paid = cost
+	return true
+
+func _mace_charge_step(delta: float) -> void:
+	if not mace_charging:
+		return
+	if combat.guard_break > 0.0:
+		_cancel_mace_charge()
+		return
+	if _heavy_held():
+		mace_charge_time += delta
+	if not _heavy_held() or mace_charge_time >= MACE_CHARGE_FULL + MACE_CHARGE_HOLD:
+		_release_mace_charge()
+
+func _release_mace_charge() -> void:
+	var charge := mace_charge()
+	_cancel_mace_charge()
+	attack_charge = charge
+	_start_attack(true, false, false, true)
+
+func _cancel_mace_charge() -> void:
+	mace_charging = false
+	mace_charge_time = 0.0
+	mace_charge_paid = 0.0
+
+func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = false, prepaid: bool = false) -> bool:
 	if parry_time > 0.0:
 		return false
 	var impulse := heavy and not follow_up and _upgrade_is_charged(Upgrade.IMPULSE)
@@ -2331,7 +2428,9 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	if heavy and follow_up:
 		heavy_cost = Combat.HEAVY_COST * HEAVY_SECOND_COST_RATIO
 	var endurance := Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0
-	if not combat.spend_attack(heavy, heavy_cost * endurance, Combat.LIGHT_COST * endurance):
+	if is_mace():
+		endurance *= MACE_STAMINA_RATIO
+	if not prepaid and not combat.spend_attack(heavy, heavy_cost * endurance, Combat.LIGHT_COST * endurance):
 		return false
 	attack_has_echo = not heavy and _upgrade_is_charged(Upgrade.SAP_ECHO)
 	var spent_upgrade := impulse or attack_has_echo
@@ -2359,6 +2458,9 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	else:
 		attack_duration = FINISHER_DURATION if follow_up else (COMBO_SECOND_DURATION if second_light else 0.28)
 		attack_impact = FINISHER_IMPACT if follow_up else (COMBO_SECOND_IMPACT if second_light else 0.095)
+		if is_mace():
+			attack_duration = MACE_LIGHT_SECOND_DURATION if second_light else MACE_LIGHT_FIRST_DURATION
+			attack_impact = MACE_LIGHT_SECOND_IMPACT if second_light else MACE_LIGHT_FIRST_IMPACT
 	attack_time = attack_duration
 	attack_resolved = false
 	save_pending = true
@@ -2448,13 +2550,23 @@ func _resolve_attack() -> void:
 	var light_second := light_combo_step == 2
 	var finisher := light_combo_step == 3
 	var reach := 92.0 if attack_heavy else (FINISHER_REACH if finisher else (LIGHT_SECOND_REACH if light_second else LIGHT_FIRST_REACH))
+	var mace_light := is_mace() and not attack_heavy
+	var mace_slam := is_mace() and attack_heavy
+	if mace_light:
+		reach = MACE_LIGHT_REACH
+	elif mace_slam:
+		reach = lerpf(MACE_SLAM_RADIUS_MIN, MACE_SLAM_RADIUS_MAX, attack_charge)
 	# Golpe de escudo: el ligero sigue siendo ligero (alcance, animación), pero pega y activa lo del pesado.
 	var bash := not attack_heavy and shield_bash_time > 0.0
 	if bash:
 		shield_bash_time = 0.0
 	var heavy_effects := attack_heavy or bash
 	var heavy_damage := HEAVY_SECOND_DAMAGE if heavy_combo_step == 2 else HEAVY_DAMAGE
+	if mace_slam:
+		heavy_damage = roundi(lerpf(MACE_SLAM_DAMAGE_MIN, MACE_SLAM_DAMAGE_MAX, attack_charge))
 	var damage := heavy_damage if heavy_effects else (FINISHER_DAMAGE if finisher else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE))
+	if mace_light and not heavy_effects:
+		damage = MACE_LIGHT_SECOND_DAMAGE if light_second else MACE_LIGHT_FIRST_DAMAGE
 	if heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
 		damage += Upgrade.HEAVY_EDGE_DAMAGE
 	elif not heavy_effects and _level_upgrade(Upgrade.LIGHT_EDGE):
@@ -2473,6 +2585,11 @@ func _resolve_attack() -> void:
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
 	var aim_threshold := 0.44 if attack_heavy else (FINISHER_AIM_THRESHOLD if finisher else (LIGHT_SECOND_AIM_THRESHOLD if light_second else LIGHT_FIRST_AIM_THRESHOLD))
+	if mace_light:
+		aim_threshold = MACE_LIGHT_AIM_THRESHOLD
+	elif mace_slam:
+		aim_threshold = -1.0 # la onda golpea alrededor
+		mace_wave = {"position": player, "radius": reach}
 	var embers := attack_has_embers or (weapon_addons.has("fire") and (finisher or (attack_heavy and heavy_combo_step == 2)))
 	attack_has_embers = false
 	if embers:
@@ -2536,6 +2653,8 @@ func _resolve_attack() -> void:
 		enemy.hit_flash = HIT_FLASH_DURATION
 		# Retroceso lejos del jugador, sujeto a los bordes y al tronco.
 		var push := KNOCKBACK_HEAVY if heavy_effects else KNOCKBACK_LIGHT
+		if mace_light and not heavy_effects:
+			push = MACE_PUSH_SECOND if light_second else MACE_PUSH_FIRST
 		var old_position: Vector2 = enemy.position
 		if not stone and zone != Zones.RIDGE and enemy.phase not in ["dash_tell", "dash"]:
 			enemy.position = _slide(old_position, player.direction_to(old_position) * push, ENEMY_RADIUS)
@@ -2555,7 +2674,7 @@ func _resolve_attack() -> void:
 		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and light_second and not attack_heavy and enemy.phase == "tell"
 		if (attack_heavy and (enemy.phase == "chase" or planted or _heavy_interrupts(enemy))) or cut_interrupts:
 			enemy.phase = "stun"
-			enemy.time = Upgrade.CUT_STUN if cut_interrupts else HEAVY_STUN
+			enemy.time = Upgrade.CUT_STUN if cut_interrupts else (lerpf(MACE_SLAM_STUN_MIN, MACE_SLAM_STUN_MAX, attack_charge) if mace_slam else HEAVY_STUN)
 			enemy.duration = enemy.time
 		var damage_color := Color("efb4ec") if retaliation else (Color("9ce3d2") if echo else Color("f7da9a"))
 		_float_damage(enemy.position, applied, Color("c8f0ff") if shatters_ice else damage_color)
@@ -4291,6 +4410,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		guard_cost *= Upgrade.STEADY_GUARD_MULTIPLIER
 	if projectile and guardian_style:
 		guard_cost *= GUARDIAN_PROJECTILE_COST_RATIO
+	if guardian_style and is_mace():
+		guard_cost *= MACE_GUARD_COST_RATIO
 	var result: Dictionary = combat.receive_hit(damage, guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return
@@ -4299,6 +4420,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		parry_recovery = PARRY_RECOVERY
 	if guardian_style and result.blocked:
 		guard_parries += 1
+		if is_mace():
+			mace_stored_charge = minf(1.0, mace_stored_charge + MACE_STORED_PER_BLOCK)
 		var atacante := enemies.find(attacker) if not attacker.is_empty() and not projectile else -1
 		if atacante >= 0:
 			var mojado := wet_enemies.has(atacante)
@@ -4952,7 +5075,7 @@ func swing_step() -> int:
 	return maxi(1, light_combo_step)
 
 func _finisher_ready() -> bool:
-	return light_combo_step == 2 and first_light_connected and second_light_connected
+	return not is_mace() and light_combo_step == 2 and first_light_connected and second_light_connected
 
 func _swing_action(step: int) -> String:
 	if step == 0 or step == 4:
@@ -5056,6 +5179,9 @@ func _update_caelan_visual() -> void:
 		return
 	if combat.status == "active" and attack_time > 0.0 and combat.guard_break <= 0.0:
 		_pose_sword()
+	elif mace_charging:  # el mazo en alto: la pose de preparación del pesado
+		var alto := sword_sample(0, aim.angle(), HEAVY_PREPARATION)
+		caelan_view.call("display_sword", alto.grip, alto.direction, alto.length, true)
 	else:
 		caelan_view.call("hide_sword")
 	var facing := _stable_visual_facing()

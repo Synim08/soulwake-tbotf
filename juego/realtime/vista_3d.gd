@@ -1180,6 +1180,8 @@ var pulso_previo := 0.0
 var ola_t := 9.0  # segundos desde que empezó el último pulso; las ondas duran algo más que la regla
 var ola_origen := Vector2.ZERO
 var ola_rumbo := Vector2.RIGHT
+var ola_alcance := 120.0
+var ola_mitad := PI / 3.0  # medio abanico; el pesado del mazo abre el círculo entero
 const OLA_DURA := 0.8  # las grietas se quedan un momento después del golpe
 const TIERRA := Color("#735438")
 var terrones: Array[Dictionary] = []  # trozos de cartulina-tierra que empuja el frente: {pieza, radio, hecho}
@@ -1195,10 +1197,20 @@ func _ola() -> void:
 		ola.material_override = m
 		ola.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(ola)
-	if arena.pulse_time > pulso_previo + 0.001:  # empieza un pulso: la tierra se abre hacia delante
+	var mazazo: bool = not arena.mace_wave.is_empty() and not arena.mace_wave.has("vista")
+	if mazazo or arena.pulse_time > pulso_previo + 0.001:  # empieza un pulso o un mazazo: la tierra se abre
 		ola_t = 0.0
-		ola_origen = arena._pulse_origin()
-		ola_rumbo = Vector2(arena.pulse_direction).normalized()
+		if mazazo:
+			arena.mace_wave["vista"] = true
+			ola_origen = arena.mace_wave.position
+			ola_rumbo = Vector2(arena.aim).normalized()
+			ola_alcance = float(arena.mace_wave.radius)
+			ola_mitad = PI
+		else:
+			ola_origen = arena._pulse_origin()
+			ola_rumbo = Vector2(arena.pulse_direction).normalized()
+			ola_alcance = arena.PULSE_REACH
+			ola_mitad = PI / 3.0
 		(ola.material_override as ShaderMaterial).set_shader_parameter("semilla", randf_range(0.0, 100.0))
 		_sembrar_terrones()
 	pulso_previo = arena.pulse_time
@@ -1212,7 +1224,7 @@ func _ola() -> void:
 		terrones.clear()
 		return
 	var avance := minf(1.0, ola_t / float(arena.PULSE_DURATION))
-	var alcance: float = arena.PULSE_REACH
+	var alcance := ola_alcance
 	var origen := ola_origen
 	(ola.mesh as PlaneMesh).size = Vector2.ONE * alcance * 2.0 * K
 	ola.position = a_3d(origen, _suelo_en(origen) + 0.025)
@@ -1220,9 +1232,11 @@ func _ola() -> void:
 	m.set_shader_parameter("alcance", alcance)
 	m.set_shader_parameter("frente", lerpf(23.0, alcance, avance))
 	m.set_shader_parameter("rumbo", ola_rumbo)
+	m.set_shader_parameter("mitad", ola_mitad)
+	m.set_shader_parameter("grietas", 5 if ola_mitad < PI else 9)
 	m.set_shader_parameter("alfa", 1.0 - smoothstep(float(arena.PULSE_DURATION), OLA_DURA, ola_t))  # se seca después de golpear
 	# el fondo de las grietas: tierra oscura; barro azulado con la mejora de agua; brasa con la de fuego
-	var elemento: Color = arena.pulse_color()
+	var elemento: Color = arena.pulse_color() if ola_mitad < PI else Color.BLACK  # el mazo no lleva el elemento del pulso
 	var fondo := Color("#2a1c22")
 	if elemento == Color("91d8fa"):
 		fondo = Color("#24465a")
@@ -1231,7 +1245,7 @@ func _ola() -> void:
 	m.set_shader_parameter("fondo", fondo)
 	m.set_shader_parameter("tierra", TIERRA)
 	var frente := lerpf(23.0, alcance, avance) + maxf(0.0, ola_t - float(arena.PULSE_DURATION)) * 300.0
-	_levantar(origen, ola_rumbo, frente)
+	_levantar(origen, ola_rumbo, frente, ola_mitad)
 	for t in terrones:  # cada trozo asoma cuando pasa el frente y se vuelve a hundir
 		if not is_instance_valid(t.pieza):
 			continue
@@ -1250,13 +1264,13 @@ func _sembrar_terrones() -> void:
 		if is_instance_valid(t.pieza):
 			t.pieza.queue_free()
 	terrones.clear()
-	var alcance: float = arena.PULSE_REACH
+	var alcance := ola_alcance
 	var material := _papel_material(TIERRA)
 	for fila in 3:
 		var radio := alcance * (0.38 + 0.27 * fila)
-		var cuantos := 4 + fila
+		var cuantos := (4 + fila) * (1 if ola_mitad < PI else 2)
 		for k in cuantos:
-			var angulo := lerpf(-PI / 3.0, PI / 3.0, (k + 0.5) / cuantos) + randf_range(-0.12, 0.12)
+			var angulo := lerpf(-ola_mitad, ola_mitad, (k + 0.5) / cuantos) + randf_range(-0.12, 0.12)
 			var en := ola_origen + ola_rumbo.rotated(angulo) * radio
 			if arena._path_blocked(ola_origen, en):
 				continue
@@ -1268,7 +1282,7 @@ func _sembrar_terrones() -> void:
 var levantados := {}  # pieza -> su altura en reposo, mientras el pulso la levanta
 
 
-func _levantar(origen: Vector2, rumbo: Vector2, frente: float) -> void:
+func _levantar(origen: Vector2, rumbo: Vector2, frente: float, mitad: float) -> void:
 	## La onda de tierra levanta lo que pisa: las piezas pequeñas y los enemigos saltan al pasar
 	## el frente y vuelven a caer.
 	var piezas: Array[Node3D] = []
@@ -1278,7 +1292,6 @@ func _levantar(origen: Vector2, rumbo: Vector2, frente: float) -> void:
 	for index in cuerpos:
 		if arena._enemy_available(index):
 			piezas.append(cuerpos[index])
-	var mitad := PI / 3.0
 	for pieza in piezas:
 		if not levantados.has(pieza):
 			levantados[pieza] = pieza.position.y
@@ -1694,13 +1707,16 @@ func _arma() -> void:
 	if float(vista.sword_length) > 0.0:
 		var mano := _mano(vista.sword_grip)
 		var dir: Vector2 = vista.sword_direction
-		var cruz := mano + _en_suelo(dir, 4.0)
-		var punta := mano + _en_suelo(dir, float(vista.sword_length))
-		_cinta(cruz, punta, 6.0 if vista.sword_heavy else 5.0, Color("554435"))
-		_cinta(cruz + _en_suelo(dir, 2.0), punta, 3.0, Color("efe1b1") * Color(1.4, 1.4, 1.4))
-		var travesano := _en_suelo(dir.orthogonal(), 4.0)
-		_cinta(cruz - travesano, cruz + travesano, 2.5, Color("ad853f"))
-		_cinta(mano, cruz, 2.5, Color("43302a"))
+		if arena.is_mace():
+			_mazo(mano, dir, float(vista.sword_length) * 0.7)
+		else:
+			var cruz := mano + _en_suelo(dir, 4.0)
+			var punta := mano + _en_suelo(dir, float(vista.sword_length))
+			_cinta(cruz, punta, 6.0 if vista.sword_heavy else 5.0, Color("554435"))
+			_cinta(cruz + _en_suelo(dir, 2.0), punta, 3.0, Color("efe1b1") * Color(1.4, 1.4, 1.4))
+			var travesano := _en_suelo(dir.orthogonal(), 4.0)
+			_cinta(cruz - travesano, cruz + travesano, 2.5, Color("ad853f"))
+			_cinta(mano, cruz, 2.5, Color("43302a"))
 	if atacando:
 		_estela()
 	if vertices_arma.is_empty():
@@ -1710,6 +1726,20 @@ func _arma() -> void:
 		arma.surface_set_color(v[1])
 		arma.surface_add_vertex(v[0])
 	arma.surface_end()
+
+
+func _mazo(mano: Vector3, dir: Vector2, largo: float) -> void:
+	## Mango de madera y una cabeza gorda que brilla con la carga y tiembla en el límite.
+	var carga: float = arena.mace_charge() if arena.mace_charging else float(arena.mace_stored_charge)
+	var limite := clampf((float(arena.mace_charge_time) - arena.MACE_CHARGE_FULL) / arena.MACE_CHARGE_HOLD, 0.0, 1.0) if arena.mace_charging else 0.0
+	var t := Time.get_ticks_msec() / 1000.0
+	var temblor := Vector3(sin(t * 91.0), 0.0, cos(t * 77.0)) * limite * 3.0 * K
+	var punta := mano + _en_suelo(dir, largo) + temblor
+	_cinta(mano, punta, 4.0, Color("43302a"))
+	var lado := _en_suelo(dir.orthogonal(), 8.0)
+	var cabeza := punta - _en_suelo(dir, 4.0)
+	_cinta(cabeza - lado, cabeza + lado, 15.0, Color("281820"))  # borde de tinta
+	_cinta(cabeza - lado * 0.8, cabeza + lado * 0.8, 10.0, Color("6a5a52").lerp(Color("f3e6c4") * Color(1.6, 1.6, 1.6), carga))
 
 
 func _estela() -> void:

@@ -910,8 +910,10 @@ func _test_paired_spitters() -> void:
 	if not store.write(cleared) or not _open_campaign(true, seed_value, false, false, false, true, true) or not _complete_entry():
 		return
 	var route = campaign.route
+	route.mace_stored_charge = 0.5
 	if not _check(route._enter_zone(route.Zones.FOREST), "Se guarda el encuentro con dos escupidores al entrar en el claro."):
 		return
+	_check(route.mace_stored_charge == 0.0, "Mazo: la carga del Guardián se pierde al cambiar de sala.")
 	var first: int = route._forest_first_enemy() + 1
 	var second: int = route._second_spitter_index(route.Zones.FOREST)
 	var home: Vector2 = route.enemies[second].home
