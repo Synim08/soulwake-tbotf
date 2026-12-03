@@ -276,15 +276,27 @@ func _construir_sala() -> void:
 	_montar_sala()
 
 
-# --- Libro desplegable: al cambiar de sala, la vieja se pliega y la nueva se levanta ---
+# --- Libro desplegable: al cambiar de sala, la vieja se pliega, el libro se cierra
+# por el lomo (libro_cierra.gdshader), se abre por la sala nueva y esta se levanta ---
 # Se anima a mano y no con Tween: montar la sala nueva cuesta un cuadro largo, y un Tween saltaría
 # ese tiempo de golpe (la sala aparecía ya de pie). Aquí cada cuadro avanza como mucho un paso.
+# Piezas y libro se solapan sin taparse: las piezas se tumban con el libro aún abierto, y este
+# empieza a cerrarse, despacio, cuando ya van por la mitad; al abrir, las tapas caen primero y las
+# piezas se levantan cuando tocan la mesa, durante el rebote.
 const PLEGAR := 0.36  # cada pieza tarda en tumbarse (s)
-const LEVANTAR := 0.5  # y en ponerse de pie
-const ESCALONADO_PLEGAR := 0.16  # la ola de piezas, de Caelan hacia fuera
-const ESCALONADO_LEVANTAR := 0.34
+const ESCALONADO_PLEGAR := 0.14  # la ola de piezas, de Caelan hacia fuera
+const CERRAR_TRAS := 0.3  # el libro empieza a cerrarse (s)
+const CERRAR := 0.5  # y tarda en cerrarse
+const ABRIR := 0.6  # el libro se abre por la sala nueva (s); toca la mesa al primer tercio
+const LEVANTAR_TRAS := 0.18  # las piezas nuevas se levantan cuando las tapas tocan la mesa (s)
+const LEVANTAR := 0.5  # cada pieza tarda en ponerse de pie
+const ESCALONADO_LEVANTAR := 0.3
 const PASO_MAXIMO := 1.0 / 30.0
 var pagina_t := 0.0
+var libro: CanvasLayer  # el libro que se cierra y se abre, mientras dura
+var libro_vista: SubViewport  # la sala vista por una cámara gemela, sin la HUD
+var libro_camara: Camera3D
+var libro_material: ShaderMaterial
 var pagina_piezas: Array[Dictionary] = []  # {pieza, y0, s0, pie, retraso}
 
 
@@ -298,6 +310,42 @@ func _pasar_pagina() -> void:
 	pagina_t = 0.0
 	pagina_piezas = _ola_de_piezas(sala, camara.position - CAMARA_DESDE, ESCALONADO_PLEGAR)
 	Sonido.tocar(self, "pagina-pasar", -4.0, 0.03)
+	_abrir_libro()
+
+
+## El libro, encima del 3D y bajo la HUD: lo que ve una cámara gemela de la de la sala.
+func _abrir_libro() -> void:
+	var principal := get_viewport()
+	libro_vista = SubViewport.new()  # comparte el mundo 3D de la vista principal
+	libro_vista.size = principal.get_visible_rect().size
+	libro_vista.msaa_3d = principal.msaa_3d
+	libro_vista.screen_space_aa = principal.screen_space_aa
+	libro_vista.use_taa = principal.use_taa
+	libro_camara = Camera3D.new()
+	libro_camara.fov = camara.fov
+	libro_camara.attributes = camara.attributes
+	libro_vista.add_child(libro_camara)
+	add_child(libro_vista)
+	libro = CanvasLayer.new()
+	libro.layer = -1
+	var pliego := ColorRect.new()
+	pliego.size = libro_vista.size
+	pliego.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	libro_material = ShaderMaterial.new()
+	libro_material.shader = preload("res://realtime/libro_cierra.gdshader")
+	libro_material.set_shader_parameter("sala", libro_vista.get_texture())
+	libro_material.set_shader_parameter("tam", Vector2(libro_vista.size))
+	pliego.material = libro_material
+	libro.add_child(pliego)
+	add_child(libro)
+	_mover_libro(0.0)
+
+
+## 0 abierto, 1 cerrado. La cámara gemela sigue a la de la sala.
+func _mover_libro(k: float) -> void:
+	libro_camara.global_transform = camara.global_transform
+	libro_camara.v_offset = camara.v_offset
+	libro_material.set_shader_parameter("angulo", PI * 0.5 * k)
 
 
 ## Cada cuadro mientras se pasa la página.
@@ -307,7 +355,10 @@ func _avanzar_pagina(delta: float) -> void:
 		for p in pagina_piezas:
 			var x := clampf((pagina_t - p.retraso) / PLEGAR, 0.0, 1.0)
 			_plegar(1.0 - x * x * (3.0 - 2.0 * x), p.pieza, p.y0, p.s0, p.pie)
-		if pagina_t >= PLEGAR + ESCALONADO_PLEGAR:
+		var c := clampf((pagina_t - CERRAR_TRAS) / CERRAR, 0.0, 1.0)
+		_mover_libro(c * c)  # arranca despacio, con las piezas aún tumbándose, y se cierra de golpe
+		if pagina_t >= maxf(PLEGAR + ESCALONADO_PLEGAR, CERRAR_TRAS + CERRAR):
+			Sonido.tocar(self, "pagina-pasar", -6.0, 0.05)  # el libro se cierra
 			sala.queue_free()
 			sala = null
 			plegando = false
@@ -319,10 +370,17 @@ func _avanzar_pagina(delta: float) -> void:
 			for p in pagina_piezas:
 				_plegar(0.0, p.pieza, p.y0, p.s0, p.pie)
 		return
+	if is_instance_valid(libro):
+		var a := clampf(pagina_t / ABRIR, 0.0, 1.0)
+		_mover_libro(absf(cos(a * PI * 1.5)) * (1.0 - a) ** 2)  # las tapas caen y rebotan una vez en la mesa
+		if pagina_t >= ABRIR:
+			libro.queue_free()
+			libro_vista.queue_free()
+			libro = null
 	for p in pagina_piezas:
-		var x := clampf((pagina_t - p.retraso) / LEVANTAR, 0.0, 1.0) - 1.0
+		var x := clampf((pagina_t - LEVANTAR_TRAS - p.retraso) / LEVANTAR, 0.0, 1.0) - 1.0
 		_plegar(1.0 + 2.1 * x * x * x + 1.1 * x * x, p.pieza, p.y0, p.s0, p.pie)  # sube con un rebote suave
-	if pagina_t >= LEVANTAR + ESCALONADO_LEVANTAR:
+	if pagina_t >= maxf(ABRIR, LEVANTAR_TRAS + LEVANTAR + ESCALONADO_LEVANTAR):
 		pasando_pagina = false
 		pagina_piezas.clear()
 		arena.process_mode = Node.PROCESS_MODE_INHERIT

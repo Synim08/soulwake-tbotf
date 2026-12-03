@@ -35,19 +35,19 @@ func _run() -> void:
 	quit()
 
 
-## Una foto cada tres cuadros dibujados (no por tiempo: así se ve si la animación se salta pasos
-## cuando montar la sala nueva alarga un cuadro), en una tira de 5 × 4.
+## Una foto cada seis cuadros dibujados (no por tiempo: así se ve si la animación se salta pasos
+## cuando montar la sala nueva alarga un cuadro), en una tira de 5 × 5.
 func _secuencia(ruta: String) -> void:
 	var fotos: Array[Image] = []
-	for cuadro in 60:
+	for cuadro in 150:
 		await RenderingServer.frame_post_draw
-		if cuadro % 3 == 0:
+		if cuadro % 6 == 0:
 			var foto := root.get_texture().get_image()
 			foto.resize(foto.get_width() / 4, foto.get_height() / 4)
 			fotos.append(foto)
 	var w := fotos[0].get_width()
 	var h := fotos[0].get_height()
-	var tira := Image.create(w * 5, h * 4, false, fotos[0].get_format())
+	var tira := Image.create(w * 5, h * 5, false, fotos[0].get_format())
 	for i in fotos.size():
 		tira.blit_rect(fotos[i], Rect2i(0, 0, w, h), Vector2i((i % 5) * w, (i / 5) * h))
 	tira.save_png(ruta)
