@@ -1579,7 +1579,7 @@ func _test_mace_charge(arena) -> void:
 	check(not arena.mace_charging and arena.attack_heavy and arena.attack_time > 0.0, "Mazo: al soltar sale el golpe")
 	check(arena.combat.stamina == paid, "Mazo: soltar no vuelve a cobrar")
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MIN, "Mazo: el pesado pulsado golpea detrás")
+	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MIN, 60.0, arena.MACE_SLAM_RADIUS_MIN), "Mazo: el pesado pulsado golpea detrás")
 	check(foe.phase == "stun" and is_equal_approx(foe.time, arena.MACE_SLAM_STUN_MIN), "Mazo: el pesado pulsado aturde poco")
 	check(arena.enemies[1].hp == 200, "Mazo: el pesado pulsado no llega lejos")
 	# Cargado del todo: doble radio, más daño y aturdimiento.
@@ -1594,11 +1594,11 @@ func _test_mace_charge(arena) -> void:
 	Input.action_release("heavy")
 	arena._mace_charge_step(0.01)
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MAX, "Mazo: el pesado cargado llega al doble de radio con todo su daño")
+	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MAX, 100.0, arena.MACE_SLAM_RADIUS_MAX), "Mazo: el pesado cargado llega más lejos, con menos daño en el borde")
 	check(foe.phase == "stun" and is_equal_approx(foe.time, arena.MACE_SLAM_STUN_MAX), "Mazo: el pesado cargado aturde más")
 	# A medias: interpolado.
 	foe = _mace_slam(arena, 0.4)
-	check(foe.hp == 200 - 40, "Mazo: media carga, medio camino de daño")
+	check(foe.hp == 200 - arena.mace_slam_damage(40, 55.0, lerpf(arena.MACE_SLAM_RADIUS_MIN, arena.MACE_SLAM_RADIUS_MAX, 0.5)), "Mazo: media carga, medio camino de daño")
 	# Límite: sin soltar, el golpe sale solo con carga completa.
 	foe = _combo_setup(arena)
 	arena.weapon = "mace"
@@ -1610,7 +1610,25 @@ func _test_mace_charge(arena) -> void:
 	arena._mace_charge_step(0.1)
 	check(not arena.mace_charging and arena.attack_time > 0.0 and is_equal_approx(arena.attack_charge, 1.0), "Mazo: pasado el límite, el golpe sale solo")
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MAX, "Mazo: el golpe automático sale con todo")
+	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MAX, 55.0, arena.MACE_SLAM_RADIUS_MAX), "Mazo: el golpe automático sale con todo")
+	# El daño cae con la distancia: entero en el centro, la mitad en el borde.
+	check(arena.mace_slam_damage(50, 0.0, 110.0) == 50 and arena.mace_slam_damage(50, 110.0, 110.0) == 5 and arena.mace_slam_damage(50, 55.0, 110.0) == 28, "Mazo: el daño cae del 100 % en el centro al 10 % en el borde")
+	foe = _combo_setup(arena)
+	arena.weapon = "mace"
+	foe.phase = "chase"
+	foe.position = arena.player + Vector2.RIGHT * 30.0
+	var far: Dictionary = arena.enemies[1]
+	far.hp = 200
+	far.phase = "chase"
+	far.position = arena.player + Vector2.LEFT * 105.0
+	Input.action_press("heavy")
+	_press(arena, "heavy")
+	arena._mace_charge_step(arena.MACE_CHARGE_FULL)
+	Input.action_release("heavy")
+	arena._mace_charge_step(0.01)
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	check(200 - foe.hp > 200 - far.hp and far.hp < 200, "Mazo: el de cerca recibe más que el del borde")
+	check(far.phase == "stun" and is_equal_approx(far.time, arena.MACE_SLAM_STUN_MAX), "Mazo: el del borde queda aturdido igual")
 	Input.action_release("heavy")
 	# Mientras carga: sin guardia y paso lento.
 	foe = _combo_setup(arena)
@@ -1707,12 +1725,14 @@ func _test_mace_styles(arena) -> void:
 	check(is_equal_approx(arena.mace_stored_charge, 1.0), "Guardián con mazo: tres golpes parados llenan la carga")
 	arena.guarding = false
 	arena.combat.stamina = arena.Combat.STAMINA_MAX
+	foe.position = arena.player + Vector2.DOWN * 60.0  # los golpes parados lo han movido
 	Input.action_press("heavy")
 	_press(arena, "heavy")
 	Input.action_release("heavy")
 	arena._mace_charge_step(0.01)
+	var at: float = foe.position.distance_to(arena.player)
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.MACE_SLAM_DAMAGE_MAX, "Guardián con mazo: el pesado sale con la carga guardada")
+	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MAX, at, arena.MACE_SLAM_RADIUS_MAX), "Guardián con mazo: el pesado sale con la carga guardada")
 	check(arena.mace_stored_charge == 0.0, "Guardián con mazo: la carga guardada se gasta")
 	_combo_setup(arena)
 	arena.guarding = true

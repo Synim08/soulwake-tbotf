@@ -341,7 +341,8 @@ const MACE_CHARGE_HOLD := 0.6 # lo que aguanta en alto antes de que el golpe sal
 const MACE_SLAM_DAMAGE_MIN := 30
 const MACE_SLAM_DAMAGE_MAX := 50
 const MACE_SLAM_RADIUS_MIN := 70.0
-const MACE_SLAM_RADIUS_MAX := 140.0
+const MACE_SLAM_RADIUS_MAX := 110.0  # antes 140: limpiaba la sala entera
+const MACE_SLAM_EDGE_RATIO := 0.1  # baja en línea del centro (100 %) al borde (10 %); aturde igual
 const MACE_SLAM_STUN_MIN := 0.6
 const MACE_SLAM_STUN_MAX := 1.2
 const MACE_CHARGE_PACE := 0.35
@@ -2377,6 +2378,10 @@ func _update_aim() -> void:
 			aim = player.direction_to(target)
 
 ## follow_up: el remate (ligero) o el segundo pesado (pesado).
+## Daño del mazazo a `distance` del centro: entero en el centro, la mitad en el borde.
+func mace_slam_damage(base: int, distance: float, reach: float) -> int:
+	return maxi(1, roundi(base * lerpf(1.0, MACE_SLAM_EDGE_RATIO, clampf(distance / reach, 0.0, 1.0))))
+
 func mace_charge() -> float:
 	return clampf(mace_charge_time / MACE_CHARGE_FULL, 0.0, 1.0)
 
@@ -2635,7 +2640,8 @@ func _resolve_attack() -> void:
 		var facing_player: bool = Vector2(enemy.facing).dot(Vector2(enemy.position).direction_to(player)) >= 0.5
 		var planted: bool = enemy.phase == "beetle_guard"
 		var armored: bool = facing_player and stone and enemy.phase != "stone_recover"
-		var dealt := maxi(1, roundi(damage * STONE_ARMOR_RATIO)) if armored else damage
+		var base := mace_slam_damage(damage, player.distance_to(enemy.position), reach) if mace_slam else damage
+		var dealt := maxi(1, roundi(base * STONE_ARMOR_RATIO)) if armored else base
 		if duel_marks.has(index):
 			dealt = roundi(dealt * Upgrade.DUEL_MARK_MULTIPLIER)
 		if bash and enemy.phase == "stun" and _synergy("Golpe tras la onda"):
@@ -4659,6 +4665,7 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 ## Se dibujan sobre «lienzo», la textura del suelo de la vista 3D (vista_3d.gd).
 func _draw_ground_marks_back() -> void:
 	_draw_fire_trial()
+	_draw_mace_reach()
 	_draw_weaver_threads()
 	if campaign_route and (not run_upgrade.is_empty() or ascent_practice):
 		_draw_fork()
@@ -4702,6 +4709,30 @@ func _draw_ground_marks_front() -> void:
 			_draw_interrupt_crack(spark.position, remaining, 10.0 * (1.0 - remaining) + 2.0)
 	_draw_player()
 
+
+## Mientras carga el mazo: el área que cubrirá el golpe, en tinta. Crece con la carga, con el borde
+## a trazos que giran; llena, el borde se cierra y late hasta que suelta o sale solo.
+func _draw_mace_reach() -> void:
+	if not mace_charging:
+		return
+	var charge := mace_charge()
+	var radius := lerpf(MACE_SLAM_RADIUS_MIN, MACE_SLAM_RADIUS_MAX, charge)
+	var ink := Color("281820")
+	var clock := Time.get_ticks_msec() / 1000.0
+	lienzo.draw_circle(player, radius, Color(ink, 0.10 + 0.08 * charge))
+	for k in range(1, 4):  # más oscuro hacia el centro, donde pega más
+		lienzo.draw_circle(player, radius * (1.0 - 0.25 * k), Color(ink, 0.06))
+	if charge >= 1.0:
+		var beat := 0.5 + 0.5 * sin(clock * 14.0)
+		lienzo.draw_arc(player, radius, 0.0, TAU, 64, Color(ink, 0.75 + 0.25 * beat), 4.0 + 2.0 * beat, true)
+		lienzo.draw_arc(player, radius - 7.0, 0.0, TAU, 64, Color("d9cbb0", 0.35 * beat), 2.0, true)
+		return
+	var dashes := 20
+	var spin := clock * 1.6
+	for k in dashes:
+		var a := spin + TAU * k / dashes
+		lienzo.draw_arc(player, radius, a, a + TAU / dashes * 0.55, 6, Color(ink, 0.55 + 0.3 * charge), 3.0, true)
+	lienzo.draw_arc(player, MACE_SLAM_RADIUS_MAX, 0.0, TAU, 64, Color(ink, 0.12), 1.5, true)  # hasta dónde puede llegar
 
 ## El consejo del golpe pesado mientras deba verse; vacío si no. La vista 3D lo pone en un cartel.
 func heavy_hint_text() -> String:
