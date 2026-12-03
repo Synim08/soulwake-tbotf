@@ -322,6 +322,9 @@ const HURT_TORSO_SHIFT := 1.8 # desplazamiento máximo del torso en píxeles
 const HURT_HEAD_SHIFT := 1.05 # la cabeza se mueve menos que el torso
 const HITSTOP_LIGHT := 0.045 # 45 ms: congela jugador, enemigos y acciones al conectar
 const HITSTOP_HEAVY := 0.06 # 60 ms para el ataque pesado
+const HITSTOP_CRASH := 0.10 # Choque: el golpe contra algo se nota más que el pesado
+const CRASH_MARGIN := 14.0 # Choque: mira un poco más allá de donde llega el empujón
+const CRASH_BOUNCE := 10.0 # Choque: el empujado rebota hacia atrás
 const HIT_FLASH_DURATION := 0.10 # destello blanco, también visible tras el freno
 const KNOCKBACK_LIGHT := 11.0
 # Mazo (prueba): dos ligeros anchos que empujan, sin remate; cifras para ajustar jugando.
@@ -378,6 +381,9 @@ var guard_wave_cooldown := 0.0
 var shield_bash_time := 0.0  # Golpe de escudo: ventana para el ligero reforzado
 var guard_wave: Dictionary = {}  # {position}; la vista lo marca con "vista" al pintarlo
 var mace_wave: Dictionary = {}  # {position, radius}: la onda del pesado del mazo, igual que guard_wave
+var tremor: Dictionary = {}  # Temblor: {position, radius, time, touched}; las grietas del pesado cargado
+var whirl_trails: Array[Dictionary] = []  # Remolino: {from, to, time}, el arrastre de tinta
+const WHIRL_TRAIL_TIME := 0.4
 const GUARDIAN_PACE := 0.45
 const GUARDIAN_FIRE_COST := 8.0
 const GUARDIAN_PROJECTILE_COST_RATIO := 1.3  # parar proyectiles en 360° no puede salir gratis
@@ -771,6 +777,8 @@ func _reset_positions() -> void:
 func restart() -> void:
 	_cancel_mace_charge()
 	mace_stored_charge = 0.0
+	tremor = {}
+	whirl_trails.clear()
 	if campaign_route:
 		if route_outcome.is_empty():
 			_finish_route("lost")
@@ -865,6 +873,8 @@ func snapshot_run() -> Dictionary:
 func restore_run(run: Dictionary) -> void:
 	_cancel_mace_charge()
 	mace_stored_charge = 0.0
+	tremor = {}
+	whirl_trails.clear()
 	var mixed: bool = run.get("mixed_linde", false)
 	var has_trial: bool = run.get("trial_enabled", false)
 	var has_ascent: bool = run.get("ascent_enabled", false)
@@ -1392,6 +1402,8 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	player = arrival
 	checkpoint = player
 	mace_stored_charge = 0.0
+	tremor = {}
+	whirl_trails.clear()
 	_save()
 	if not save_error.is_empty():
 		zone = previous_zone
@@ -1944,6 +1956,7 @@ func _physics_process(delta: float) -> void:
 			if attack_time <= 0.0 and pulse_time <= 0.0 and not combat.is_drinking():
 				_collect_experience()
 	_advance_hit_effects(delta)
+	_advance_tremor(delta)
 	_update_floats(delta)
 	_advance_idle(delta, movement)
 	_advance_run(delta, moved_distance)
@@ -2596,6 +2609,9 @@ func _resolve_attack() -> void:
 		aim_threshold = -1.0 # la onda golpea alrededor
 		mace_wave = {"position": player, "radius": reach}
 	var mace_fire := mace_slam and weapon_addons.has("fire") and attack_charge >= 1.0  # Fuego en el mazo: solo la carga completa
+	var whirl := mace_slam and attack_charge >= 1.0 and _level_upgrade(Upgrade.WHIRL)
+	if mace_slam and attack_charge >= 1.0 and _level_upgrade(Upgrade.TREMOR):
+		tremor = {"position": player, "radius": reach, "time": Upgrade.TREMOR_DURATION, "touched": []}
 	var embers := attack_has_embers or mace_fire or (not is_mace() and weapon_addons.has("fire") and (finisher or (attack_heavy and heavy_combo_step == 2)))
 	attack_has_embers = false
 	if embers:
@@ -2664,7 +2680,14 @@ func _resolve_attack() -> void:
 			push = MACE_PUSH_SECOND * (2.0 if weapon_addons.has("wind") else 1.0) if light_second else MACE_PUSH_FIRST
 		var old_position: Vector2 = enemy.position
 		if not stone and zone != Zones.RIDGE and enemy.phase not in ["dash_tell", "dash"]:
-			enemy.position = _slide(old_position, player.direction_to(old_position) * push, ENEMY_RADIUS)
+			if mace_light and not heavy_effects:
+				_mace_push(index, player, push, defeated_now)
+			else:
+				enemy.position = _slide(old_position, player.direction_to(old_position) * push, ENEMY_RADIUS)
+			if whirl and player.distance_to(old_position) >= reach * 0.5:
+				var pulled := _slide(enemy.position, enemy.position.direction_to(player) * enemy.position.distance_to(player) * Upgrade.WHIRL_PULL, ENEMY_RADIUS)
+				whirl_trails.append({"from": enemy.position, "to": pulled, "time": WHIRL_TRAIL_TIME})
+				enemy.position = pulled
 		if enemy.phase == "air":
 			# Evita que la interpolación del salto borre el retroceso al cuadro siguiente.
 			enemy.from += enemy.position - old_position
@@ -2686,12 +2709,15 @@ func _resolve_attack() -> void:
 		var damage_color := Color("efb4ec") if retaliation else (Color("9ce3d2") if echo else Color("f7da9a"))
 		_float_damage(enemy.position, applied, Color("c8f0ff") if shatters_ice else damage_color)
 		if enemy.hp == 0:
-			defeated_now.append(index)
+			if not defeated_now.has(index):  # Choque puede haberlo derrotado ya
+				defeated_now.append(index)
 		else:
 			if embers:
 				burned.append(index)
 			if weapon_addons.has("water"):
 				wet_enemies[index] = WET_DURATION
+			if not tremor.is_empty() and mace_slam:
+				tremor.touched.append(index)
 	var was_broken := trunk_broken
 	var grove_was_broken := grove_trunk_broken
 	var trunk := _trunk_bounds()
@@ -2706,6 +2732,8 @@ func _resolve_attack() -> void:
 			combat.message = "Tronco roto. El centro queda abierto."
 	if hits > 0:
 		second_light_connected = light_second and not attack_heavy
+		if second_light_connected and is_mace() and _level_upgrade(Upgrade.INERTIA):
+			mace_stored_charge = maxf(mace_stored_charge, Upgrade.INERTIA_CHARGE)
 		first_light_connected = first_light_connected or (light_combo_step == 1 and not attack_heavy)
 		if not attack_heavy and light_second and _has_upgrade(Upgrade.IMPULSE):
 			_set_upgrade_charge(Upgrade.IMPULSE, true)
@@ -2842,6 +2870,54 @@ func _ignite_grass(index: int) -> void:
 		return
 	grass_fires[index] = FIRE_DURATION
 
+## Empuje del mazo: aleja al enemigo de `from`. Con Choque, estrellarlo contra una roca u otro enemigo duele.
+## Quien lo llame corrige `from` si el enemigo va en el aire (el bucle del ataque ya lo hace).
+func _mace_push(index: int, from: Vector2, distance: float, defeated_now: Array[int]) -> void:
+	var enemy := enemies[index]
+	var start: Vector2 = enemy.position
+	var direction := from.direction_to(start)
+	if not _level_upgrade(Upgrade.CRASH):
+		enemy.position = _slide(start, direction * distance, ENEMY_RADIUS)
+		return
+	# Choque: cualquier enemigo en el camino del empujón (un poco más allá) lo frena al tocarlo.
+	var length := distance + CRASH_MARGIN
+	var travel := distance
+	var struck: Array[int] = []
+	var touch := ENEMY_RADIUS * 2.0
+	for other in enemies.size():
+		if other == index or not _enemy_available(other) or enemies[other].hp <= 0:
+			continue
+		var to_other: Vector2 = Vector2(enemies[other].position) - start
+		var along := to_other.dot(direction)
+		var side := absf(to_other.cross(direction))
+		if along <= 0.0 or side >= touch:
+			continue
+		var contact := along - sqrt(touch * touch - side * side)  # donde se tocan los dos círculos
+		if contact <= length:
+			struck.append(other)
+			travel = minf(travel, maxf(0.0, contact))
+	var crashed := not struck.is_empty() or _path_blocked(start, start + direction * length, ENEMY_RADIUS)  # el borde del campo no cuenta
+	enemy.position = _slide(start, direction * travel, ENEMY_RADIUS)
+	if crashed:
+		enemy.position = _slide(enemy.position, -direction * CRASH_BOUNCE, ENEMY_RADIUS)
+		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_CRASH)
+		for other in struck:
+			_crash_hit(other, defeated_now)
+		_crash_hit(index, defeated_now)
+
+func _crash_hit(index: int, defeated_now: Array[int]) -> void:
+	var enemy := enemies[index]
+	var applied := mini(enemy.hp, Upgrade.CRASH_DAMAGE)
+	enemy.hp -= applied
+	enemy.hit_flash = HIT_FLASH_DURATION
+	_float_damage(enemy.position, applied, Color("f7da9a"))
+	impact_sparks.append({"position": enemy.position, "time": INTERRUPT_FLASH_DURATION, "heavy_interrupt": true, "crash": true})
+	if enemy.hp == 0:
+		if not defeated_now.has(index):
+			defeated_now.append(index)
+	elif enemy.phase != "stun" or float(enemy.time) < Upgrade.CRASH_STUN:  # nunca acorta un aturdimiento más largo
+		_stun_enemy(index, Upgrade.CRASH_STUN)
+
 func _apply_burn(index: int) -> void:
 	if not _enemy_available(index) or enemies[index].hp <= 0:
 		return
@@ -2959,6 +3035,37 @@ func _apply_ice(index: int, slow_only := false) -> void:
 	}
 	_alert_enemy(index, exploration)
 	quiet_time = 0.0
+
+## Ritmo del enemigo: el hielo y las grietas del Temblor lo frenan.
+func _enemy_time_rate(index: int) -> float:
+	return _enemy_ice_rate(index) * (Upgrade.TREMOR_SLOW if _in_tremor(index) else 1.0)
+
+func _in_tremor(index: int) -> bool:
+	return not tremor.is_empty() and Vector2(enemies[index].position).distance_to(tremor.position) <= float(tremor.radius)
+
+## Temblor: dentro de las grietas, los avisos se cortan y la runa del mazo pasa una vez por enemigo.
+func _advance_tremor(delta: float) -> void:
+	for trail in whirl_trails:
+		trail.time -= delta
+	whirl_trails = whirl_trails.filter(func(trail: Dictionary) -> bool: return trail.time > 0.0)
+	if tremor.is_empty():
+		return
+	tremor.time -= delta
+	if tremor.time <= 0.0:
+		tremor = {}
+		return
+	for index in enemies.size():
+		if not _enemy_available(index) or enemies[index].hp <= 0 or not _in_tremor(index):
+			continue
+		if _heavy_interrupts(enemies[index]):
+			_stun_enemy(index, MACE_SLAM_STUN_MAX)
+			impact_sparks.append({"position": enemies[index].position, "time": INTERRUPT_FLASH_DURATION, "heavy_interrupt": true})
+		if not tremor.touched.has(index):
+			tremor.touched.append(index)
+			if weapon_addons.has("fire"):
+				_apply_burn(index)
+			if weapon_addons.has("water"):
+				wet_enemies[index] = WET_DURATION
 
 func _enemy_ice_rate(index: int) -> float:
 	var effect: Dictionary = chilled_enemies.get(index, {})
@@ -3289,7 +3396,7 @@ func _step_enemies(frame_delta: float, player_step: Vector2 = Vector2.ZERO) -> v
 			continue
 		if not _enemy_available(index) or combat.status != "active":
 			continue
-		var delta := frame_delta * _enemy_ice_rate(index)
+		var delta := frame_delta * _enemy_time_rate(index)
 		if delta <= 0.0:
 			continue
 		var enemy := enemies[index]
@@ -4501,6 +4608,11 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 			attacker.phase = "stun"
 			attacker.time = PARRY_BOSS_STUN if boss_charge else PARRY_STUN
 			attacker.duration = attacker.time
+			if marcado >= 0 and not projectile and is_mace() and _level_upgrade(Upgrade.MACE_PARRY):
+				var derrotados: Array[int] = []
+				_mace_push(marcado, player, MACE_PUSH_SECOND, derrotados)  # con Choque: Parada contra el muro
+				if _register_defeats(derrotados):
+					return true
 	if _has_upgrade(Upgrade.RESONANT_GUARD):
 		combat.gain_mana(Upgrade.GUARD_MANA)
 	if combat.pact == Combat.RETALIATION_PACT:
@@ -4666,6 +4778,9 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 func _draw_ground_marks_back() -> void:
 	_draw_fire_trial()
 	_draw_mace_reach()
+	for trail in whirl_trails:  # Remolino: el arrastre se seca como tinta
+		var fade := float(trail.time) / WHIRL_TRAIL_TIME
+		lienzo.draw_line(trail.from, trail.to, Color("281820", 0.65 * fade), 1.0 + 7.0 * fade, true)
 	_draw_weaver_threads()
 	if campaign_route and (not run_upgrade.is_empty() or ascent_practice):
 		_draw_fork()

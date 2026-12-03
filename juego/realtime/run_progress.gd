@@ -12,10 +12,12 @@ const ICE_VERSION := 5
 const STYLE_VERSION := 6  # tres estilos y elementos al azar, sin guion
 const GUARDIAN_VERSION := 7  # el Guardián recibe la tanda 2 de mejoras
 const COUNTER_VERSION := 8  # el Contraataque recibe la tanda 3 de mejoras
-const VERSION := 8
+const MACE_VERSION := 9  # las mejoras propias del mazo
+const VERSION := 9
 const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS]
 const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL, Upgrade.TIDE_PARRY]
 const SWORD_ONLY := [Upgrade.BREAKING_CUT, Upgrade.IMPULSE, Upgrade.GALE_CUT, Upgrade.CUT_AND_PARRY]  # dependen del combo de la espada
+const MACE_ONLY := [Upgrade.CRASH, Upgrade.INERTIA, Upgrade.WHIRL, Upgrade.TREMOR, Upgrade.MACE_PARRY]
 
 static func fresh() -> Dictionary:
 	return {"v": VERSION, "xp": 0, "choices": [], "drops": []}
@@ -38,7 +40,7 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 	if version >= STYLE_VERSION:
 		return _style_offer(seed_value, choices, counter_style, guardian_style, version, addons, mace)
 	var remaining := Upgrade.LEVEL_NAMES.keys()
-	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT]:
+	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT] + MACE_ONLY:
 		remaining.erase(elemental)
 	var counter_pool := Upgrade.COUNTER_V7.duplicate() if counter_style else []
 	if version == LEGACY_VERSION:
@@ -91,6 +93,10 @@ static func _style_offer(seed_value: int, choices: Array, counter_style: bool, g
 		generic.erase(Upgrade.STEADY_GUARD)
 	if mace:
 		for id in SWORD_ONLY:
+			own.erase(id)
+			generic.erase(id)
+	if not mace or version < MACE_VERSION:
+		for id in MACE_ONLY:
 			own.erase(id)
 			generic.erase(id)
 	for choice in choices:
