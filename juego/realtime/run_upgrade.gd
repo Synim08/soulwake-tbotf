@@ -154,7 +154,7 @@ static func display_name(id: String) -> String:
 static func description(id: String) -> String:
 	match id:
 		RESONANT_GUARD: return "Recupera %d de maná al bloquear sin que se rompa la guardia." % int(GUARD_MANA)
-		BREAKING_CUT: return "El segundo ligero interrumpe los saltos que aún están en aviso."
+		BREAKING_CUT: return "El segundo ligero (con la lanza, la tercera estocada) interrumpe los saltos que aún están en aviso."
 		IMPULSE: return "Si aciertas el segundo ligero, tu próximo pesado cuesta %d de estamina." % int(IMPULSE_HEAVY_COST)
 		SAP_ECHO: return "Si el pulso alcanza a un enemigo, tu próximo ligero inflige un 50 % más de daño."
 		LIGHT_EDGE: return "+2 de daño en los ataques ligeros."

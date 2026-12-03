@@ -75,6 +75,11 @@ func after_strike() -> void:
 	pass
 
 
+## El ligero del combo que lanza Corte de ruptura.
+func breaking_step() -> int:
+	return 2
+
+
 ## Si el Viento de la herrería alimenta Corte de vendaval con esta arma.
 func wind_cuts() -> bool:
 	return true

@@ -1011,6 +1011,7 @@ func run() -> void:
 	_test_weapon_switch(arena)
 	_test_spear_lights(arena)
 	_test_spear_heavy(arena)
+	_test_breaking_cut(arena)
 	_test_mace_styles(arena)
 	_test_mace_runes(arena)
 	_test_weapon_addons(arena)
@@ -1774,6 +1775,41 @@ func _test_spear_lights(arena) -> void:
 	arena.weapon_addons = []
 	check(A.excluded_upgrades("sword").find(arena.Upgrade.BREAKING_CUT) == -1, "Lanza: la espada conserva sus mejoras propias")
 	check(A.excluded_upgrades("spear").has(arena.Upgrade.BREAKING_CUT) and A.excluded_upgrades("spear").has(arena.Upgrade.CRASH), "Lanza: sin mejoras de la espada ni del mazo")
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.weapon = "sword"
+	arena.restart()
+
+func _test_breaking_cut(arena) -> void:
+	# Corte de ruptura: el segundo ligero de la espada, la tercera estocada de la lanza.
+	const L = preload("res://realtime/armas/lanza.gd")
+	var foe := _combo_setup(arena)
+	arena.run_upgrade = arena.Upgrade.BREAKING_CUT
+	foe.phase = "tell"
+	foe.time = 9.0
+	arena._start_attack(false)
+	arena._advance_attack(0.11)
+	_press(arena, "light")
+	arena._advance_attack(0.18)
+	arena._advance_attack(arena.arma.COMBO_SECOND_IMPACT)
+	check(foe.phase == "stun", "Corte de ruptura: con la espada interrumpe en el segundo ligero")
+	foe = _spear_setup(arena)
+	arena.run_upgrade = arena.Upgrade.BREAKING_CUT
+	foe.position = Vector2(330, 410)
+	foe.phase = "tell"
+	foe.time = 9.0
+	arena._start_attack(false)
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	arena._advance_attack(L.SPEAR_FIRST_DURATION - L.SPEAR_FIRST_IMPACT - 0.05)
+	_press(arena, "light")
+	arena._advance_attack(0.05)
+	arena._advance_attack(L.SPEAR_SECOND_IMPACT)
+	check(foe.phase == "tell", "Corte de ruptura: con la lanza la segunda estocada aún no interrumpe")
+	arena._advance_attack(L.SPEAR_SECOND_DURATION - L.SPEAR_SECOND_IMPACT - 0.05)
+	_press(arena, "light")
+	arena._advance_attack(0.05)
+	arena._advance_attack(L.SPEAR_FINISHER_IMPACT)
+	check(foe.phase == "stun", "Corte de ruptura: con la lanza interrumpe en la tercera estocada")
+	arena.run_upgrade = ""
 	arena.enemies[1].position = Vector2(850, 417)
 	arena.weapon = "sword"
 	arena.restart()

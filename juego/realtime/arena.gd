@@ -2525,7 +2525,7 @@ func _resolve_attack() -> void:
 		_alert_enemy(index, exploration)
 		if exploration:
 			quiet_time = 0.0
-		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and light_second and not attack_heavy and enemy.phase == "tell"
+		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and arma.light_combo_step == arma.breaking_step() and not attack_heavy and enemy.phase == "tell"
 		if (attack_heavy and (enemy.phase == "chase" or planted or _heavy_interrupts(enemy))) or cut_interrupts:
 			enemy.phase = "stun"
 			enemy.time = Upgrade.CUT_STUN if cut_interrupts else golpe.stun

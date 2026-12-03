@@ -71,6 +71,11 @@ func strike(heavy_effects: bool) -> Dictionary:
 	return golpe
 
 
+## Corte de ruptura sale con el remate: dos estocadas son demasiado rápidas para interrumpir.
+func breaking_step() -> int:
+	return 3
+
+
 ## El Viento alarga la estocada; no lanza el Corte de vendaval.
 func wind_cuts() -> bool:
 	return false
