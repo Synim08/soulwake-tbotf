@@ -18,11 +18,15 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var seeded := Store.fresh()
+	seeded.forge = true
+	seeded.mace = true
+	seeded.weapon = "mace"
+	store.write(seeded)
 	campaign = Campaign.instantiate()
 	campaign.store = store
 	root.add_child(campaign)
 	campaign.layout_rng.seed = 23047
-	campaign.mace_toggle.button_pressed = true
 	campaign.depart()
 	var route = campaign.route
 	var salida := ProjectSettings.globalize_path("res://../capturas/efectos/")
