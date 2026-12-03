@@ -1765,18 +1765,7 @@ func _arma() -> void:
 		return
 	vertices_arma.clear()
 	if float(vista.sword_length) > 0.0:
-		var mano := _mano(vista.sword_grip)
-		var dir: Vector2 = vista.sword_direction
-		if arena.is_mace():
-			_mazo(mano, dir, float(vista.sword_length) * 0.7)
-		else:
-			var cruz := mano + _en_suelo(dir, 4.0)
-			var punta := mano + _en_suelo(dir, float(vista.sword_length))
-			_cinta(cruz, punta, 6.0 if vista.sword_heavy else 5.0, Color("554435"))
-			_cinta(cruz + _en_suelo(dir, 2.0), punta, 3.0, Color("efe1b1") * Color(1.4, 1.4, 1.4))
-			var travesano := _en_suelo(dir.orthogonal(), 4.0)
-			_cinta(cruz - travesano, cruz + travesano, 2.5, Color("ad853f"))
-			_cinta(mano, cruz, 2.5, Color("43302a"))
+		arena.arma.draw_3d(self, _mano(vista.sword_grip), vista.sword_direction, vista)
 	if atacando:
 		_estela()
 	if vertices_arma.is_empty():
@@ -1788,27 +1777,13 @@ func _arma() -> void:
 	arma.surface_end()
 
 
-func _mazo(mano: Vector3, dir: Vector2, largo: float) -> void:
-	## Mango de madera y una cabeza gorda que brilla con la carga y tiembla en el límite.
-	var carga: float = arena.mace_charge() if arena.mace_charging else float(arena.mace_stored_charge)
-	var limite := clampf((float(arena.mace_charge_time) - arena.MACE_CHARGE_FULL) / arena.MACE_CHARGE_HOLD, 0.0, 1.0) if arena.mace_charging else 0.0
-	var t := Time.get_ticks_msec() / 1000.0
-	var temblor := Vector3(sin(t * 91.0), 0.0, cos(t * 77.0)) * limite * 3.0 * K
-	var punta := mano + _en_suelo(dir, largo) + temblor
-	_cinta(mano, punta, 4.0, Color("43302a"))
-	var lado := _en_suelo(dir.orthogonal(), 8.0)
-	var cabeza := punta - _en_suelo(dir, 4.0)
-	_cinta(cabeza - lado, cabeza + lado, 15.0, Color("281820"))  # borde de tinta
-	_cinta(cabeza - lado * 0.8, cabeza + lado * 0.8, 10.0, Color("6a5a52").lerp(Color("f3e6c4") * Color(1.6, 1.6, 1.6), carga))
-
-
 func _estela() -> void:
 	## La misma ventana y las mismas muestras que la estela 2D, pero como una pincelada de pincel
 	## seco que barre el filo en horizontal, a la altura de la mano.
-	var paso: int = arena.swing_step()
+	var paso: int = arena.arma.swing_step()
 	var transcurrido: float = arena.attack_duration - arena.attack_time
 	var rumbo: float = arena.attack_direction.angle()
-	var ventana: Dictionary = arena.sword_trail_window(paso, transcurrido)
+	var ventana: Dictionary = arena.arma.sword_trail_window(paso, transcurrido)
 	var opacidad := float(ventana.alpha)
 	var inicio := float(ventana.start)
 	var cabeza := float(ventana.end)
@@ -1816,11 +1791,11 @@ func _estela() -> void:
 		return
 	pincel.set_shader_parameter("pesado", 1.0 if arena.attack_heavy else 0.0)
 	var ancho := float(ventana.thick) * (2.8 if arena.attack_heavy else 2.2)
-	var segmentos: int = arena.TRAIL_SEGMENTS
+	var segmentos: int = arena.arma.TRAIL_SEGMENTS
 	estela.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in segmentos + 1:
 		var f := float(i) / float(segmentos)
-		var muestra: Dictionary = arena.sword_sample(paso, rumbo, lerpf(inicio, cabeza, f))
+		var muestra: Dictionary = arena.arma.sword_sample(paso, rumbo, lerpf(inicio, cabeza, f))
 		var mano := _mano(muestra.grip)
 		var largo := float(muestra.length)
 		var hacia: Vector2 = muestra.direction

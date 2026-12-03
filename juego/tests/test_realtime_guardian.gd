@@ -77,11 +77,11 @@ func _run() -> void:
 	_frames(1)
 	arena.player = boss.position - Vector2(49, 0)
 	arena.attack_direction = Vector2.RIGHT
-	arena.light_combo_step = 1
+	arena.arma.light_combo_step = 1
 	arena._resolve_attack()
 	_check(boss.phase == "tell", "El primer ligero deja el aviso en curso")
 	arena.player = boss.position - Vector2(49, 0)
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena._resolve_attack()
 	_check(boss.phase == "stun" and boss.time == Upgrade.CUT_STUN, "Corte de ruptura cancela el salto fuerte con el segundo ligero")
 
@@ -90,7 +90,7 @@ func _run() -> void:
 	_frames(1)
 	arena.player = boss.position - Vector2(49, 0)
 	arena.attack_direction = Vector2.RIGHT
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena._resolve_attack()
 	_check(boss.phase == "tell", "Sin la mejora, el segundo ligero no sustituye una esquiva o un pulso")
 	while boss.phase == "tell" and boss.time > arena.BOSS_LEAP_LOCK:

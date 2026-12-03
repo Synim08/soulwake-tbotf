@@ -260,7 +260,7 @@ func _run() -> void:
 	_check(route.zone == route.Zones.THRESHOLD and route._enemy_available(route.BOSS_INDEX), "Los dos mapas enlazan con el combate del guardián")
 	var boss: Dictionary = route.enemies[route.BOSS_INDEX]
 	route.attack_direction = Vector2.RIGHT
-	route.light_combo_step = 2
+	route.arma.light_combo_step = 2
 	boss.phase = "air"
 	route.player = boss.position - Vector2(50, 0)
 	route._resolve_attack()
@@ -693,7 +693,7 @@ func _test_altar() -> void:
 	route.player = boss.position - Vector2(56, 0)
 	route.attack_heavy = true
 	route._resolve_attack()
-	_check(boss.hp == old_hp - roundi(route.HEAVY_DAMAGE * 1.30) and not route.combat.pact_charged, "El siguiente pesado gana un 30 % de daño y consume Represalia")
+	_check(boss.hp == old_hp - roundi(route.arma.HEAVY_DAMAGE * 1.30) and not route.combat.pact_charged, "El siguiente pesado gana un 30 % de daño y consume Represalia")
 	route.guarding = true
 	route.aim = Vector2.RIGHT
 	route.combat.stamina = 100
@@ -766,7 +766,7 @@ func _test_new_upgrade_offers() -> void:
 	route.aim = Vector2.RIGHT
 	route._start_attack(false)
 	route._advance_attack(0.3)
-	_check(boss.hp == route.BOSS_HP - roundi(route.LIGHT_FIRST_DAMAGE * 1.5) and not route.upgrade_charged, "El siguiente ligero tras reanudar inflige un 50 % más de daño")
+	_check(boss.hp == route.BOSS_HP - roundi(route.arma.LIGHT_FIRST_DAMAGE * 1.5) and not route.upgrade_charged, "El siguiente ligero tras reanudar inflige un 50 % más de daño")
 	route.player = boss.position - Vector2(56, 0)
 	route._start_pulse()
 	route.aim = Vector2.LEFT
@@ -832,4 +832,4 @@ func _test_trial() -> void:
 	route.aim = Vector2.RIGHT
 	route._start_attack(false, true)
 	route._advance_attack(1.0)
-	_check(boss.hp == route.BOSS_HP - roundi(route.COMBO_SECOND_DAMAGE * 1.5) and route.upgrade_charged and not route.second_upgrade_charged, "El segundo ligero consume Eco y carga Impulso en el mismo golpe")
+	_check(boss.hp == route.BOSS_HP - roundi(route.arma.COMBO_SECOND_DAMAGE * 1.5) and route.upgrade_charged and not route.second_upgrade_charged, "El segundo ligero consume Eco y carga Impulso en el mismo golpe")

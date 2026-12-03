@@ -400,12 +400,12 @@ func _test_sentinel() -> void:
 	route.player = origin - Vector2(56, 0)
 	route.attack_direction = Vector2.RIGHT
 	route._resolve_attack()
-	_check(enemy.hp == base_hp - roundi(route.LIGHT_FIRST_DAMAGE * 0.5), "La guardia reduce el daño frontal.")
+	_check(enemy.hp == base_hp - roundi(route.arma.LIGHT_FIRST_DAMAGE * 0.5), "La guardia reduce el daño frontal.")
 	enemy.hp = base_hp
 	route.player = origin + Vector2(0, 56)
 	route.attack_direction = Vector2.UP
 	route._resolve_attack()
-	_check(enemy.hp == base_hp - route.LIGHT_FIRST_DAMAGE, "Fuera de la cara frontal se aplica el daño normal.")
+	_check(enemy.hp == base_hp - route.arma.LIGHT_FIRST_DAMAGE, "Fuera de la cara frontal se aplica el daño normal.")
 	enemy.hp = base_hp
 	route.player = origin - Vector2(64, 0)
 	enemy.phase = "chase"
@@ -432,7 +432,7 @@ func _test_sentinel() -> void:
 	route.player = origin - Vector2(56, 0)
 	route.attack_direction = Vector2.RIGHT
 	route._resolve_attack()
-	_check(enemy.hp == base_hp - route.LIGHT_FIRST_DAMAGE, "La apertura deja responder de frente con daño completo.")
+	_check(enemy.hp == base_hp - route.arma.LIGHT_FIRST_DAMAGE, "La apertura deja responder de frente con daño completo.")
 	route.player = origin - Vector2(64, 0)
 	route.aim = Vector2.RIGHT
 	route.guarding = true
@@ -460,7 +460,7 @@ func _test_sentinel() -> void:
 	var hp_after_pulse: int = enemy.hp
 	route.attack_direction = Vector2.RIGHT
 	route._resolve_attack()
-	_check(enemy.hp == hp_after_pulse - route.LIGHT_FIRST_DAMAGE, "El flanco abierto por R recibe daño completo desde el frente.")
+	_check(enemy.hp == hp_after_pulse - route.arma.LIGHT_FIRST_DAMAGE, "El flanco abierto por R recibe daño completo desde el frente.")
 
 func _test_ram() -> void:
 	if not _walk_to_guardian():

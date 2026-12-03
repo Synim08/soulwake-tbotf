@@ -1,4 +1,5 @@
 extends SceneTree
+const Mazo = preload("res://realtime/armas/mazo.gd")
 
 const Arena = preload("res://realtime/arena.tscn")
 const Store = preload("res://realtime/run_store.gd")
@@ -145,7 +146,7 @@ func run() -> void:
 	check(arena.enemies[0].phase == "tell" and arena.enemies[0].hp == 36, "A light hit does not interrupt the warning")
 	arena.attack_heavy = true
 	arena._resolve_attack()
-	check(arena.enemies[0].phase == "stun" and arena.enemies[0].time == arena.HEAVY_STUN and arena.enemies[0].hp == 36 - arena.HEAVY_DAMAGE, "A heavy hit interrupts the warning and stuns the slime")
+	check(arena.enemies[0].phase == "stun" and arena.enemies[0].time == arena.HEAVY_STUN and arena.enemies[0].hp == 36 - arena.arma.HEAVY_DAMAGE, "A heavy hit interrupts the warning and stuns the slime")
 	arena.enemies[0].phase = "air"
 	arena.enemies[0].hp = 48
 	arena._resolve_attack()
@@ -255,31 +256,31 @@ func run() -> void:
 	arena.enemies[0].position = Vector2(295,410)
 	arena.enemies[1].position = Vector2(850,417)
 	arena.combat.potions = 0
-	check(arena._start_attack(false) and arena.light_combo_step == 1 and is_equal_approx(arena.combat.stamina, 75.0), "First light hit costs 25 stamina and starts the combo")
+	check(arena._start_attack(false) and arena.arma.light_combo_step == 1 and is_equal_approx(arena.combat.stamina, 75.0), "First light hit costs 25 stamina and starts the combo")
 	arena.pending_attack = "light"
 	arena.pending_time = arena.INPUT_BUFFER
 	arena._buffered_attack_step(0.02)
-	check(not arena.combo_queued and arena.pending_attack == "light", "An early second press waits in the existing input buffer")
+	check(not arena.arma.combo_queued and arena.pending_attack == "light", "An early second press waits in the existing input buffer")
 	arena._advance_attack(0.11)
 	check(arena.enemies[0].hp == 36 and arena.combat.charge == 1, "First light swing deals 12 damage and one potion charge")
 	arena._buffered_attack_step(0.01)
-	check(arena.combo_queued and arena.pending_attack.is_empty(), "The second press is captured inside the combo window")
+	check(arena.arma.combo_queued and arena.pending_attack.is_empty(), "The second press is captured inside the combo window")
 	arena._advance_attack(0.18)
-	check(arena.light_combo_step == 2 and is_equal_approx(arena.attack_time, arena.COMBO_SECOND_DURATION) and is_equal_approx(arena.combat.stamina, 50.0), "Queued second swing starts after first, costing a further 25 stamina")
-	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	check(arena.arma.light_combo_step == 2 and is_equal_approx(arena.attack_time, arena.arma.COMBO_SECOND_DURATION) and is_equal_approx(arena.combat.stamina, 50.0), "Queued second swing starts after first, costing a further 25 stamina")
+	arena._advance_attack(arena.arma.COMBO_SECOND_IMPACT)
 	check(arena.enemies[0].hp == 21 and arena.combat.charge == 2, "Second light swing deals 15 damage and independently charges the potion")
 	arena.pending_attack = "light"
 	arena.pending_time = arena.INPUT_BUFFER
 	arena._buffered_attack_step(0.01)
-	check(arena.pending_attack.is_empty() and not arena.combo_queued, "Pressing light during the second swing cannot queue a third")
-	arena._advance_attack(arena.COMBO_SECOND_DURATION)
-	check(arena.attack_time == 0.0 and arena.light_combo_step == 0 and is_equal_approx(arena.combat.stamina, 50.0), "The two-hit combo ends without a free or automatic third strike")
+	check(arena.pending_attack.is_empty() and not arena.arma.combo_queued, "Pressing light during the second swing cannot queue a third")
+	arena._advance_attack(arena.arma.COMBO_SECOND_DURATION)
+	check(arena.attack_time == 0.0 and arena.arma.light_combo_step == 0 and is_equal_approx(arena.combat.stamina, 50.0), "The two-hit combo ends without a free or automatic third strike")
 
 	arena.restart()
 	arena.set_physics_process(false)
 	check(arena._start_attack(false), "A single light attack starts without needing a second input")
 	arena._advance_attack(0.28)
-	check(arena.attack_time == 0.0 and arena.light_combo_step == 0 and is_equal_approx(arena.combat.stamina, 75.0), "Single light swings remain available without chaining")
+	check(arena.attack_time == 0.0 and arena.arma.light_combo_step == 0 and is_equal_approx(arena.combat.stamina, 75.0), "Single light swings remain available without chaining")
 
 	arena.restart()
 	arena.set_physics_process(false)
@@ -290,115 +291,115 @@ func run() -> void:
 	arena.pending_time = arena.INPUT_BUFFER
 	arena._buffered_attack_step(0.01)
 	arena._advance_attack(0.18)
-	check(arena.light_combo_step == 0 and arena.attack_time == 0.0 and is_equal_approx(arena.combat.stamina, 20.0), "Second swing is cancelled without charging stamina if only 20 remain")
+	check(arena.arma.light_combo_step == 0 and arena.attack_time == 0.0 and is_equal_approx(arena.combat.stamina, 20.0), "Second swing is cancelled without charging stamina if only 20 remain")
 
 	arena.restart()
 	arena.set_physics_process(false)
-	check(arena._start_attack(true) and arena.light_combo_step == 0 and is_equal_approx(arena.attack_duration, 0.69) and is_equal_approx(arena.combat.stamina, 50.0), "Heavy attack timing and stamina remain unchanged and it is not a light combo")
+	check(arena._start_attack(true) and arena.arma.light_combo_step == 0 and is_equal_approx(arena.attack_duration, 0.69) and is_equal_approx(arena.combat.stamina, 50.0), "Heavy attack timing and stamina remain unchanged and it is not a light combo")
 
 	# Opción 3: gestos de apertura y cierre para el combo.
 	# El primero tiene un arco y una zona de impacto más compactos;
 	# el segundo invierte el barrido. Las dos acciones mantienen su gasto.
-	var first_ready: Dictionary = arena._light_swing_pose(0.0, 1)
-	var first_impact: Dictionary = arena._light_swing_pose(0.095, 1)
-	var first_recovery: Dictionary = arena._light_swing_pose(0.25, 1)
-	var second_ready: Dictionary = arena._light_swing_pose(0.0, 2)
-	var second_impact: Dictionary = arena._light_swing_pose(arena.COMBO_SECOND_IMPACT, 2)
-	var second_recovery: Dictionary = arena._light_swing_pose(0.33, 2)
+	var first_ready: Dictionary = arena.arma._light_swing_pose(0.0, 1)
+	var first_impact: Dictionary = arena.arma._light_swing_pose(0.095, 1)
+	var first_recovery: Dictionary = arena.arma._light_swing_pose(0.25, 1)
+	var second_ready: Dictionary = arena.arma._light_swing_pose(0.0, 2)
+	var second_impact: Dictionary = arena.arma._light_swing_pose(arena.arma.COMBO_SECOND_IMPACT, 2)
+	var second_recovery: Dictionary = arena.arma._light_swing_pose(0.33, 2)
 	check(first_ready.alpha == 0.0 and second_ready.alpha == 0.0, "Both light attacks begin with a windup, without a premature swipe")
 	check(first_impact.alpha > 0.0 and second_impact.alpha > 0.0, "Both light hits show a swipe at their existing impact timings")
 	check(first_recovery.alpha == 0.0 and second_recovery.alpha == 0.0, "Swipe trails disappear during the recovery of both hits")
 	check(first_impact.radius < second_impact.radius and first_impact.width < second_impact.width, "The second light hit has a wider and bolder visual sweep")
 	check(first_impact.arc_from < first_impact.arc_to and second_impact.arc_from > second_impact.arc_to, "The second sweep reverses the first swing direction")
-	var first_late_recovery: Dictionary = arena._light_swing_pose(0.27, 1)
+	var first_late_recovery: Dictionary = arena.arma._light_swing_pose(0.27, 1)
 	check(absf(float(first_late_recovery.blade_offset) - float(second_ready.blade_offset)) <= 0.05, "The first hit's recovery leads naturally into the second hit's windup")
 
 	# Opción 4 (técnica): el arma y el cuerpo salen de reposo y regresan
 	# con interpolación suave y sin variar el instante de contacto.
-	var first_end: Dictionary = arena._light_swing_pose(0.28, 1)
-	var second_end: Dictionary = arena._light_swing_pose(arena.COMBO_SECOND_DURATION, 2)
-	var first_preparing: Dictionary = arena._light_swing_pose(0.02, 1)
-	var first_swinging: Dictionary = arena._light_swing_pose(0.07, 1)
-	var first_early_recovery: Dictionary = arena._light_swing_pose(0.17, 1)
+	var first_end: Dictionary = arena.arma._light_swing_pose(0.28, 1)
+	var second_end: Dictionary = arena.arma._light_swing_pose(arena.arma.COMBO_SECOND_DURATION, 2)
+	var first_preparing: Dictionary = arena.arma._light_swing_pose(0.02, 1)
+	var first_swinging: Dictionary = arena.arma._light_swing_pose(0.07, 1)
+	var first_early_recovery: Dictionary = arena.arma._light_swing_pose(0.17, 1)
 	check(first_ready.phase == "preparation" and first_swinging.phase == "swing" and first_recovery.phase == "recovery", "The first light animation has distinct preparation, swing and recovery phases")
 	check(first_preparing.alpha == 0.0 and first_early_recovery.alpha > 0.0, "No anticipation trail; the swipe fades gradually after contact")
 	check(first_ready.extension == 0.0 and first_end.extension == 0.0 and second_ready.extension == 0.0 and second_end.extension == 0.0, "Both light swings join the idle weapon without a sudden change in length")
 	check(is_equal_approx(float(first_end.blade_offset), float(second_ready.blade_offset)) and is_equal_approx(float(second_end.blade_offset), 0.0), "The first swing ends exactly where the second begins, and the finisher returns to neutral")
 	check(is_equal_approx(float(first_end.body_lean), 0.0) and is_equal_approx(float(second_end.body_lean), 0.0) and float(first_impact.body_lean) > -1.2, "Body anticipation settles back to the unchanged collision centre")
-	check(arena.LIGHT_FIRST_PREPARATION < 0.095 and arena.LIGHT_SECOND_PREPARATION < arena.COMBO_SECOND_IMPACT, "Both quick preparations finish before the original hit timings")
-	check(arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME < 0.28 and arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME < arena.COMBO_SECOND_DURATION, "Both light attacks retain a real, controlled recovery")
+	check(arena.arma.LIGHT_FIRST_PREPARATION < 0.095 and arena.arma.LIGHT_SECOND_PREPARATION < arena.arma.COMBO_SECOND_IMPACT, "Both quick preparations finish before the original hit timings")
+	check(arena.arma.LIGHT_FIRST_PREPARATION + arena.arma.LIGHT_FIRST_SWEEP_TIME < 0.28 and arena.arma.LIGHT_SECOND_PREPARATION + arena.arma.LIGHT_SECOND_SWEEP_TIME < arena.arma.COMBO_SECOND_DURATION, "Both light attacks retain a real, controlled recovery")
 
 	# 0.1.10: colas que siguen el movimiento del arma, con desvanecimiento
 	# tras el barrido y una estela más amplia para el ataque pesado.
-	var first_before: Dictionary = arena._trail_window(0.02, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
-	var first_during: Dictionary = arena._trail_window(0.095, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
-	var first_after: Dictionary = arena._trail_window(0.185, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
-	var first_gone: Dictionary = arena._trail_window(0.25, arena.LIGHT_FIRST_PREPARATION, arena.LIGHT_FIRST_SWEEP_TIME, arena.TRAIL_FIRST_HISTORY, arena.TRAIL_FIRST_FADE)
+	var first_before: Dictionary = arena.arma._trail_window(0.02, arena.arma.LIGHT_FIRST_PREPARATION, arena.arma.LIGHT_FIRST_SWEEP_TIME, arena.arma.TRAIL_FIRST_HISTORY, arena.arma.TRAIL_FIRST_FADE)
+	var first_during: Dictionary = arena.arma._trail_window(0.095, arena.arma.LIGHT_FIRST_PREPARATION, arena.arma.LIGHT_FIRST_SWEEP_TIME, arena.arma.TRAIL_FIRST_HISTORY, arena.arma.TRAIL_FIRST_FADE)
+	var first_after: Dictionary = arena.arma._trail_window(0.185, arena.arma.LIGHT_FIRST_PREPARATION, arena.arma.LIGHT_FIRST_SWEEP_TIME, arena.arma.TRAIL_FIRST_HISTORY, arena.arma.TRAIL_FIRST_FADE)
+	var first_gone: Dictionary = arena.arma._trail_window(0.25, arena.arma.LIGHT_FIRST_PREPARATION, arena.arma.LIGHT_FIRST_SWEEP_TIME, arena.arma.TRAIL_FIRST_HISTORY, arena.arma.TRAIL_FIRST_FADE)
 	check(first_before.alpha == 0.0 and first_before.start == first_before.end, "First light has no sword trail during windup")
 	check(first_during.alpha > 0.0 and first_during.end > first_during.start, "First sword trail is visible only once the weapon has started swinging")
 	check(first_after.alpha > 0.0 and first_after.alpha < first_during.alpha, "First trail begins fading in recovery")
-	check(is_equal_approx(float(first_after.end), arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME), "Recovering sword does not drag the old trail into new angles")
+	check(is_equal_approx(float(first_after.end), arena.arma.LIGHT_FIRST_PREPARATION + arena.arma.LIGHT_FIRST_SWEEP_TIME), "Recovering sword does not drag the old trail into new angles")
 	check(first_gone.alpha == 0.0, "The first trail is fully gone before the first light attack ends")
 
-	var second_during: Dictionary = arena._trail_window(0.11, arena.LIGHT_SECOND_PREPARATION, arena.LIGHT_SECOND_SWEEP_TIME, arena.TRAIL_SECOND_HISTORY, arena.TRAIL_SECOND_FADE)
-	var second_gone: Dictionary = arena._trail_window(0.33, arena.LIGHT_SECOND_PREPARATION, arena.LIGHT_SECOND_SWEEP_TIME, arena.TRAIL_SECOND_HISTORY, arena.TRAIL_SECOND_FADE)
+	var second_during: Dictionary = arena.arma._trail_window(0.11, arena.arma.LIGHT_SECOND_PREPARATION, arena.arma.LIGHT_SECOND_SWEEP_TIME, arena.arma.TRAIL_SECOND_HISTORY, arena.arma.TRAIL_SECOND_FADE)
+	var second_gone: Dictionary = arena.arma._trail_window(0.33, arena.arma.LIGHT_SECOND_PREPARATION, arena.arma.LIGHT_SECOND_SWEEP_TIME, arena.arma.TRAIL_SECOND_HISTORY, arena.arma.TRAIL_SECOND_FADE)
 	check(second_during.alpha > 0.0 and second_gone.alpha == 0.0, "Second light has a visible and self-fading trail")
-	check(arena.TRAIL_FIRST_HISTORY < arena.TRAIL_SECOND_HISTORY and arena.TRAIL_SECOND_HISTORY < arena.TRAIL_HEAVY_HISTORY, "Tail length increases from first to second to heavy")
-	check(arena.TRAIL_FIRST_FADE < arena.TRAIL_SECOND_FADE and arena.TRAIL_SECOND_FADE < arena.TRAIL_HEAVY_FADE, "Heavy trail remains visible longest")
+	check(arena.arma.TRAIL_FIRST_HISTORY < arena.arma.TRAIL_SECOND_HISTORY and arena.arma.TRAIL_SECOND_HISTORY < arena.arma.TRAIL_HEAVY_HISTORY, "Tail length increases from first to second to heavy")
+	check(arena.arma.TRAIL_FIRST_FADE < arena.arma.TRAIL_SECOND_FADE and arena.arma.TRAIL_SECOND_FADE < arena.arma.TRAIL_HEAVY_FADE, "Heavy trail remains visible longest")
 
-	var heavy_ready: Dictionary = arena._heavy_swing_pose(0.0)
-	var heavy_windup: Dictionary = arena._heavy_swing_pose(0.12)
-	var heavy_impact: Dictionary = arena._heavy_swing_pose(0.32)
-	var heavy_finish: Dictionary = arena._heavy_swing_pose(0.69)
-	var heavy_tail: Dictionary = arena._trail_window(0.49, arena.HEAVY_PREPARATION, arena.HEAVY_SWEEP_TIME, arena.TRAIL_HEAVY_HISTORY, arena.TRAIL_HEAVY_FADE)
-	var heavy_gone: Dictionary = arena._trail_window(0.61, arena.HEAVY_PREPARATION, arena.HEAVY_SWEEP_TIME, arena.TRAIL_HEAVY_HISTORY, arena.TRAIL_HEAVY_FADE)
+	var heavy_ready: Dictionary = arena.arma._heavy_swing_pose(0.0)
+	var heavy_windup: Dictionary = arena.arma._heavy_swing_pose(0.12)
+	var heavy_impact: Dictionary = arena.arma._heavy_swing_pose(0.32)
+	var heavy_finish: Dictionary = arena.arma._heavy_swing_pose(0.69)
+	var heavy_tail: Dictionary = arena.arma._trail_window(0.49, arena.arma.HEAVY_PREPARATION, arena.arma.HEAVY_SWEEP_TIME, arena.arma.TRAIL_HEAVY_HISTORY, arena.arma.TRAIL_HEAVY_FADE)
+	var heavy_gone: Dictionary = arena.arma._trail_window(0.61, arena.arma.HEAVY_PREPARATION, arena.arma.HEAVY_SWEEP_TIME, arena.arma.TRAIL_HEAVY_HISTORY, arena.arma.TRAIL_HEAVY_FADE)
 	check(heavy_ready.phase == "preparation" and heavy_ready.alpha == 0.0 and heavy_ready.extension == 0.0, "Heavy starts in the idle pose without premature trail")
 	check(heavy_windup.phase == "preparation" and heavy_windup.alpha == 0.0 and heavy_windup.extension > 0.0, "Heavy sword prepares while the trail remains hidden")
 	check(heavy_impact.phase == "swing" and heavy_impact.alpha > 0.0, "Heavy sword is sweeping at its unchanged 320 ms hit timing")
 	check(heavy_finish.phase == "recovery" and heavy_finish.alpha == 0.0 and is_equal_approx(float(heavy_finish.extension), 0.0) and is_equal_approx(float(heavy_finish.blade_offset), 0.0), "Heavy returns to the exact neutral weapon pose")
 	check(heavy_tail.alpha > 0.0 and heavy_tail.alpha < 1.0 and heavy_gone.alpha == 0.0, "Heavy trail persists into recovery but fades completely")
-	check(arena.HEAVY_PREPARATION < 0.32 and arena.HEAVY_PREPARATION + arena.HEAVY_SWEEP_TIME > 0.32, "Heavy damage moment remains inside its moving sword swing")
-	check(arena.HEAVY_VISUAL_RADIUS > arena.LIGHT_SECOND_SWEEP_RADIUS, "Heavy trail is larger than either light trail")
+	check(arena.arma.HEAVY_PREPARATION < 0.32 and arena.arma.HEAVY_PREPARATION + arena.arma.HEAVY_SWEEP_TIME > 0.32, "Heavy damage moment remains inside its moving sword swing")
+	check(arena.arma.HEAVY_VISUAL_RADIUS > arena.arma.LIGHT_SECOND_SWEEP_RADIUS, "Heavy trail is larger than either light trail")
 
-	var first_head_early: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_FIRST_PREPARATION + 0.012, 1)
-	var first_head_late: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_FIRST_PREPARATION + 0.085, 1)
-	var second_head_early: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_SECOND_PREPARATION + 0.012, 2)
-	var second_head_late: Vector2 = arena._trail_point(Vector2.ZERO, 0.0, arena.LIGHT_SECOND_PREPARATION + 0.085, 2)
+	var first_head_early: Vector2 = arena.arma._trail_point(Vector2.ZERO, 0.0, arena.arma.LIGHT_FIRST_PREPARATION + 0.012, 1)
+	var first_head_late: Vector2 = arena.arma._trail_point(Vector2.ZERO, 0.0, arena.arma.LIGHT_FIRST_PREPARATION + 0.085, 1)
+	var second_head_early: Vector2 = arena.arma._trail_point(Vector2.ZERO, 0.0, arena.arma.LIGHT_SECOND_PREPARATION + 0.012, 2)
+	var second_head_late: Vector2 = arena.arma._trail_point(Vector2.ZERO, 0.0, arena.arma.LIGHT_SECOND_PREPARATION + 0.085, 2)
 	check(first_head_early.y < first_head_late.y and second_head_early.y > second_head_late.y, "Light trails follow opposing sword directions, not static full arcs")
 	check(first_head_early.distance_to(first_head_late) > 5.0 and second_head_early.distance_to(second_head_late) > 5.0, "Sword trail geometry advances with attack animation")
 
 	# 0.1.11: opción 2, impulso del cuerpo sin desplazamiento del jugador.
-	var first_prepared: Dictionary = arena._light_swing_pose(arena.LIGHT_FIRST_PREPARATION, 1)
-	var second_prepared: Dictionary = arena._light_swing_pose(arena.LIGHT_SECOND_PREPARATION, 2)
-	var first_swing_finish: Dictionary = arena._light_swing_pose(arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME, 1)
-	var second_swing_finish: Dictionary = arena._light_swing_pose(arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME, 2)
+	var first_prepared: Dictionary = arena.arma._light_swing_pose(arena.arma.LIGHT_FIRST_PREPARATION, 1)
+	var second_prepared: Dictionary = arena.arma._light_swing_pose(arena.arma.LIGHT_SECOND_PREPARATION, 2)
+	var first_swing_finish: Dictionary = arena.arma._light_swing_pose(arena.arma.LIGHT_FIRST_PREPARATION + arena.arma.LIGHT_FIRST_SWEEP_TIME, 1)
+	var second_swing_finish: Dictionary = arena.arma._light_swing_pose(arena.arma.LIGHT_SECOND_PREPARATION + arena.arma.LIGHT_SECOND_SWEEP_TIME, 2)
 	check(is_equal_approx(float(first_ready.body_lean), 0.0) and is_equal_approx(float(second_ready.body_lean), 0.0), "Both light moves start from the same neutral body position")
-	check(is_equal_approx(float(first_prepared.body_lean), -arena.LIGHT_BODY_BACKSWING) and is_equal_approx(float(second_prepared.body_lean), -arena.LIGHT_BODY_BACKSWING), "Both preparations lean back before pushing forward")
+	check(is_equal_approx(float(first_prepared.body_lean), -arena.arma.LIGHT_BODY_BACKSWING) and is_equal_approx(float(second_prepared.body_lean), -arena.arma.LIGHT_BODY_BACKSWING), "Both preparations lean back before pushing forward")
 	check(float(first_impact.body_lean) > 0.0 and float(second_impact.body_lean) > 0.0, "The body commits forward during the original hit moments")
-	check(is_equal_approx(float(first_swing_finish.body_lean), arena.LIGHT_FIRST_BODY_PUSH), "First hit gains a visible but contained five-pixel impulse")
-	check(is_equal_approx(float(second_swing_finish.body_lean), arena.LIGHT_SECOND_BODY_PUSH) and float(second_swing_finish.body_lean) > float(first_swing_finish.body_lean), "Second hit has a stronger body impulse")
+	check(is_equal_approx(float(first_swing_finish.body_lean), arena.arma.LIGHT_FIRST_BODY_PUSH), "First hit gains a visible but contained five-pixel impulse")
+	check(is_equal_approx(float(second_swing_finish.body_lean), arena.arma.LIGHT_SECOND_BODY_PUSH) and float(second_swing_finish.body_lean) > float(first_swing_finish.body_lean), "Second hit has a stronger body impulse")
 	check(is_equal_approx(float(first_end.body_lean), 0.0) and is_equal_approx(float(second_end.body_lean), 0.0), "Both hits return exactly to the same idle body position")
 	check(is_equal_approx(float(first_ready.torso_twist), 0.0) and is_equal_approx(float(second_ready.torso_twist), 0.0) and is_equal_approx(float(first_end.torso_twist), 0.0) and is_equal_approx(float(second_end.torso_twist), 0.0), "Torso turn begins and ends at neutral")
 	check(float(first_swing_finish.torso_twist) > 0.0 and float(second_swing_finish.torso_twist) < 0.0, "Shoulders alternate direction between opening cut and return sweep")
 	check(float(first_prepared.body_dip) > 0.0 and float(first_swing_finish.body_dip) < 0.0, "Small compression before the cut is released during the strike")
 	check(is_equal_approx(float(first_prepared.foot_lag), 0.0) and float(first_swing_finish.foot_lag) > 0.0 and float(second_swing_finish.foot_lag) > float(first_swing_finish.foot_lag), "Feet stay planted during preparation and then lag the moving torso")
 	check(float(first_swing_finish.foot_lag) < float(first_swing_finish.body_lean) and float(second_swing_finish.foot_lag) < float(second_swing_finish.body_lean), "Feet support the motion without following the sprite rigidly")
-	var first_torso: Vector2 = arena._light_sprite_row_offset(first_swing_finish, Vector2.RIGHT, 10)
-	var second_torso: Vector2 = arena._light_sprite_row_offset(second_swing_finish, Vector2.RIGHT, 10)
+	var first_torso: Vector2 = arena.arma._light_sprite_row_offset(first_swing_finish, Vector2.RIGHT, 10)
+	var second_torso: Vector2 = arena.arma._light_sprite_row_offset(second_swing_finish, Vector2.RIGHT, 10)
 	check(first_torso.y > 0.0 and second_torso.y < 0.0, "The two cuts show opposite lateral shoulder motion in sprite rows")
-	var foot_right: Vector2 = arena._light_sprite_row_offset(second_swing_finish, Vector2.RIGHT, 16)
-	var foot_up: Vector2 = arena._light_sprite_row_offset(second_swing_finish, Vector2.UP, 16)
+	var foot_right: Vector2 = arena.arma._light_sprite_row_offset(second_swing_finish, Vector2.RIGHT, 16)
+	var foot_up: Vector2 = arena.arma._light_sprite_row_offset(second_swing_finish, Vector2.UP, 16)
 	check(foot_right.x < 0.0 and is_zero_approx(foot_right.y) and foot_up.y > 0.0 and is_zero_approx(foot_up.x), "Foot anchoring works for horizontal and vertical facing")
-	check(arena._light_weapon_offset(first_ready, Vector2.RIGHT) == Vector2.ZERO and arena._light_weapon_offset(first_end, Vector2.RIGHT) == Vector2.ZERO, "Hand and sword connect seamlessly to idle at both ends")
-	var sample_time: float = arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME
-	var sample_pose: Dictionary = arena._light_swing_pose(sample_time, 2)
-	var grip: Vector2 = arena.CaelanVisual.grip_offset("light_second", Vector2.RIGHT, sample_time / arena.COMBO_SECOND_DURATION)
-	var expected_tip: Vector2 = grip + Vector2.from_angle(float(sample_pose.blade_offset)) * arena._blade_length(2, float(sample_pose.extension))
-	check(arena._trail_point(Vector2.ZERO, 0.0, sample_time, 2).distance_to(expected_tip) < 0.001, "The sword trail starts from the matching full-body frame's grip")
+	check(arena.arma._light_weapon_offset(first_ready, Vector2.RIGHT) == Vector2.ZERO and arena.arma._light_weapon_offset(first_end, Vector2.RIGHT) == Vector2.ZERO, "Hand and sword connect seamlessly to idle at both ends")
+	var sample_time: float = arena.arma.LIGHT_SECOND_PREPARATION + arena.arma.LIGHT_SECOND_SWEEP_TIME
+	var sample_pose: Dictionary = arena.arma._light_swing_pose(sample_time, 2)
+	var grip: Vector2 = arena.CaelanVisual.grip_offset("light_second", Vector2.RIGHT, sample_time / arena.arma.COMBO_SECOND_DURATION)
+	var expected_tip: Vector2 = grip + Vector2.from_angle(float(sample_pose.blade_offset)) * arena.arma._blade_length(2, float(sample_pose.extension))
+	check(arena.arma._trail_point(Vector2.ZERO, 0.0, sample_time, 2).distance_to(expected_tip) < 0.001, "The sword trail starts from the matching full-body frame's grip")
 	var player_before_poses: Vector2 = arena.player
-	arena._light_swing_pose(0.095, 1)
-	arena._light_sprite_row_offset(second_swing_finish, Vector2.UP, 12)
-	var heavy_pose: Dictionary = arena._heavy_swing_pose(0.32)
+	arena.arma._light_swing_pose(0.095, 1)
+	arena.arma._light_sprite_row_offset(second_swing_finish, Vector2.UP, 12)
+	var heavy_pose: Dictionary = arena.arma._heavy_swing_pose(0.32)
 	check(arena.player == player_before_poses and not is_zero_approx(float(heavy_pose.body_lean)), "The heavy attack can lean visually without the pose moving the player")
 
 	# Animación del impacto: freno, destello y retroceso según el peso del ataque.
@@ -449,12 +450,12 @@ func run() -> void:
 	arena.combat.tick(arena.Combat.POTION_DRINK_TIME)
 	check(not arena.combat.is_drinking() and arena.combat.hp == 28 and arena.combat.potions == 1, "Potion completes after 450 ms and heals 35 percent of max HP")
 	# Lo que se ve es lo que golpea: los arcos se derivan de la zona real de impacto
-	var first_swing_end: Dictionary = arena._light_swing_pose(arena.LIGHT_FIRST_PREPARATION + arena.LIGHT_FIRST_SWEEP_TIME, 1)
-	var second_swing_end: Dictionary = arena._light_swing_pose(arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME, 2)
-	check(is_equal_approx(absf(float(first_swing_end.arc_to)), acos(arena.LIGHT_FIRST_AIM_THRESHOLD)) and is_equal_approx(absf(float(second_swing_end.arc_to)), acos(arena.LIGHT_SECOND_AIM_THRESHOLD)), "Each light sweep ends exactly at the edge of its real hit cone")
-	check(arena.LIGHT_FIRST_REACH - arena.LIGHT_FIRST_SWEEP_RADIUS <= 6.0 and arena.LIGHT_SECOND_REACH - arena.LIGHT_SECOND_SWEEP_RADIUS <= 6.0, "The drawn arcs reach as far as the attacks actually do")
-	check(arena.LIGHT_FIRST_AIM_THRESHOLD > arena.LIGHT_SECOND_AIM_THRESHOLD, "The first light has a narrower real hit cone than the second")
-	check(arena.LIGHT_FIRST_REACH < arena.LIGHT_SECOND_REACH and first_swing_end.radius < second_swing_end.radius, "The first light has a shorter real hit reach and visual trail")
+	var first_swing_end: Dictionary = arena.arma._light_swing_pose(arena.arma.LIGHT_FIRST_PREPARATION + arena.arma.LIGHT_FIRST_SWEEP_TIME, 1)
+	var second_swing_end: Dictionary = arena.arma._light_swing_pose(arena.arma.LIGHT_SECOND_PREPARATION + arena.arma.LIGHT_SECOND_SWEEP_TIME, 2)
+	check(is_equal_approx(absf(float(first_swing_end.arc_to)), acos(arena.arma.LIGHT_FIRST_AIM_THRESHOLD)) and is_equal_approx(absf(float(second_swing_end.arc_to)), acos(arena.arma.LIGHT_SECOND_AIM_THRESHOLD)), "Each light sweep ends exactly at the edge of its real hit cone")
+	check(arena.arma.LIGHT_FIRST_REACH - arena.arma.LIGHT_FIRST_SWEEP_RADIUS <= 6.0 and arena.arma.LIGHT_SECOND_REACH - arena.arma.LIGHT_SECOND_SWEEP_RADIUS <= 6.0, "The drawn arcs reach as far as the attacks actually do")
+	check(arena.arma.LIGHT_FIRST_AIM_THRESHOLD > arena.arma.LIGHT_SECOND_AIM_THRESHOLD, "The first light has a narrower real hit cone than the second")
+	check(arena.arma.LIGHT_FIRST_REACH < arena.arma.LIGHT_SECOND_REACH and first_swing_end.radius < second_swing_end.radius, "The first light has a shorter real hit reach and visual trail")
 	check(absf(float(first_swing_end.arc_to)) < absf(float(second_swing_end.arc_to)), "The first visual sweep has a smaller angular range")
 	# Un slime en el ángulo lateral del segundo golpe no debe recibir el primero.
 	arena.restart()
@@ -464,12 +465,12 @@ func run() -> void:
 	arena.attack_heavy = false
 	arena.enemies[0].position = arena.player + Vector2.from_angle(deg_to_rad(50.0)) * 75.0
 	arena.enemies[1].position = Vector2(850, 417)
-	arena.light_combo_step = 1
+	arena.arma.light_combo_step = 1
 	arena._resolve_attack()
 	check(arena.enemies[0].hp == 48, "The opening slash misses a slime at 50 degrees")
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena._resolve_attack()
-	check(arena.enemies[0].hp == 48 - arena.COMBO_SECOND_DAMAGE, "The second sweep hits that slime at 50 degrees")
+	check(arena.enemies[0].hp == 48 - arena.arma.COMBO_SECOND_DAMAGE, "The second sweep hits that slime at 50 degrees")
 	# Lo mismo para el alcance: a 83 px solo conecta el segundo golpe.
 	arena.restart()
 	arena.set_physics_process(false)
@@ -478,41 +479,41 @@ func run() -> void:
 	arena.attack_heavy = false
 	arena.enemies[0].position = arena.player + Vector2.RIGHT * 83.0
 	arena.enemies[1].position = Vector2(850, 417)
-	arena.light_combo_step = 1
+	arena.arma.light_combo_step = 1
 	arena._resolve_attack()
 	check(arena.enemies[0].hp == 48, "The opening slash cannot hit beyond its shorter reach")
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena._resolve_attack()
-	check(arena.enemies[0].hp == 48 - arena.COMBO_SECOND_DAMAGE, "The wider second slash hits at the same distance")
+	check(arena.enemies[0].hp == 48 - arena.arma.COMBO_SECOND_DAMAGE, "The wider second slash hits at the same distance")
 	arena.restart()
 	arena.set_physics_process(false)
 	arena.player = Vector2(240,410)
 	arena.attack_direction = Vector2.RIGHT
 	arena.attack_heavy = false
-	arena.light_combo_step = 1
-	arena.enemies[0].position = Vector2(240.0 + arena.LIGHT_FIRST_REACH + arena.ENEMY_RADIUS - 1.0, 410)
+	arena.arma.light_combo_step = 1
+	arena.enemies[0].position = Vector2(240.0 + arena.arma.LIGHT_FIRST_REACH + arena.ENEMY_RADIUS - 1.0, 410)
 	arena._resolve_attack()
-	check(arena.enemies[0].hp == 48 - arena.LIGHT_FIRST_DAMAGE, "A slime at the very edge of the first light sweep is hit")
-	arena.enemies[0].position = Vector2(240.0 + arena.LIGHT_FIRST_REACH + arena.ENEMY_RADIUS + 3.0, 410)
+	check(arena.enemies[0].hp == 48 - arena.arma.LIGHT_FIRST_DAMAGE, "A slime at the very edge of the first light sweep is hit")
+	arena.enemies[0].position = Vector2(240.0 + arena.arma.LIGHT_FIRST_REACH + arena.ENEMY_RADIUS + 3.0, 410)
 	var hp_before_miss: int = arena.enemies[0].hp
 	arena._resolve_attack()
 	check(arena.enemies[0].hp == hp_before_miss, "A slime just beyond the first light sweep is not hit")
 	arena.enemies[0].position = arena.player + Vector2.from_angle(deg_to_rad(50.0)) * 56.0
 	arena._resolve_attack()
-	check(arena.enemies[0].hp == hp_before_miss - arena.LIGHT_FIRST_DAMAGE, "The first light hits a slime whose body overlaps the edge of the sweep")
+	check(arena.enemies[0].hp == hp_before_miss - arena.arma.LIGHT_FIRST_DAMAGE, "The first light hits a slime whose body overlaps the edge of the sweep")
 	arena.enemies[0].hp = 48
 	arena.enemies[0].position = arena.player + Vector2.from_angle(deg_to_rad(70.0)) * 70.0
 	arena.attack_heavy = true
 	arena._resolve_attack()
-	check(arena.enemies[0].hp == 48 - arena.HEAVY_DAMAGE, "The heavy hits a slime whose body overlaps the edge of its sweep")
+	check(arena.enemies[0].hp == 48 - arena.arma.HEAVY_DAMAGE, "The heavy hits a slime whose body overlaps the edge of its sweep")
 	arena.enemies[0].hp = 48
 	arena.enemies[0].position = arena.player
 	arena._resolve_attack()
-	check(arena.enemies[0].hp == 48 - arena.HEAVY_DAMAGE, "A heavy hits a slime at the player's exact position")
+	check(arena.enemies[0].hp == 48 - arena.arma.HEAVY_DAMAGE, "A heavy hits a slime at the player's exact position")
 
 	# El pesado compensa su lentitud: más daño por estamina que el combo ligero
-	var combo_per_stamina: float = float(arena.LIGHT_FIRST_DAMAGE + arena.COMBO_SECOND_DAMAGE) / (2.0 * arena.Combat.LIGHT_COST)
-	var heavy_per_stamina: float = float(arena.HEAVY_DAMAGE) / arena.Combat.HEAVY_COST
+	var combo_per_stamina: float = float(arena.arma.LIGHT_FIRST_DAMAGE + arena.arma.COMBO_SECOND_DAMAGE) / (2.0 * arena.Combat.LIGHT_COST)
+	var heavy_per_stamina: float = float(arena.arma.HEAVY_DAMAGE) / arena.Combat.HEAVY_COST
 	check(heavy_per_stamina > combo_per_stamina, "The heavy attack deals more damage per stamina than the two-hit light combo")
 
 	# Poción: la pulsación se lee por evento y se recuerda hasta quedar libre
@@ -605,12 +606,12 @@ func run() -> void:
 	arena.attack_time = 0.08
 	arena._unhandled_input(light_press)
 	arena._buffered_attack_step(0.01)
-	check(arena.combo_queued, "A second light is committed inside the combo window")
+	check(arena.arma.combo_queued, "A second light is committed inside the combo window")
 	arena._unhandled_input(potion_press)
-	check(not arena.combo_queued and arena.pending_attack.is_empty() and arena.potion_buffer > 0.0, "A later potion cancels even an already committed second light")
+	check(not arena.arma.combo_queued and arena.pending_attack.is_empty() and arena.potion_buffer > 0.0, "A later potion cancels even an already committed second light")
 	arena._advance_attack(0.08)
 	arena._potion_step(0.01)
-	check(arena.combat.is_drinking() and arena.light_combo_step == 0, "The combo ends and the later potion begins instead of a second light")
+	check(arena.combat.is_drinking() and arena.arma.light_combo_step == 0, "The combo ends and the later potion begins instead of a second light")
 
 	arena.restart()
 	arena.set_physics_process(false)
@@ -620,9 +621,9 @@ func run() -> void:
 	arena._unhandled_input(potion_press)
 	arena._unhandled_input(light_press)
 	arena._buffered_attack_step(0.01)
-	check(arena.combo_queued and arena.potion_buffer == 0.0, "A later second-light command overrides the potion")
+	check(arena.arma.combo_queued and arena.potion_buffer == 0.0, "A later second-light command overrides the potion")
 	arena._advance_attack(0.08)
-	check(arena.light_combo_step == 2 and not arena.combat.is_drinking(), "Only the queued second light starts when the first ends")
+	check(arena.arma.light_combo_step == 2 and not arena.combat.is_drinking(), "Only the queued second light starts when the first ends")
 
 	arena.restart()
 	arena.set_physics_process(false)
@@ -638,7 +639,7 @@ func run() -> void:
 	arena.restart()
 	arena.set_physics_process(false)
 	arena.combat.hp = 20
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena.attack_time = 0.20
 	arena._unhandled_input(potion_press)
 	arena._unhandled_input(light_press)
@@ -753,7 +754,7 @@ func run() -> void:
 	arena._advance_idle(0.1, Vector2.ZERO)
 	check(arena.idle_blend == 0.0, "Drinking does not trigger idle")
 	check(arena.player == original_player_position and arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "Idle updates never change position, collision radius or speed")
-	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Idle update preserves all attack damage")
+	check(arena.arma.LIGHT_FIRST_DAMAGE == 12 and arena.arma.COMBO_SECOND_DAMAGE == 15 and arena.arma.HEAVY_DAMAGE == 28, "Idle update preserves all attack damage")
 
 	# 0.1.14: carrera equilibrada, animación ligada a distancia real y sin sprint.
 	arena.restart()
@@ -794,7 +795,7 @@ func run() -> void:
 	arena._advance_run(0.08, 8.0)
 	check(arena.run_blend == 0.0, "Drinking does not activate the running animation")
 	check(is_equal_approx(arena.PLAYER_SPEED, 242.4) and arena.PLAYER_RADIUS == 12.0 and arena.RUN_CYCLE_DISTANCE > 0.0, "Running does not add sprint or change collision size and speed")
-	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Run update preserves light combo and heavy damage")
+	check(arena.arma.LIGHT_FIRST_DAMAGE == 12 and arena.arma.COMBO_SECOND_DAMAGE == 15 and arena.arma.HEAVY_DAMAGE == 28, "Run update preserves light combo and heavy damage")
 	# 0.1.15: arranque, frenado y giro ágiles. Solo animación: la física responde igual.
 	arena.restart()
 	arena.set_physics_process(false)
@@ -837,7 +838,7 @@ func run() -> void:
 	arena._advance_motion_transition(0.02, Vector2(5, 0))
 	check(arena.motion_event.is_empty(), "Drinking takes precedence over running transitions")
 	check(arena.player == base_player_015 and arena.PLAYER_SPEED == 242.4 and arena.PLAYER_RADIUS == 12.0, "Motion transition helpers never move the player or change physics")
-	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Motion transition leaves attack damage unchanged")
+	check(arena.arma.LIGHT_FIRST_DAMAGE == 12 and arena.arma.COMBO_SECOND_DAMAGE == 15 and arena.arma.HEAVY_DAMAGE == 28, "Motion transition leaves attack damage unchanged")
 	arena.restart()
 	check(arena.motion_event.is_empty() and not arena.motion_was_moving and arena.motion_last_direction == Vector2.ZERO, "Restart clears transition history")
 	# 0.1.18: reacción visual mínima al daño. No añade aturdimiento ni mueve la hitbox.
@@ -878,7 +879,7 @@ func run() -> void:
 	check(arena.combat.hp == 12 and arena.Combat.POTION_DRINK_TIME == 0.45 and arena.HURT_VISUAL_DURATION == 0.10, "Damage, potion time and short visual recoil remain separate")
 	arena.restart()
 	check(arena.hurt_visual_time == 0.0 and arena.hurt_visual_direction == Vector2.ZERO, "Restart clears recoil state")
-	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Minimal recoil preserves existing attack damage")
+	check(arena.arma.LIGHT_FIRST_DAMAGE == 12 and arena.arma.COMBO_SECOND_DAMAGE == 15 and arena.arma.HEAVY_DAMAGE == 28, "Minimal recoil preserves existing attack damage")
 
 	# 0.1.20: Caelan variante A en pixel art nativo de 36x54.
 	check(arena._caelan_texture(Vector2.DOWN) == arena.CAELAN_FRONT, "Caelan front view selected when looking downward")
@@ -892,7 +893,7 @@ func run() -> void:
 	check(arena.CAELAN_SIDE_RIGHT.get_width() == 36 and arena.CAELAN_SIDE_RIGHT.get_height() == 54, "Right facing sprite matches the other native assets")
 	check(FileAccess.file_exists("res://realtime/assets/caelan_front.png") and FileAccess.file_exists("res://realtime/assets/caelan_side.png") and FileAccess.file_exists("res://realtime/assets/caelan_side_right.png") and FileAccess.file_exists("res://realtime/assets/caelan_back.png"), "All four ingame sprite textures are packaged")
 	check(arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "New sprite does not change collision radius or physical speed")
-	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "New art does not change combat damage")
+	check(arena.arma.LIGHT_FIRST_DAMAGE == 12 and arena.arma.COMBO_SECOND_DAMAGE == 15 and arena.arma.HEAVY_DAMAGE == 28, "New art does not change combat damage")
 	check(is_equal_approx(float(arena.Combat.POTION_DRINK_TIME), 0.45), "Potion timing remains unchanged with new character art")
 	check(arena.HURT_VISUAL_DURATION == 0.10 and arena.MOTION_TRANSITION_TIME == 0.12, "Hit and locomotion timing remain unchanged")
 
@@ -910,7 +911,7 @@ func run() -> void:
 	check(arena._caelan_animation_frame(150.0, 150.0, 8) == 0, "Running cycle wraps to first frame")
 	check(arena._caelan_animation_frame(1.6, 3.2, 4) == 2, "Idle uses the independent 3.2 second cycle")
 	check(arena._caelan_animation_frame(0.0, 0.0, 8) == 0, "Invalid cycle length is safe")
-	check(arena.LIGHT_FIRST_DAMAGE == 12 and arena.COMBO_SECOND_DAMAGE == 15 and arena.HEAVY_DAMAGE == 28, "Animation keeps damage values")
+	check(arena.arma.LIGHT_FIRST_DAMAGE == 12 and arena.arma.COMBO_SECOND_DAMAGE == 15 and arena.arma.HEAVY_DAMAGE == 28, "Animation keeps damage values")
 	check(arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "Animation preserves collision radius and speed")
 
 	# 0.1.23: tamaño de pantalla más legible sin reescalar texturas fuente ni hitbox.
@@ -918,7 +919,7 @@ func run() -> void:
 	check(is_equal_approx(arena.CAELAN_SPRITE_HEIGHT / 54.0, 4.0 / 3.0), "Caelan size has predictable 4/3 visual scaling")
 	check(arena.CAELAN_FRONT.get_size() == Vector2(36,54), "Base pixel art remains 36 by 54 native pixels")
 	check(arena.PLAYER_RADIUS == 12.0 and arena.PLAYER_SPEED == 242.4, "Player speed and collision radius unchanged by visual scaling")
-	check(arena.Combat.POTION_DRINK_TIME == 0.45 and arena.HEAVY_DAMAGE == 28, "Potion timing and heavy damage unchanged")
+	check(arena.Combat.POTION_DRINK_TIME == 0.45 and arena.arma.HEAVY_DAMAGE == 28, "Potion timing and heavy damage unchanged")
 
 	# 0.1.23.1: normaliza la altura visible de TODOS los fotogramas de carrera.
 	for running_sheet in [arena.CAELAN_RUN_FRONT, arena.CAELAN_RUN_BACK, arena.CAELAN_RUN_LEFT, arena.CAELAN_RUN_RIGHT]:
@@ -1007,6 +1008,7 @@ func run() -> void:
 	_test_mace_lights(arena)
 	_test_mace_charge(arena)
 	_test_mace_upgrades(arena)
+	_test_weapon_switch(arena)
 	_test_mace_styles(arena)
 	_test_mace_runes(arena)
 	_test_weapon_addons(arena)
@@ -1050,12 +1052,12 @@ func _test_counter_combat(arena) -> void:
 	other.phase = "tell"
 	check(arena.player.distance_to(other.position) > arena.PULSE_REACH and arena._start_pulse() and other.phase == "stun" and arena._pulse_origin() == foe.position, "Remote pulse can interrupt an attacker beyond Caelan's pulse range")
 	arena.pulse_time = 0.0
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena.attack_time = 0.12
 	arena.attack_resolved = true
-	arena.second_light_connected = false
+	arena.arma.second_light_connected = false
 	check(not arena._start_parry(), "A missed second light cannot cancel recovery")
-	arena.second_light_connected = true
+	arena.arma.second_light_connected = true
 	arena.aim = Vector2.LEFT
 	arena.combat.stamina = arena.PARRY_COST
 	check(arena._start_parry() and arena.attack_time == 0.0, "Cut and parry cancels the recovery of a confirmed second light")
@@ -1096,7 +1098,7 @@ func _test_counter_combat(arena) -> void:
 	check(arena._queue_attack("light"), "The regular light command queues a riposte")
 	arena._buffered_attack_step(0.01)
 	arena._advance_attack(arena.attack_impact + 0.001)
-	check(other.hp == other_hp - arena.LIGHT_FIRST_DAMAGE and foe.hp == foe_hp, "A riposte can reach and hit a different enemy outside the normal light cone with ordinary light damage")
+	check(other.hp == other_hp - arena.arma.LIGHT_FIRST_DAMAGE and foe.hp == foe_hp, "A riposte can reach and hit a different enemy outside the normal light cone with ordinary light damage")
 	arena.attack_time = 0.0
 	foe.position = arena.player + Vector2(31, 12)
 	var close_start: Vector2 = arena.player
@@ -1105,7 +1107,7 @@ func _test_counter_combat(arena) -> void:
 	var close_hp: int = foe.hp
 	check(arena._start_attack(false), "A close riposte starts as a light")
 	arena._advance_attack(arena.attack_impact + 0.001)
-	check(arena.player.is_equal_approx(close_start) and foe.hp == close_hp - arena.LIGHT_FIRST_DAMAGE, "A riposte hits an adjacent target without pushing Caelan past it")
+	check(arena.player.is_equal_approx(close_start) and foe.hp == close_hp - arena.arma.LIGHT_FIRST_DAMAGE, "A riposte hits an adjacent target without pushing Caelan past it")
 	arena.attack_time = 0.0
 	arena.combat.stamina = arena.PARRY_COST
 	foe.position = arena.player
@@ -1115,7 +1117,7 @@ func _test_counter_combat(arena) -> void:
 	check(arena._queue_attack("light"), "A light input queues the point-blank riposte")
 	arena._buffered_attack_step(0.01)
 	arena._advance_attack(arena.attack_impact + 0.001)
-	check(foe.hp == 30 - arena.LIGHT_FIRST_DAMAGE, "The riposte damages a slime that landed at the player's exact position")
+	check(foe.hp == 30 - arena.arma.LIGHT_FIRST_DAMAGE, "The riposte damages a slime that landed at the player's exact position")
 	arena.attack_time = 0.0
 	arena.hitstop_remaining = 0.0
 	arena.combat.stamina = arena.PARRY_COST
@@ -1135,7 +1137,7 @@ func _test_counter_combat(arena) -> void:
 		arena._physics_process(1.0 / 60.0)
 	Input.action_release("move_left")
 	Input.action_release("move_down")
-	check(arena.player.x > moving_start.x + 20.0 and arena.player.y > moving_start.y + 5.0 and foe.hp == 30 - arena.LIGHT_FIRST_DAMAGE, "A riposte approaches the parried enemy while retaining sideways input")
+	check(arena.player.x > moving_start.x + 20.0 and arena.player.y > moving_start.y + 5.0 and foe.hp == 30 - arena.arma.LIGHT_FIRST_DAMAGE, "A riposte approaches the parried enemy while retaining sideways input")
 
 func _test_elemental_trial(arena) -> void:
 	var progress = arena.RunProgress
@@ -1261,10 +1263,10 @@ func _test_gale_cut(arena) -> void:
 	arena.wet_enemies[0] = 2.5
 	var initial := Vector3i(origin.hp, wet_target.hp, dry_target.hp)
 	arena._apply_burn(0)
-	arena.light_combo_step = 1
+	arena.arma.light_combo_step = 1
 	arena._resolve_attack()
 	check(arena.lightning_arcs.is_empty(), "The first light cannot release the gale")
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena._resolve_attack()
 	check(arena.lightning_arcs.size() == 2 and origin.hp == initial.x - 8 and wet_target.hp == initial.y - 6 and dry_target.hp == initial.z, "The second light ignites a discharge beyond sword reach and jumps into water, skipping dry targets")
 	check(arena.wet_enemies[0] == 2.5 and arena.burns.has(0), "The discharge preserves wet timing and the existing burn")
@@ -1337,26 +1339,26 @@ func _test_ice_shatter(arena) -> void:
 	foe.hp = 100
 	foe.position = arena.player + Vector2(35, 0)
 	arena.wet_enemies[0] = 4.0
-	arena.light_combo_step = 2
+	arena.arma.light_combo_step = 2
 	arena._resolve_attack()
-	check(foe.hp == 100 - arena.COMBO_SECOND_DAMAGE and arena._enemy_ice_rate(0) == 0.0, "The freezing blow does not shatter its own ice")
+	check(foe.hp == 100 - arena.arma.COMBO_SECOND_DAMAGE and arena._enemy_ice_rate(0) == 0.0, "The freezing blow does not shatter its own ice")
 	arena._apply_burn(0)
 	arena._step_fire(0.66)
 	check(arena._enemy_ice_rate(0) == 0.0, "Periodic burn damage leaves the freeze active")
 	arena.attack_direction = Vector2.LEFT
-	arena.light_combo_step = 1
+	arena.arma.light_combo_step = 1
 	arena._resolve_attack()
 	check(arena._enemy_ice_rate(0) == 0.0, "A missed blow leaves the freeze active")
 	arena.attack_direction = Vector2.RIGHT
 	foe.position = arena.player + Vector2(35, 0)
 	var before: int = foe.hp
 	arena._resolve_attack()
-	check(foe.hp == before - roundi(arena.LIGHT_FIRST_DAMAGE * 1.3) and arena._enemy_ice_rate(0) == 1.0, "A direct hit receives the bonus and thaws the target")
+	check(foe.hp == before - roundi(arena.arma.LIGHT_FIRST_DAMAGE * 1.3) and arena._enemy_ice_rate(0) == 1.0, "A direct hit receives the bonus and thaws the target")
 	check(arena.chilled_enemies.has(0), "Shattering leaves the reapplication delay active")
 	before = foe.hp
 	foe.position = arena.player + Vector2(35, 0)
 	arena._resolve_attack()
-	check(foe.hp == before - arena.LIGHT_FIRST_DAMAGE, "The next hit deals its ordinary damage after shattering")
+	check(foe.hp == before - arena.arma.LIGHT_FIRST_DAMAGE, "The next hit deals its ordinary damage after shattering")
 
 func _test_guardian_style(arena) -> void:
 	arena.restart()
@@ -1428,23 +1430,23 @@ func _test_guardian_tanda_2(arena, foe: Dictionary) -> void:
 	foe.phase = "chase"
 	foe.hp = 200
 	arena.attack_heavy = false
-	arena.light_combo_step = 1
+	arena.arma.light_combo_step = 1
 	arena.attack_direction = Vector2.RIGHT
 	arena._resolve_attack()
-	check(foe.hp == 200 - arena.HEAVY_DAMAGE and arena.shield_bash_time == 0.0, "Golpe de escudo: el ligero hace daño de pesado una vez")
+	check(foe.hp == 200 - arena.arma.HEAVY_DAMAGE and arena.shield_bash_time == 0.0, "Golpe de escudo: el ligero hace daño de pesado una vez")
 	check(foe.phase == "chase" and not arena.attack_heavy, "Golpe de escudo: el ligero no aturde ni se vuelve pesado")
 	arena.run_progress.choices = [upgrade.SHIELD_BASH, upgrade.HEAVY_EDGE]
 	arena.shield_bash_time = 1.0
 	foe.phase = "chase"
 	foe.hp = 200
 	arena._resolve_attack()
-	check(foe.hp == 200 - arena.HEAVY_DAMAGE - upgrade.HEAVY_EDGE_DAMAGE, "Golpe de escudo activa Filo pesado")
+	check(foe.hp == 200 - arena.arma.HEAVY_DAMAGE - upgrade.HEAVY_EDGE_DAMAGE, "Golpe de escudo activa Filo pesado")
 	arena.run_progress.choices = [upgrade.SHIELD_BASH, upgrade.GUARD_WAVE]
 	arena.shield_bash_time = 1.0
 	foe.phase = "stun"
 	foe.hp = 200
 	arena._resolve_attack()
-	check(foe.hp == 200 - roundi(arena.HEAVY_DAMAGE * upgrade.BASH_AFTER_WAVE_MULTIPLIER), "Golpe tras la onda: más daño al aturdido")
+	check(foe.hp == 200 - roundi(arena.arma.HEAVY_DAMAGE * upgrade.BASH_AFTER_WAVE_MULTIPLIER), "Golpe tras la onda: más daño al aturdido")
 	foe.phase = "chase"
 	for caso in [[upgrade.TIDE_WALL, false], [upgrade.FROST_SHIELD, true], [upgrade.GALE_CUT, false]]:
 		arena.run_progress.choices = [upgrade.GUARD_WAVE, caso[0]]
@@ -1522,29 +1524,29 @@ func _test_mace_lights(arena) -> void:
 	arena.weapon = "mace"
 	var before: float = arena.combat.stamina
 	arena._start_attack(false)
-	check(is_equal_approx(before - arena.combat.stamina, 25.0 * arena.MACE_STAMINA_RATIO), "Mazo: el ligero cuesta más estamina")
-	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
-	check(foe.hp == 200 - arena.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el primer ligero hace su daño")
-	check(foe.position.x - 295.0 >= arena.MACE_PUSH_FIRST - 1.0, "Mazo: el primer ligero empuja")
+	check(is_equal_approx(before - arena.combat.stamina, 25.0 * Mazo.MACE_STAMINA_RATIO), "Mazo: el ligero cuesta más estamina")
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+	check(foe.hp == 200 - Mazo.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el primer ligero hace su daño")
+	check(foe.position.x - 295.0 >= Mazo.MACE_PUSH_FIRST - 1.0, "Mazo: el primer ligero empuja")
 	var after_first: float = foe.position.x
-	arena._advance_attack(arena.MACE_LIGHT_FIRST_DURATION - arena.MACE_LIGHT_FIRST_IMPACT - 0.1)
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_DURATION - Mazo.MACE_LIGHT_FIRST_IMPACT - 0.1)
 	_press(arena, "light")
-	check(arena.combo_queued, "Mazo: el segundo ligero se encadena en la ventana final")
+	check(arena.arma.combo_queued, "Mazo: el segundo ligero se encadena en la ventana final")
 	arena._advance_attack(0.11)
-	check(arena.light_combo_step == 2, "Mazo: sale el segundo ligero")
-	arena._advance_attack(arena.MACE_LIGHT_SECOND_IMPACT)
-	check(foe.hp == 200 - arena.MACE_LIGHT_FIRST_DAMAGE - arena.MACE_LIGHT_SECOND_DAMAGE, "Mazo: el segundo ligero hace su daño")
-	check(foe.position.x - after_first >= arena.MACE_PUSH_SECOND - 1.0, "Mazo: el segundo ligero empuja más")
-	arena._advance_attack(arena.MACE_LIGHT_SECOND_DURATION - arena.MACE_LIGHT_SECOND_IMPACT - 0.1)
+	check(arena.arma.light_combo_step == 2, "Mazo: sale el segundo ligero")
+	arena._advance_attack(Mazo.MACE_LIGHT_SECOND_IMPACT)
+	check(foe.hp == 200 - Mazo.MACE_LIGHT_FIRST_DAMAGE - Mazo.MACE_LIGHT_SECOND_DAMAGE, "Mazo: el segundo ligero hace su daño")
+	check(foe.position.x - after_first >= Mazo.MACE_PUSH_SECOND - 1.0, "Mazo: el segundo ligero empuja más")
+	arena._advance_attack(Mazo.MACE_LIGHT_SECOND_DURATION - Mazo.MACE_LIGHT_SECOND_IMPACT - 0.1)
 	_press(arena, "light")
 	arena._advance_attack(0.11)
-	check(arena.light_combo_step == 0 and arena.attack_time == 0.0 and not arena.combo_queued, "Mazo: sin remate tras dos ligeros acertados")
+	check(arena.arma.light_combo_step == 0 and arena.attack_time == 0.0 and not arena.arma.combo_queued, "Mazo: sin remate tras dos ligeros acertados")
 	# Arco ancho: a 60° del apuntado, fuera del cono del primer ligero de la espada.
 	foe = _combo_setup(arena)
 	foe.position = arena.player + Vector2.RIGHT.rotated(deg_to_rad(60.0)) * 55.0
 	arena._start_attack(false)
-	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
-	check(foe.hp == 200 - arena.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el arco del ligero es ancho")
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+	check(foe.hp == 200 - Mazo.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el arco del ligero es ancho")
 	arena.weapon = "sword"
 
 func _mace_upgrade_setup(arena, choices: Array) -> Dictionary:
@@ -1558,11 +1560,11 @@ func _mace_upgrade_setup(arena, choices: Array) -> Dictionary:
 
 func _mace_first_light(arena) -> void:
 	arena._start_attack(false)
-	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
 
 func _test_mace_upgrades(arena) -> void:
 	var U = arena.Upgrade
-	var first: int = arena.MACE_LIGHT_FIRST_DAMAGE
+	var first: int = Mazo.MACE_LIGHT_FIRST_DAMAGE
 	# Choque contra una roca: el empujón se frena.
 	var foe := _mace_upgrade_setup(arena, [U.CRASH])
 	arena.route_obstacles.assign([Rect2(foe.position.x + arena.ENEMY_RADIUS + 8.0, 380, 40, 60)])
@@ -1602,13 +1604,13 @@ func _test_mace_upgrades(arena) -> void:
 	# Inercia: el segundo ligero acertado guarda un tercio de carga, sin bajar la que hubiera.
 	for previa in [0.0, 0.66]:
 		foe = _mace_upgrade_setup(arena, [U.INERTIA])
-		arena.mace_stored_charge = previa
+		arena.arma.mace_stored_charge = previa
 		_mace_first_light(arena)
-		arena._advance_attack(arena.MACE_LIGHT_FIRST_DURATION - arena.MACE_LIGHT_FIRST_IMPACT - 0.1)
+		arena._advance_attack(Mazo.MACE_LIGHT_FIRST_DURATION - Mazo.MACE_LIGHT_FIRST_IMPACT - 0.1)
 		_press(arena, "light")
 		arena._advance_attack(0.11)
-		arena._advance_attack(arena.MACE_LIGHT_SECOND_IMPACT)
-		check(is_equal_approx(arena.mace_stored_charge, maxf(previa, U.INERTIA_CHARGE)), "Inercia: el segundo ligero deja %.2f de carga guardada" % maxf(previa, U.INERTIA_CHARGE))
+		arena._advance_attack(Mazo.MACE_LIGHT_SECOND_IMPACT)
+		check(is_equal_approx(arena.arma.mace_stored_charge, maxf(previa, U.INERTIA_CHARGE)), "Inercia: el segundo ligero deja %.2f de carga guardada" % maxf(previa, U.INERTIA_CHARGE))
 	# Mazo y parada: el parry aparta al atacante; con espada no.
 	for arma in ["mace", "sword"]:
 		foe = _mace_upgrade_setup(arena, [U.MACE_PARRY])
@@ -1618,7 +1620,7 @@ func _test_mace_upgrades(arena) -> void:
 		var antes: float = foe.position.x
 		arena._try_parry(foe, false)
 		var movido: float = foe.position.x - antes
-		check(movido >= arena.MACE_PUSH_SECOND - 1.0 if arma == "mace" else is_zero_approx(movido), "Mazo y parada: %s" % arma)
+		check(movido >= Mazo.MACE_PUSH_SECOND - 1.0 if arma == "mace" else is_zero_approx(movido), "Mazo y parada: %s" % arma)
 	# Parar un proyectil no empuja al tirador, que está lejos.
 	foe = _mace_upgrade_setup(arena, [U.MACE_PARRY])
 	arena.counter_style = true
@@ -1647,15 +1649,15 @@ func _mace_upgrade_slam(arena, choices: Array, at: Vector2, held: float, addons:
 	foe.position = arena.player + at
 	Input.action_press("heavy")
 	_press(arena, "heavy")
-	arena._mace_charge_step(held)
+	arena.arma._mace_charge_step(held)
 	Input.action_release("heavy")
-	arena._mace_charge_step(0.01)
+	arena.arma._mace_charge_step(0.01)
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
 	return foe
 
 func _test_mace_whirl_tremor(arena) -> void:
 	var U = arena.Upgrade
-	var full: float = arena.MACE_CHARGE_FULL
+	var full: float = Mazo.MACE_CHARGE_FULL
 	# Remolino: con carga completa atrae a los de la mitad exterior; a medias, no.
 	var foe := _mace_upgrade_slam(arena, [U.WHIRL], Vector2.DOWN * 100.0, full)
 	check(arena.player.distance_to(foe.position) < 100.0 - 20.0 and not arena.whirl_trails.is_empty(), "Remolino: el pesado cargado atrae al enemigo del borde")
@@ -1700,6 +1702,30 @@ func _test_mace_whirl_tremor(arena) -> void:
 	arena.restart()
 	check(arena.tremor.is_empty() and arena.whirl_trails.is_empty(), "Temblor: reiniciar borra las grietas")
 
+func _test_weapon_switch(arena) -> void:
+	# Cambiar de arma deja la nueva limpia: sin restos del combo de la anterior.
+	var foe := _combo_setup(arena)
+	arena.weapon = "sword"
+	arena._start_attack(false)
+	arena._advance_attack(0.095)
+	arena._advance_attack(0.28 - 0.095 - 0.1)
+	_press(arena, "light")
+	check(arena.arma.combo_queued, "Cambio de arma: la espada tenía un ligero en cola")
+	arena.weapon = "mace"
+	check(arena.arma.light_combo_step == 0 and not arena.arma.combo_queued, "Cambio de arma: el mazo empieza sin combo")
+	check(arena.arma.get_script() == preload("res://realtime/armas/armas.gd").SCRIPTS["mace"], "Cambio de arma: el arma es la del registro")
+	arena.restart()
+	Input.action_press("heavy")
+	arena.arma.begin(true)
+	arena.arma.step(0.4)
+	arena.arma.mace_stored_charge = 0.5
+	arena.weapon = "sword"
+	arena.weapon = "mace"
+	Input.action_release("heavy")
+	check(arena.arma.mace_charge() == 0.0 and arena.arma.mace_stored_charge == 0.0 and not arena.arma.busy(), "Cambio de arma: el mazo vuelve sin carga")
+	arena.weapon = "sword"
+	arena.restart()
+
 func _mace_slam(arena, held: float) -> Dictionary:
 	# Pulsa el pesado, lo mantiene `held` segundos, lo suelta y deja pasar el impacto.
 	var foe := _combo_setup(arena)
@@ -1708,9 +1734,9 @@ func _mace_slam(arena, held: float) -> Dictionary:
 	Input.action_press("heavy")
 	_press(arena, "heavy")
 	if held > 0.0:
-		arena._mace_charge_step(held)
+		arena.arma._mace_charge_step(held)
 	Input.action_release("heavy")
-	arena._mace_charge_step(0.01)
+	arena.arma._mace_charge_step(0.01)
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
 	return foe
 
@@ -1725,16 +1751,16 @@ func _test_mace_charge(arena) -> void:
 	var before: float = arena.combat.stamina
 	Input.action_press("heavy")
 	_press(arena, "heavy")
-	check(arena.mace_charging and arena.attack_time == 0.0, "Mazo: el pesado empieza a cargar en vez de salir")
-	check(is_equal_approx(before - arena.combat.stamina, 50.0 * arena.MACE_STAMINA_RATIO), "Mazo: la estamina se paga al empezar a cargar")
+	check(arena.arma.mace_charging and arena.attack_time == 0.0, "Mazo: el pesado empieza a cargar en vez de salir")
+	check(is_equal_approx(before - arena.combat.stamina, 50.0 * Mazo.MACE_STAMINA_RATIO), "Mazo: la estamina se paga al empezar a cargar")
 	var paid: float = arena.combat.stamina
 	Input.action_release("heavy")
-	arena._mace_charge_step(0.01)
-	check(not arena.mace_charging and arena.attack_heavy and arena.attack_time > 0.0, "Mazo: al soltar sale el golpe")
+	arena.arma._mace_charge_step(0.01)
+	check(not arena.arma.mace_charging and arena.attack_heavy and arena.attack_time > 0.0, "Mazo: al soltar sale el golpe")
 	check(arena.combat.stamina == paid, "Mazo: soltar no vuelve a cobrar")
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MIN, 60.0, arena.MACE_SLAM_RADIUS_MIN), "Mazo: el pesado pulsado golpea detrás")
-	check(foe.phase == "stun" and is_equal_approx(foe.time, arena.MACE_SLAM_STUN_MIN), "Mazo: el pesado pulsado aturde poco")
+	check(foe.hp == 200 - arena.arma.mace_slam_damage(Mazo.MACE_SLAM_DAMAGE_MIN, 60.0, Mazo.MACE_SLAM_RADIUS_MIN), "Mazo: el pesado pulsado golpea detrás")
+	check(foe.phase == "stun" and is_equal_approx(foe.time, Mazo.MACE_SLAM_STUN_MIN), "Mazo: el pesado pulsado aturde poco")
 	check(arena.enemies[1].hp == 200, "Mazo: el pesado pulsado no llega lejos")
 	# Cargado del todo: doble radio, más daño y aturdimiento.
 	foe = _combo_setup(arena)
@@ -1743,30 +1769,30 @@ func _test_mace_charge(arena) -> void:
 	foe.position = arena.player + Vector2.DOWN * 100.0
 	Input.action_press("heavy")
 	_press(arena, "heavy")
-	arena._mace_charge_step(arena.MACE_CHARGE_FULL)
-	check(is_equal_approx(arena.mace_charge(), 1.0), "Mazo: la carga se completa a los 0,8 s")
+	arena.arma._mace_charge_step(Mazo.MACE_CHARGE_FULL)
+	check(is_equal_approx(arena.arma.mace_charge(), 1.0), "Mazo: la carga se completa a los 0,8 s")
 	Input.action_release("heavy")
-	arena._mace_charge_step(0.01)
+	arena.arma._mace_charge_step(0.01)
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MAX, 100.0, arena.MACE_SLAM_RADIUS_MAX), "Mazo: el pesado cargado llega más lejos, con menos daño en el borde")
-	check(foe.phase == "stun" and is_equal_approx(foe.time, arena.MACE_SLAM_STUN_MAX), "Mazo: el pesado cargado aturde más")
+	check(foe.hp == 200 - arena.arma.mace_slam_damage(Mazo.MACE_SLAM_DAMAGE_MAX, 100.0, Mazo.MACE_SLAM_RADIUS_MAX), "Mazo: el pesado cargado llega más lejos, con menos daño en el borde")
+	check(foe.phase == "stun" and is_equal_approx(foe.time, Mazo.MACE_SLAM_STUN_MAX), "Mazo: el pesado cargado aturde más")
 	# A medias: interpolado.
 	foe = _mace_slam(arena, 0.4)
-	check(foe.hp == 200 - arena.mace_slam_damage(40, 55.0, lerpf(arena.MACE_SLAM_RADIUS_MIN, arena.MACE_SLAM_RADIUS_MAX, 0.5)), "Mazo: media carga, medio camino de daño")
+	check(foe.hp == 200 - arena.arma.mace_slam_damage(40, 55.0, lerpf(Mazo.MACE_SLAM_RADIUS_MIN, Mazo.MACE_SLAM_RADIUS_MAX, 0.5)), "Mazo: media carga, medio camino de daño")
 	# Límite: sin soltar, el golpe sale solo con carga completa.
 	foe = _combo_setup(arena)
 	arena.weapon = "mace"
 	Input.action_press("heavy")
 	_press(arena, "heavy")
-	arena._mace_charge_step(arena.MACE_CHARGE_FULL)
-	arena._mace_charge_step(arena.MACE_CHARGE_HOLD - 0.05)
-	check(arena.mace_charging, "Mazo: se puede mantener un rato con la carga llena")
-	arena._mace_charge_step(0.1)
-	check(not arena.mace_charging and arena.attack_time > 0.0 and is_equal_approx(arena.attack_charge, 1.0), "Mazo: pasado el límite, el golpe sale solo")
+	arena.arma._mace_charge_step(Mazo.MACE_CHARGE_FULL)
+	arena.arma._mace_charge_step(Mazo.MACE_CHARGE_HOLD - 0.05)
+	check(arena.arma.mace_charging, "Mazo: se puede mantener un rato con la carga llena")
+	arena.arma._mace_charge_step(0.1)
+	check(not arena.arma.mace_charging and arena.attack_time > 0.0 and is_equal_approx(arena.attack_charge, 1.0), "Mazo: pasado el límite, el golpe sale solo")
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MAX, 55.0, arena.MACE_SLAM_RADIUS_MAX), "Mazo: el golpe automático sale con todo")
+	check(foe.hp == 200 - arena.arma.mace_slam_damage(Mazo.MACE_SLAM_DAMAGE_MAX, 55.0, Mazo.MACE_SLAM_RADIUS_MAX), "Mazo: el golpe automático sale con todo")
 	# El daño cae con la distancia: entero en el centro, la mitad en el borde.
-	check(arena.mace_slam_damage(50, 0.0, 110.0) == 50 and arena.mace_slam_damage(50, 110.0, 110.0) == 5 and arena.mace_slam_damage(50, 55.0, 110.0) == 28, "Mazo: el daño cae del 100 % en el centro al 10 % en el borde")
+	check(arena.arma.mace_slam_damage(50, 0.0, 110.0) == 50 and arena.arma.mace_slam_damage(50, 110.0, 110.0) == 5 and arena.arma.mace_slam_damage(50, 55.0, 110.0) == 28, "Mazo: el daño cae del 100 % en el centro al 10 % en el borde")
 	foe = _combo_setup(arena)
 	arena.weapon = "mace"
 	foe.phase = "chase"
@@ -1777,12 +1803,12 @@ func _test_mace_charge(arena) -> void:
 	far.position = arena.player + Vector2.LEFT * 105.0
 	Input.action_press("heavy")
 	_press(arena, "heavy")
-	arena._mace_charge_step(arena.MACE_CHARGE_FULL)
+	arena.arma._mace_charge_step(Mazo.MACE_CHARGE_FULL)
 	Input.action_release("heavy")
-	arena._mace_charge_step(0.01)
+	arena.arma._mace_charge_step(0.01)
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
 	check(200 - foe.hp > 200 - far.hp and far.hp < 200, "Mazo: el de cerca recibe más que el del borde")
-	check(far.phase == "stun" and is_equal_approx(far.time, arena.MACE_SLAM_STUN_MAX), "Mazo: el del borde queda aturdido igual")
+	check(far.phase == "stun" and is_equal_approx(far.time, Mazo.MACE_SLAM_STUN_MAX), "Mazo: el del borde queda aturdido igual")
 	Input.action_release("heavy")
 	# Mientras carga: sin guardia y paso lento.
 	foe = _combo_setup(arena)
@@ -1796,18 +1822,18 @@ func _test_mace_charge(arena) -> void:
 	var start: Vector2 = arena.player
 	arena._physics_process(0.05)
 	check(not arena.guarding, "Mazo: no se bloquea mientras carga")
-	check(absf(arena.player.distance_to(start) - arena.PLAYER_SPEED * arena.MACE_CHARGE_PACE * 0.05) < 0.5, "Mazo: mientras carga se anda despacio")
+	check(absf(arena.player.distance_to(start) - arena.PLAYER_SPEED * Mazo.MACE_CHARGE_PACE * 0.05) < 0.5, "Mazo: mientras carga se anda despacio")
 	Input.action_release("guard")
 	Input.action_release("move_down")
 	# Romper la guardia o perder cancela sin golpe ni devolución.
 	arena.combat.guard_break = 1.0
 	var left: float = arena.combat.stamina
-	arena._mace_charge_step(0.01)
-	check(not arena.mace_charging and arena.attack_time == 0.0 and arena.combat.stamina == left, "Mazo: romper la guardia cancela la carga sin golpe")
+	arena.arma._mace_charge_step(0.01)
+	check(not arena.arma.mace_charging and arena.attack_time == 0.0 and arena.combat.stamina == left, "Mazo: romper la guardia cancela la carga sin golpe")
 	arena.combat.guard_break = 0.0
 	_press(arena, "heavy")
 	arena.restart()
-	check(not arena.mace_charging, "Mazo: reiniciar deja el mazo sin carga")
+	check(not arena.arma.mace_charging, "Mazo: reiniciar deja el mazo sin carga")
 	Input.action_release("heavy")
 	arena.set_physics_process(false)
 	# Pausar a mitad de carga la cancela y devuelve la estamina: al volver no sale nada.
@@ -1821,12 +1847,12 @@ func _test_mace_charge(arena) -> void:
 	arena.paused = false
 	Input.action_release("heavy")
 	arena._physics_process(0.01)
-	check(not arena.mace_charging and arena.attack_time == 0.0 and arena.combat.stamina == full, "Mazo: pausar cancela la carga sin golpe")
+	check(not arena.arma.mace_charging and arena.attack_time == 0.0 and arena.combat.stamina == full, "Mazo: pausar cancela la carga sin golpe")
 	# Con espada, el pesado sigue saliendo al pulsar.
 	_combo_setup(arena)
 	arena.weapon = "sword"
 	_press(arena, "heavy")
-	check(arena.attack_time > 0.0 and not arena.mace_charging, "Espada: el pesado sale al instante")
+	check(arena.attack_time > 0.0 and not arena.arma.busy(), "Espada: el pesado sale al instante")
 
 func _test_mace_runes(arena) -> void:
 	# Viento: el segundo ligero empuja el doble y el mazo nunca lanza el Corte de vendaval.
@@ -1835,20 +1861,20 @@ func _test_mace_runes(arena) -> void:
 	arena.weapon_addons = ["wind"]
 	check(not arena._level_upgrade(arena.Upgrade.GALE_CUT), "Viento en el mazo: no da el Corte de vendaval")
 	arena._start_attack(false)
-	arena._advance_attack(arena.MACE_LIGHT_FIRST_IMPACT)
-	check(foe.position.x - 295.0 < arena.MACE_PUSH_FIRST + 1.0, "Viento en el mazo: el primer ligero empuja lo normal")
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+	check(foe.position.x - 295.0 < Mazo.MACE_PUSH_FIRST + 1.0, "Viento en el mazo: el primer ligero empuja lo normal")
 	var after_first: float = foe.position.x
-	arena._advance_attack(arena.MACE_LIGHT_FIRST_DURATION - arena.MACE_LIGHT_FIRST_IMPACT - 0.1)
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_DURATION - Mazo.MACE_LIGHT_FIRST_IMPACT - 0.1)
 	_press(arena, "light")
 	arena._advance_attack(0.11)
-	arena._advance_attack(arena.MACE_LIGHT_SECOND_IMPACT)
-	check(foe.position.x - after_first >= 2.0 * arena.MACE_PUSH_SECOND - 1.0, "Viento en el mazo: el segundo ligero empuja el doble")
+	arena._advance_attack(Mazo.MACE_LIGHT_SECOND_IMPACT)
+	check(foe.position.x - after_first >= 2.0 * Mazo.MACE_PUSH_SECOND - 1.0, "Viento en el mazo: el segundo ligero empuja el doble")
 	# Fuego: solo la carga completa quema, y deja dos cargas.
 	arena.weapon_addons = ["fire"]
-	foe = _mace_slam(arena, arena.MACE_CHARGE_FULL)
+	foe = _mace_slam(arena, Mazo.MACE_CHARGE_FULL)
 	check(arena.burns.has(0) and int(arena.burns[0].stacks) == 2, "Fuego en el mazo: el pesado cargado deja dos cargas")
 	arena.weapon_addons = ["fire"]
-	foe = _mace_slam(arena, arena.MACE_CHARGE_FULL * 0.5)
+	foe = _mace_slam(arena, Mazo.MACE_CHARGE_FULL * 0.5)
 	check(not arena.burns.has(0), "Fuego en el mazo: sin carga completa no quema")
 	arena.weapon = "sword"
 	arena.weapon_addons = ["wind"]
@@ -1872,35 +1898,35 @@ func _test_mace_styles(arena) -> void:
 	foe.position = arena.player + Vector2.DOWN * 100.0
 	var before: float = arena.combat.stamina
 	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
-	check(is_equal_approx(before - arena.combat.stamina, 20.0 * arena.MACE_GUARD_COST_RATIO * 0.6), "Guardián con mazo: parar cuesta más estamina")
-	check(is_equal_approx(arena.mace_stored_charge, 1.0 / 3.0), "Guardián con mazo: un golpe parado suma un tercio")
+	check(is_equal_approx(before - arena.combat.stamina, 20.0 * Mazo.MACE_GUARD_COST_RATIO * 0.6), "Guardián con mazo: parar cuesta más estamina")
+	check(is_equal_approx(arena.arma.mace_stored_charge, 1.0 / 3.0), "Guardián con mazo: un golpe parado suma un tercio")
 	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
 	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
-	check(is_equal_approx(arena.mace_stored_charge, 1.0), "Guardián con mazo: tres golpes parados llenan la carga")
+	check(is_equal_approx(arena.arma.mace_stored_charge, 1.0), "Guardián con mazo: tres golpes parados llenan la carga")
 	arena.guarding = false
 	arena.combat.stamina = arena.Combat.STAMINA_MAX
 	foe.position = arena.player + Vector2.DOWN * 60.0  # los golpes parados lo han movido
 	Input.action_press("heavy")
 	_press(arena, "heavy")
 	Input.action_release("heavy")
-	arena._mace_charge_step(0.01)
+	arena.arma._mace_charge_step(0.01)
 	var at: float = foe.position.distance_to(arena.player)
 	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
-	check(foe.hp == 200 - arena.mace_slam_damage(arena.MACE_SLAM_DAMAGE_MAX, at, arena.MACE_SLAM_RADIUS_MAX), "Guardián con mazo: el pesado sale con la carga guardada")
-	check(arena.mace_stored_charge == 0.0, "Guardián con mazo: la carga guardada se gasta")
+	check(foe.hp == 200 - arena.arma.mace_slam_damage(Mazo.MACE_SLAM_DAMAGE_MAX, at, Mazo.MACE_SLAM_RADIUS_MAX), "Guardián con mazo: el pesado sale con la carga guardada")
+	check(arena.arma.mace_stored_charge == 0.0, "Guardián con mazo: la carga guardada se gasta")
 	_combo_setup(arena)
 	arena.guarding = true
 	arena._apply_enemy_hit(arena.player + Vector2(-40, 0), Vector2.LEFT, 10, 20.0)
 	arena.guarding = false
 	Input.action_press("heavy")
 	_press(arena, "heavy")
-	arena._mace_charge_step(0.4)
-	check(is_equal_approx(arena.mace_charge(), 1.0 / 3.0 + 0.5), "Guardián con mazo: mantener sigue cargando desde lo guardado")
+	arena.arma._mace_charge_step(0.4)
+	check(is_equal_approx(arena.arma.mace_charge(), 1.0 / 3.0 + 0.5), "Guardián con mazo: mantener sigue cargando desde lo guardado")
 	Input.action_release("heavy")
-	arena._cancel_mace_charge()
-	arena.mace_stored_charge = 0.5
+	arena.arma._cancel_mace_charge()
+	arena.arma.mace_stored_charge = 0.5
 	arena.restart()
-	check(arena.mace_stored_charge == 0.0, "Guardián con mazo: reiniciar pierde la carga guardada")
+	check(arena.arma.mace_stored_charge == 0.0, "Guardián con mazo: reiniciar pierde la carga guardada")
 	arena.guardian_style = false
 	# Contraataque: tras un parry, el pesado sale cargado al instante.
 	_combo_setup(arena)
@@ -1910,7 +1936,7 @@ func _test_mace_styles(arena) -> void:
 	Input.action_press("heavy")
 	_press(arena, "heavy")
 	Input.action_release("heavy")
-	check(not arena.mace_charging and arena.attack_time > 0.0 and arena.attack_charge == 1.0, "Contraataque con mazo: tras el parry el pesado sale cargado al instante")
+	check(not arena.arma.mace_charging and arena.attack_time > 0.0 and arena.attack_charge == 1.0, "Contraataque con mazo: tras el parry el pesado sale cargado al instante")
 	arena._advance_attack(arena.attack_time)
 	arena.combat.stamina = arena.Combat.STAMINA_MAX
 	check(arena._start_attack(false), "Contraataque con mazo: sale un ligero")
@@ -1925,17 +1951,17 @@ func _test_sword_combo(arena) -> void:
 	arena._advance_attack(0.11)
 	_press(arena, "light")
 	arena._advance_attack(0.18)
-	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	arena._advance_attack(arena.arma.COMBO_SECOND_IMPACT)
 	check(foe.hp == 200 - 12 - 15, "Combo: los dos primeros ligeros aciertan")
-	arena._advance_attack(arena.COMBO_SECOND_DURATION - arena.COMBO_SECOND_IMPACT - 0.1)
+	arena._advance_attack(arena.arma.COMBO_SECOND_DURATION - arena.arma.COMBO_SECOND_IMPACT - 0.1)
 	_press(arena, "light")
-	check(arena.combo_queued, "Remate: la pulsación en la ventana del segundo queda encadenada")
+	check(arena.arma.combo_queued, "Remate: la pulsación en la ventana del segundo queda encadenada")
 	arena._advance_attack(0.1)
-	check(arena.light_combo_step == 3 and arena.swing_step() == 3, "Remate: sale el tercer ligero")
-	arena._advance_attack(arena.FINISHER_IMPACT)
-	check(foe.hp == 200 - 12 - 15 - arena.FINISHER_DAMAGE, "Remate: hace su daño")
-	arena._advance_attack(arena.FINISHER_DURATION)
-	check(arena.light_combo_step == 0 and arena.attack_time == 0.0, "Remate: el combo termina tras el tercero")
+	check(arena.arma.light_combo_step == 3 and arena.arma.swing_step() == 3, "Remate: sale el tercer ligero")
+	arena._advance_attack(arena.arma.FINISHER_IMPACT)
+	check(foe.hp == 200 - 12 - 15 - arena.arma.FINISHER_DAMAGE, "Remate: hace su daño")
+	arena._advance_attack(arena.arma.FINISHER_DURATION)
+	check(arena.arma.light_combo_step == 0 and arena.attack_time == 0.0, "Remate: el combo termina tras el tercero")
 
 	# Si el primero falla, no hay remate.
 	foe = _combo_setup(arena)
@@ -1945,32 +1971,32 @@ func _test_sword_combo(arena) -> void:
 	_press(arena, "light")
 	arena._advance_attack(0.18)
 	foe.position = Vector2(295, 410)
-	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	arena._advance_attack(arena.arma.COMBO_SECOND_IMPACT)
 	check(foe.hp == 200 - 15, "Combo: el primero falla y el segundo acierta")
-	arena._advance_attack(arena.COMBO_SECOND_DURATION - arena.COMBO_SECOND_IMPACT - 0.1)
+	arena._advance_attack(arena.arma.COMBO_SECOND_DURATION - arena.arma.COMBO_SECOND_IMPACT - 0.1)
 	_press(arena, "light")
 	arena._advance_attack(0.1)
-	check(arena.light_combo_step == 0 and arena.attack_time == 0.0 and not arena.combo_queued, "Remate: sin los dos aciertos no sale ni encola otro ligero")
+	check(arena.arma.light_combo_step == 0 and arena.attack_time == 0.0 and not arena.arma.combo_queued, "Remate: sin los dos aciertos no sale ni encola otro ligero")
 
 	# Pesado en dos tiempos.
 	foe = _combo_setup(arena)
 	arena._start_attack(true)
-	check(arena.heavy_combo_step == 1 and arena.swing_step() == 0, "Pesado: primer tiempo")
+	check(arena.arma.heavy_combo_step == 1 and arena.arma.swing_step() == 0, "Pesado: primer tiempo")
 	_press(arena, "light")
 	arena._advance_attack(0.69 - 0.1)
-	check(not arena.heavy_queued, "Pesado: pulsar ligero no encadena el segundo pesado")
+	check(not arena.arma.heavy_queued, "Pesado: pulsar ligero no encadena el segundo pesado")
 	arena.pending_attack = ""
-	check(foe.hp == 200 - arena.HEAVY_DAMAGE, "Pesado: el primero acierta")
+	check(foe.hp == 200 - arena.arma.HEAVY_DAMAGE, "Pesado: el primero acierta")
 	var estamina: float = arena.combat.stamina
 	_press(arena, "heavy")
-	check(arena.heavy_queued, "Pesado: la pulsación en la ventana final queda encadenada")
+	check(arena.arma.heavy_queued, "Pesado: la pulsación en la ventana final queda encadenada")
 	arena._advance_attack(0.1)
-	check(arena.heavy_combo_step == 2 and arena.swing_step() == 4 and is_equal_approx(arena.combat.stamina, estamina - arena.Combat.HEAVY_COST * arena.HEAVY_SECOND_COST_RATIO), "Pesado: el segundo cuesta la mitad")
+	check(arena.arma.heavy_combo_step == 2 and arena.arma.swing_step() == 4 and is_equal_approx(arena.combat.stamina, estamina - arena.Combat.HEAVY_COST * arena.arma.HEAVY_SECOND_COST_RATIO), "Pesado: el segundo cuesta la mitad")
 	foe.phase = "chase"
-	arena._advance_attack(arena.HEAVY_SECOND_IMPACT)
-	check(foe.hp == 200 - arena.HEAVY_DAMAGE - arena.HEAVY_SECOND_DAMAGE and foe.phase == "stun", "Pesado: el segundo hace 22 y aturde")
-	arena._advance_attack(arena.HEAVY_SECOND_DURATION)
-	check(arena.heavy_combo_step == 0 and arena.attack_time == 0.0, "Pesado: el combo termina tras el segundo")
+	arena._advance_attack(arena.arma.HEAVY_SECOND_IMPACT)
+	check(foe.hp == 200 - arena.arma.HEAVY_DAMAGE - arena.arma.HEAVY_SECOND_DAMAGE and foe.phase == "stun", "Pesado: el segundo hace 22 y aturde")
+	arena._advance_attack(arena.arma.HEAVY_SECOND_DURATION)
+	check(arena.arma.heavy_combo_step == 0 and arena.attack_time == 0.0, "Pesado: el combo termina tras el segundo")
 
 	# Sin estamina para el segundo pesado.
 	foe = _combo_setup(arena)
@@ -1979,16 +2005,16 @@ func _test_sword_combo(arena) -> void:
 	arena.combat.stamina = 1.0
 	_press(arena, "heavy")
 	arena._advance_attack(0.1)
-	check(arena.heavy_combo_step == 0 and arena.attack_time == 0.0 and not arena.heavy_queued, "Pesado: sin estamina el combo termina limpio")
+	check(arena.arma.heavy_combo_step == 0 and arena.attack_time == 0.0 and not arena.arma.heavy_queued, "Pesado: sin estamina el combo termina limpio")
 	# Dibujo: el remate es una estocada recta y el segundo pesado barre al revés.
-	var remate: Dictionary = arena.sword_sample(3, 0.0, arena.FINISHER_PREPARATION + arena.FINISHER_SWEEP_TIME)
-	var segundo: Dictionary = arena.sword_sample(2, 0.0, arena.LIGHT_SECOND_PREPARATION + arena.LIGHT_SECOND_SWEEP_TIME)
+	var remate: Dictionary = arena.arma.sword_sample(3, 0.0, arena.arma.FINISHER_PREPARATION + arena.arma.FINISHER_SWEEP_TIME)
+	var segundo: Dictionary = arena.arma.sword_sample(2, 0.0, arena.arma.LIGHT_SECOND_PREPARATION + arena.arma.LIGHT_SECOND_SWEEP_TIME)
 	check(absf(remate.direction.angle()) < 0.3 and float(remate.length) > float(segundo.length), "Remate: estocada recta y más larga que el segundo")
-	var vuelta_ini: Dictionary = arena.sword_sample(4, 0.0, arena.HEAVY_SECOND_PREPARATION)
-	var vuelta_fin: Dictionary = arena.sword_sample(4, 0.0, arena.HEAVY_SECOND_PREPARATION + arena.HEAVY_SECOND_SWEEP_TIME)
-	var ida: Dictionary = arena.sword_sample(0, 0.0, arena.HEAVY_PREPARATION)
+	var vuelta_ini: Dictionary = arena.arma.sword_sample(4, 0.0, arena.arma.HEAVY_SECOND_PREPARATION)
+	var vuelta_fin: Dictionary = arena.arma.sword_sample(4, 0.0, arena.arma.HEAVY_SECOND_PREPARATION + arena.arma.HEAVY_SECOND_SWEEP_TIME)
+	var ida: Dictionary = arena.arma.sword_sample(0, 0.0, arena.arma.HEAVY_PREPARATION)
 	check(vuelta_ini.direction.angle() > 0.0 and vuelta_fin.direction.angle() < 0.0 and ida.direction.angle() < 0.0, "Segundo pesado: barre en sentido contrario al primero")
-	check(float(arena.sword_trail_window(3, arena.FINISHER_PREPARATION + 0.05).alpha) > 0.0 and float(arena.sword_trail_window(4, arena.HEAVY_SECOND_PREPARATION + 0.05).alpha) > 0.0, "Remate y segundo pesado dejan estela")
+	check(float(arena.arma.sword_trail_window(3, arena.arma.FINISHER_PREPARATION + 0.05).alpha) > 0.0 and float(arena.arma.sword_trail_window(4, arena.arma.HEAVY_SECOND_PREPARATION + 0.05).alpha) > 0.0, "Remate y segundo pesado dejan estela")
 	arena.restart()
 
 func _addon_setup(arena, addon: String) -> Dictionary:
@@ -2004,12 +2030,12 @@ func _test_weapon_addons(arena) -> void:
 	check(not arena.burns.has(0), "Añadido de fuego: el primer ligero no quema")
 	_press(arena, "light")
 	arena._advance_attack(0.18)
-	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	arena._advance_attack(arena.arma.COMBO_SECOND_IMPACT)
 	check(not arena.burns.has(0), "Añadido de fuego: el segundo ligero no quema")
-	arena._advance_attack(arena.COMBO_SECOND_DURATION - arena.COMBO_SECOND_IMPACT - 0.1)
+	arena._advance_attack(arena.arma.COMBO_SECOND_DURATION - arena.arma.COMBO_SECOND_IMPACT - 0.1)
 	_press(arena, "light")
 	arena._advance_attack(0.1)
-	arena._advance_attack(arena.FINISHER_IMPACT)
+	arena._advance_attack(arena.arma.FINISHER_IMPACT)
 	check(arena.burns.has(0), "Añadido de fuego: el remate quema")
 	foe = _addon_setup(arena, "fire")
 	arena._start_attack(true)
@@ -2018,7 +2044,7 @@ func _test_weapon_addons(arena) -> void:
 	check(foe.hp < 200 and not arena.burns.has(0), "Añadido de fuego: el primer pesado no quema")
 	_press(arena, "heavy")
 	arena._advance_attack(0.1)
-	arena._advance_attack(arena.HEAVY_SECOND_IMPACT)
+	arena._advance_attack(arena.arma.HEAVY_SECOND_IMPACT)
 	check(arena.burns.has(0), "Añadido de fuego: el segundo pesado quema")
 	# Agua: todo golpe moja.
 	foe = _addon_setup(arena, "water")
@@ -2033,7 +2059,7 @@ func _test_weapon_addons(arena) -> void:
 	check(arena.gale_flash.is_empty(), "Añadido de viento: el primer ligero no lanza ráfaga")
 	_press(arena, "light")
 	arena._advance_attack(0.18)
-	arena._advance_attack(arena.COMBO_SECOND_IMPACT)
+	arena._advance_attack(arena.arma.COMBO_SECOND_IMPACT)
 	check(not arena.gale_flash.is_empty(), "Añadido de viento: el segundo ligero lanza la ráfaga")
 	# Se guarda y se restaura con la expedición (sala limpia: la vida de prueba de 200 no es un guardado válido).
 	arena.restart()
@@ -2056,11 +2082,11 @@ func _test_weapon_addons(arena) -> void:
 	var foe_edge := _addon_setup(arena, "edge")
 	arena._start_attack(false)
 	arena._advance_attack(0.11)
-	check(foe_edge.hp == 200 - arena.LIGHT_FIRST_DAMAGE - 2, "Filo: +2 en el ligero")
+	check(foe_edge.hp == 200 - arena.arma.LIGHT_FIRST_DAMAGE - 2, "Filo: +2 en el ligero")
 	foe_edge = _addon_setup(arena, "edge")
 	arena._start_attack(true)
 	arena._advance_attack(0.69 - 0.1)
-	check(foe_edge.hp == 200 - arena.HEAVY_DAMAGE - 4, "Filo: +4 en el pesado")
+	check(foe_edge.hp == 200 - arena.arma.HEAVY_DAMAGE - 4, "Filo: +4 en el pesado")
 	_addon_setup(arena, "stamina")
 	var stamina_before: float = arena.combat.stamina
 	arena._start_attack(false)
@@ -2137,10 +2163,10 @@ func _test_counter_tanda_3(arena) -> void:
 	foe.hp = 200
 	foe.phase = "chase"
 	arena.attack_heavy = false
-	arena.light_combo_step = 1
+	arena.arma.light_combo_step = 1
 	arena.attack_direction = Vector2.RIGHT
 	arena._resolve_attack()
-	check(foe.hp == 200 - roundi(arena.LIGHT_FIRST_DAMAGE * upgrade.DUEL_MARK_MULTIPLIER), "El marcado recibe un 20 % más de daño")
+	check(foe.hp == 200 - roundi(arena.arma.LIGHT_FIRST_DAMAGE * upgrade.DUEL_MARK_MULTIPLIER), "El marcado recibe un 20 % más de daño")
 	arena.duel_marks[0] = 0.01
 	arena.hitstop_remaining = 0.0
 	arena._physics_process(0.02)
