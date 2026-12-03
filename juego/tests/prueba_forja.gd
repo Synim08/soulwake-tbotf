@@ -25,7 +25,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match event.keycode:
 		KEY_F:
-			campaign._press_unlock_mace()
+			campaign._press_unlock()
 		KEY_R:
 			_reset()
 		KEY_T:

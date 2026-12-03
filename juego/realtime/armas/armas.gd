@@ -7,7 +7,7 @@ const SCRIPTS := {
 	"mace": preload("res://realtime/armas/mazo.gd"),
 	"spear": preload("res://realtime/armas/lanza.gd"),
 }
-const IDS := ["sword", "mace"]  # el orden de las pestañas de la herrería; la lanza entra al generalizarla
+const IDS := ["sword", "mace", "spear"]  # el orden de las pestañas de la herrería
 const NAMES := {"sword": "Espada", "mace": "Mazo", "spear": "Lanza"}
 const ARTICLED := {"sword": "la espada", "mace": "el mazo", "spear": "la lanza"}
 
