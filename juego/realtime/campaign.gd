@@ -9,6 +9,7 @@ const EstiloTinta = preload("res://hud/estilo_tinta.gd")
 const TintaTransicion = preload("res://realtime/tinta_transicion.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
 const Forge = preload("res://realtime/forge.gd")
+const EspadaHerreria = preload("res://realtime/espada_herreria.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
 const ForestRoom = preload("res://realtime/forest_room.gd")
@@ -44,6 +45,19 @@ var forge_build_button: Button
 var temper_button: Button
 var forge_back: Button
 var addon_buttons: Dictionary = {}
+var addon_rows: Dictionary = {}  # id -> {name, status, dot}: las piezas de cada fila del catálogo
+var forge_sword: Control
+var forge_store: Label
+var forge_card_title: Label
+var forge_card_text: Label
+var forge_selected := "fire"  # el añadido de la ficha
+var forge_panel: Panel
+var forge_card: Control  # la ficha entera, para darle la vuelta como una carta
+var forge_open := false  # el menú sigue a la vista mientras se va, pero ya no bloquea el pueblo
+var forge_tween: Tween
+var forge_row_x := {}  # id -> posición de reposo de cada fila
+var forge_hammer: Tween  # los martillazos en curso
+var forge_sweeps: Array[ColorRect] = []  # los dos trazos que cruzan la pantalla al abrir y cerrar
 var notice := ""
 var blocked := false
 var returning := false
@@ -215,52 +229,296 @@ func _build_forge_menu() -> void:
 	village.add_child(forge_menu)
 	forge_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := Panel.new()
+	forge_panel = panel
 	forge_menu.add_child(panel)
-	Encuadre.anclar(panel, Rect2(316, 96, 520, 576))
+	Encuadre.anclar(panel, Rect2(76, 64, 1000, 640))
+	# izquierda: la espada y lo que lleva; derecha: el catálogo y la ficha del añadido elegido
 	var title := _label("Herrería", 34, GOLD)
 	title.add_theme_font_override("font", DISPLAY)
-	_place_botica(panel, title, Rect2(32, 24, 456, 42))
-	forge_note = _label("", 17, MUTED)
-	forge_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place_botica(panel, forge_note, Rect2(32, 78, 456, 55))
+	_place_botica(panel, title, Rect2(32, 22, 360, 42))
+	_place_botica(panel, _label("Espada y escudo", 17, MUTED), Rect2(34, 66, 360, 26))
+	forge_sword = EspadaHerreria.new()
+	forge_sword.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place_botica(panel, forge_sword, Rect2(24, 96, 360, 330))
 	forge_build_button = Button.new()
 	forge_build_button.text = "Reconstruir · %d madera" % Forge.FORGE_COST
 	forge_build_button.pressed.connect(rebuild_forge)
-	_place_botica(panel, forge_build_button, Rect2(32, 146, 456, 44))
+	_place_botica(panel, forge_build_button, Rect2(40, 450, 320, 44))
 	temper_button = Button.new()
-	temper_button.pressed.connect(temper_forge)
-	_place_botica(panel, temper_button, Rect2(32, 146, 456, 44))  # ocupa el sitio de la obra, que ya no hace falta
+	temper_button.pressed.connect(_press_temper)
+	_place_botica(panel, temper_button, Rect2(40, 450, 320, 44))  # ocupa el sitio de la obra, que ya no hace falta
+	forge_store = _label("", 16, MUTED)
+	forge_store.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place_botica(panel, forge_store, Rect2(34, 528, 350, 90))
+	forge_note = _label("", 16, MUTED)
+	forge_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place_botica(panel, forge_note, Rect2(424, 26, 544, 50))
+	var row_press := StyleBoxFlat.new()
+	row_press.bg_color = Color(0.93, 0.89, 0.8, 0.16)
 	var index := 0
 	for id: String in Forge.ADDONS:
-		var button := Button.new()
+		var button := Button.new()  # una fila: el punto del color, el nombre y, a la derecha, el estado o el precio
+		for estado in ["normal", "disabled", "hover", "focus"]:  # la fila elegida la marca su pincelada
+			button.add_theme_stylebox_override(estado, StyleBoxEmpty.new())
+		button.add_theme_stylebox_override("pressed", row_press)
 		button.pressed.connect(_press_addon.bind(id))
-		_place_botica(panel, button, Rect2(32, 200 + index * 50, 456, 44))
+		button.focus_entered.connect(_select_addon.bind(id))
+		button.mouse_entered.connect(_select_addon.bind(id))
+		_place_botica(panel, button, Rect2(420, 84 + index * 50, 548, 44))
+		var stroke := _brush(Color(GOLD, 0.3))
+		_place_botica(button, stroke, Rect2(-10, 0, 568, 44))
+		stroke.material.set_shader_parameter("hasta", 0.0)
+		var dot := ColorRect.new()
+		dot.color = Forge.ADDON_COLORS[id]
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place_botica(button, dot, Rect2(14, 16, 12, 12))
+		var name_label := _label(Forge.ADDONS[id], 20, INK)
+		_place_botica(button, name_label, Rect2(38, 8, 200, 28))
+		var status := _label("", 17, MUTED)
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_place_botica(button, status, Rect2(220, 10, 314, 26))
 		addon_buttons[id] = button
+		addon_rows[id] = {"name": name_label, "status": status, "dot": dot, "stroke": stroke.material}
 		index += 1
+	var rule := ColorRect.new()
+	rule.color = Color(0.85, 0.8, 0.69, 0.3)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place_botica(panel, rule, Rect2(424, 392, 544, 2))
+	forge_card = Control.new()
+	forge_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place_botica(panel, forge_card, Rect2(424, 400, 544, 160))
+	forge_card.pivot_offset = forge_card.size / 2.0
+	forge_card_title = _label("", 24, GOLD)
+	forge_card_title.add_theme_font_override("font", DISPLAY)
+	_place_botica(forge_card, forge_card_title, Rect2(0, 6, 544, 34))
+	forge_card_text = _label("", 17, INK)
+	forge_card_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place_botica(forge_card, forge_card_text, Rect2(0, 44, 544, 110))
 	forge_back = Button.new()
 	forge_back.text = "Volver al pueblo"
 	forge_back.pressed.connect(_close_forge)
-	_place_botica(panel, forge_back, Rect2(32, 510, 456, 44))
+	_place_botica(panel, forge_back, Rect2(720, 572, 248, 44))
+	for sweep in [[Color("d9cbb0"), Rect2(-224, 244, 1600, 280)], [GOLD, Rect2(-224, 470, 1600, 70)]]:
+		var stroke := _brush(sweep[0])
+		forge_menu.add_child(stroke)
+		Encuadre.anclar(stroke, sweep[1])
+		stroke.material.set_shader_parameter("hasta", 0.0)
+		forge_sweeps.append(stroke)
 	forge_menu.hide()
+
+## Una pincelada de pincel seco (trazo_menu.gdshader); se pinta y se borra con `hasta` y `desde`.
+func _brush(color: Color) -> ColorRect:
+	var stroke := ColorRect.new()
+	stroke.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://realtime/trazo_menu.gdshader")
+	material.set_shader_parameter("tinta", color)
+	material.set_shader_parameter("semilla", randf() * 50.0)
+	stroke.material = material
+	return stroke
+
+## Los trazos grandes cruzan en diagonal: se pintan en un golpe y se borran por detrás.
+func _sweep(t: Tween, reverse: bool) -> void:
+	for k in forge_sweeps.size():
+		var stroke := forge_sweeps[k]
+		stroke.pivot_offset = stroke.size / 2.0
+		stroke.rotation = -0.32 if k == 0 else -0.26
+		stroke.scale.x = -1.0 if reverse else 1.0
+		var material: ShaderMaterial = stroke.material
+		material.set_shader_parameter("desde", 0.0)
+		material.set_shader_parameter("hasta", 0.0)
+		var delay := 0.05 * k
+		t.tween_property(material, "shader_parameter/hasta", 1.0, 0.16).set_delay(delay).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		t.tween_property(material, "shader_parameter/desde", 1.0, 0.2).set_delay(delay + 0.14).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+
+## La pincelada dorada pasa de la fila de antes a la elegida.
+func _mark_row(old: String, id: String, delay := 0.0) -> void:
+	var t := create_tween().set_parallel(true)
+	if addon_rows.has(old) and old != id:
+		t.tween_property(addon_rows[old].stroke, "shader_parameter/desde", 1.0, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	var material: ShaderMaterial = addon_rows[id].stroke
+	material.set_shader_parameter("desde", 0.0)
+	material.set_shader_parameter("hasta", 0.0)
+	t.tween_property(material, "shader_parameter/hasta", 1.0, 0.16).set_delay(delay).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 
 func _open_forge() -> void:
 	if is_instance_valid(route):
 		return
 	forge_menu.show()
+	forge_open = true
 	preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
 	pueblo.enabled = false
 	_sync_village()
+	_animate_forge_in()
 	var button: Button = addon_buttons.values()[0] if state.forge else forge_build_button
 	(forge_back if button.disabled else button).grab_focus()
 
+func _select_addon(id: String) -> void:
+	if id == forge_selected:
+		return
+	_mark_row(forge_selected, id)
+	forge_selected = id
+	# la ficha se da la vuelta como una carta y cambia de cara a mitad del giro
+	var giro := create_tween()
+	giro.tween_property(forge_card, "scale:x", 0.0, 0.07).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	giro.tween_callback(_sync_forge_card)
+	giro.tween_property(forge_card, "scale:x", 1.0, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+## Coreografía de la herrería (piloto de menús animados): todo entra escalonado, en diagonal y
+## con un pequeño rebote; nada dura más de 0,4 s para que el menú no haga esperar.
+func _animate_forge_in() -> void:
+	if is_instance_valid(forge_tween):
+		forge_tween.kill()
+	forge_menu.modulate.a = 1.0
+	forge_panel.pivot_offset = forge_panel.size / 2.0
+	forge_panel.scale = Vector2(0.5, 0.5)
+	forge_panel.rotation = -0.22
+	forge_panel.modulate.a = 0.0
+	forge_menu.color.a = 0.0
+	var sword_rest: Vector2 = forge_sword.position
+	forge_sword.modulate.a = 0.0
+	for id: String in addon_buttons:
+		addon_buttons[id].modulate.a = 0.0
+	# el primer cuadro con el menú tarda (se generan las manchas de tinta): sin esperarlo, el salto se come la entrada
+	await get_tree().process_frame
+	if not forge_open:
+		return
+	var t := create_tween().set_parallel(true)
+	forge_tween = t
+	_sweep(t, false)
+	for id: String in addon_rows:
+		addon_rows[id].stroke.set_shader_parameter("hasta", 0.0)
+	_mark_row("", forge_selected, 0.5)
+	t.tween_property(forge_menu, "color:a", botica_menu.color.a, 0.22)
+	t.tween_property(forge_panel, "modulate:a", 1.0, 0.14)
+	t.tween_property(forge_panel, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(forge_panel, "rotation", 0.0, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# la espada se clava en diagonal desde abajo a la izquierda
+	forge_sword.pivot_offset = forge_sword.size / 2.0
+	forge_sword.position = sword_rest + Vector2(-240, 300)
+	forge_sword.rotation = -1.3
+	forge_sword.modulate.a = 0.0
+	t.tween_property(forge_sword, "position", sword_rest, 0.32).set_delay(0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(forge_sword, "rotation", 0.0, 0.32).set_delay(0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(forge_sword, "modulate:a", 1.0, 0.12).set_delay(0.1)
+	# los huecos caen sobre la hoja uno tras otro
+	for i in Forge.MAX_SLOTS:
+		forge_sword.set_pop(0.0, i)
+		t.tween_method(forge_sword.set_pop.bind(i), 0.0, 1.0, 0.4).set_delay(0.32 + 0.09 * i).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	# las filas entran como tiras de papel desde la derecha
+	var index := 0
+	for id: String in addon_buttons:
+		var row: Button = addon_buttons[id]
+		if not forge_row_x.has(id):
+			forge_row_x[id] = row.position.x
+		row.position.x = forge_row_x[id] + (260 if index % 2 == 0 else 360)  # pares e impares a distinto ritmo
+		row.modulate.a = 0.0
+		var delay := 0.12 + 0.045 * index
+		t.tween_property(row, "position:x", forge_row_x[id], 0.3).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		t.tween_property(row, "modulate:a", 1.0, 0.16).set_delay(delay)
+		index += 1
+	forge_card.scale = Vector2(0.2, 0)
+	t.tween_property(forge_card, "scale", Vector2.ONE, 0.36).set_delay(0.42).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+func _animate_forge_out() -> void:
+	if is_instance_valid(forge_tween):
+		forge_tween.kill()
+	var t := create_tween().set_parallel(true)
+	forge_tween = t
+	_sweep(t, true)
+	t.tween_property(forge_panel, "scale", Vector2(0.55, 0.55), 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	t.tween_property(forge_panel, "rotation", 0.25, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	t.tween_property(forge_menu, "modulate:a", 0.0, 0.2).set_delay(0.1)
+	t.chain().tween_callback(func() -> void:
+		forge_menu.hide()
+		forge_menu.modulate.a = 1.0)
+
+## El hueco que cambia salta y suelta un anillo de tinta.
+func _pop_slot(i: int) -> void:
+	if i < 0 or i >= Forge.MAX_SLOTS:
+		return
+	var t := create_tween().set_parallel(true)
+	t.tween_method(forge_sword.set_pop.bind(i), 1.9, 1.0, 0.5).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	t.tween_method(forge_sword.set_flash.bind(i), 1.0, 0.0, 0.75)
+
+## Templar: tres martillazos sobre el hueco cerrado; el candado aguanta hasta el último, que lo abre.
+func _press_temper() -> void:
+	var before: int = int(state.slots)
+	if not temper_forge():
+		return
+	_stop_hammer()
+	forge_sword.slots = before
+	_hammer(before, 3, true)
+
+## Martillazos sobre el hueco `i`, el último fuerte si `temple`. No bloquean el menú.
+func _hammer(i: int, blows := 1, temple := false) -> void:
+	_stop_hammer()
+	var t := create_tween()
+	forge_hammer = t
+	for k in blows:
+		var last := k == blows - 1
+		t.tween_method(forge_sword.set_hammer.bind(i), 0.0, EspadaHerreria.HIT, 0.19 if last else 0.11)
+		t.tween_callback(_strike.bind(i, last, temple and last))
+		t.tween_method(forge_sword.set_hammer.bind(i), EspadaHerreria.HIT, 1.0, 0.16 if last else 0.07)
+
+## Si llega otra orden a mitad de un martillazo, se corta y la espada queda como debe.
+func _stop_hammer() -> void:
+	if is_instance_valid(forge_hammer) and forge_hammer.is_running():
+		forge_hammer.kill()
+	forge_sword.covered = -1
+	forge_sword.slots = int(state.slots)
+	forge_sword.set_hammer(1.0, -1)
+
+func _strike(i: int, last: bool, heavy: bool) -> void:
+	preload("res://realtime/sonido.gd").tocar(self, "martillo-temple" if heavy else "martillo-ligero", -4.0 if heavy else -7.0)
+	create_tween().tween_method(forge_sword.set_sparks, 1.0, 0.0, 0.32 if heavy else 0.22)
+	forge_sword.pivot_offset = forge_sword.size / 2.0
+	forge_sword.rotation = 0.07 if heavy else 0.035  # la espada da un respingo
+	create_tween().tween_property(forge_sword, "rotation", 0.0, 0.25).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	if not last:
+		create_tween().tween_method(forge_sword.set_pop.bind(i), 1.3, 1.0, 0.12)
+		return
+	forge_sword.covered = -1
+	forge_sword.slots = int(state.slots)
+	_pop_slot(i)
+	if not heavy:
+		return
+	var rest: Vector2 = forge_panel.position
+	var t := create_tween()
+	for k in 10:
+		var amount := 26.0 * (1.0 - k / 10.0)
+		t.tween_property(forge_panel, "position", rest + Vector2(amount if k % 2 == 0 else -amount, amount * 0.5), 0.028)
+	t.tween_property(forge_panel, "position", rest, 0.04)
+	var punch := create_tween()  # el golpe aplasta el panel y lo suelta
+	punch.tween_property(forge_panel, "scale", Vector2(1.06, 0.94), 0.05)
+	punch.tween_property(forge_panel, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+func _sync_forge_card() -> void:
+	var id := forge_selected
+	forge_card_title.text = Forge.ADDONS[id]
+	var hint := ""
+	if not state.addons.has(id):
+		if Forge.ELEMENTS.has(id):
+			hint = "Fabricar: %d esencias de %s." % [Forge.ADDON_COST, {"fire": "fuego", "water": "agua", "wind": "viento"}[id]]
+		else:
+			hint = "Fabricar: %d madera y %d mineral." % [Forge.STAT_WOOD_COST, Forge.STAT_ORE_COST]
+	elif state.weapon_addons.has(id):
+		hint = "Puesto en la espada. Púlsalo para quitarlo."
+	elif state.weapon_addons.size() >= int(state.slots):
+		hint = "Los huecos están llenos: quita otro añadido o templa la espada."
+	else:
+		hint = "Púlsalo para ponerlo en un hueco libre."
+	forge_card_text.text = Forge.DESCRIPTIONS[id] + "\n" + hint
+
 func _close_forge() -> void:
-	forge_menu.hide()
+	forge_open = false
+	_animate_forge_out()
 	pueblo.enabled = true
 	_sync_village()
 	forge_button.grab_focus()
 
 func _menu_open() -> bool:
-	return botica_menu.visible or (is_instance_valid(forge_menu) and forge_menu.visible)
+	return botica_menu.visible or forge_open
 
 func _temper_cost() -> int:
 	return Forge.TEMPER_COSTS[int(state.slots) - 1] if int(state.slots) < Forge.MAX_SLOTS else 0
@@ -280,10 +538,24 @@ func temper_forge() -> bool:
 
 ## El mismo botón fabrica el añadido y, ya fabricado, lo pone o lo quita.
 func _press_addon(id: String) -> void:
+	var before: Array = state.weapon_addons.duplicate()
 	if state.addons.has(id):
 		equip_addon(id)
 	else:
 		craft_addon(id)
+	if state.weapon_addons.size() > before.size():
+		var i: int = state.weapon_addons.size() - 1
+		_hammer(i)
+		forge_sword.covered = i  # la runa aparece con el golpe
+	elif state.weapon_addons.size() < before.size():
+		_stop_hammer()
+		var gone: String = before.filter(func(x: String) -> bool: return not state.weapon_addons.has(x))[0]
+		forge_sword.eject_id = gone
+		forge_sword.eject_slot = before.find(gone)
+		create_tween().tween_method(forge_sword.set_eject, 0.0, 1.0, 0.45)
+		preload("res://realtime/sonido.gd").tocar(self, "gota-de-tinta", -9.0, 0.1)
+		for i in range(forge_sword.eject_slot, state.weapon_addons.size()):  # los de detrás bajan un hueco, sin anillo
+			create_tween().tween_method(forge_sword.set_pop.bind(i), 0.6, 1.0, 0.25).set_delay(0.05 * i).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func rebuild_forge() -> bool:
 	if not _can_prepare() or state.forge or int(state.bank) < Forge.FORGE_COST:
@@ -296,6 +568,7 @@ func rebuild_forge() -> bool:
 		notice = ""
 	if saved and forge_menu.visible and is_instance_valid(pueblo_3d):
 		forge_menu.hide()
+		forge_open = false
 		_play_obra(_open_forge)
 		return saved
 	_sync_village()
@@ -366,7 +639,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(botica_menu) and botica_menu.visible and event.is_action_pressed("ui_cancel"):
 		_close_botica()
 		get_viewport().set_input_as_handled()
-	elif is_instance_valid(forge_menu) and forge_menu.visible and event.is_action_pressed("ui_cancel"):
+	elif forge_open and event.is_action_pressed("ui_cancel"):
 		_close_forge()
 		get_viewport().set_input_as_handled()
 
@@ -461,7 +734,7 @@ func _sync_village() -> void:
 	forge_build_button.visible = not state.forge
 	forge_build_button.disabled = not _can_prepare() or int(state.bank) < Forge.FORGE_COST
 	temper_button.visible = state.forge
-	temper_button.text = "Templar · %d mineral · hueco %d de %d" % [_temper_cost(), int(state.slots) + 1, Forge.MAX_SLOTS] if int(state.slots) < Forge.MAX_SLOTS else "Temple completo · %d huecos" % Forge.MAX_SLOTS
+	temper_button.text = "Templar · %d mineral" % _temper_cost() if int(state.slots) < Forge.MAX_SLOTS else "Temple completo"
 	temper_button.disabled = not _can_prepare() or int(state.slots) >= Forge.MAX_SLOTS or int(state.get("bank_ore", 0)) < _temper_cost()
 	var full: bool = state.weapon_addons.size() >= int(state.slots)
 	if active:
@@ -469,20 +742,35 @@ func _sync_village() -> void:
 	elif not notice.is_empty():
 		forge_note.text = notice
 	elif state.forge:
-		forge_note.text = "Huecos · %d de %d ocupados. Ponerlos y quitarlos no cuesta nada; templar con mineral abre más." % [state.weapon_addons.size(), int(state.slots)]
+		forge_note.text = "Huecos · %d de %d ocupados. Ponerlos y quitarlos no cuesta nada." % [state.weapon_addons.size(), int(state.slots)]
 	else:
 		forge_note.text = "Almacén · %d / %d madera. Reconstruye la herrería para forjar añadidos." % [state.bank, Forge.FORGE_COST]
 	for id: String in addon_buttons:
 		var button: Button = addon_buttons[id]
+		var row: Dictionary = addon_rows[id]
 		button.visible = state.forge
 		var worn: bool = state.weapon_addons.has(id)
 		if state.addons.has(id):
-			button.text = "%s · %s" % [Forge.ADDONS[id], "puesto · quitar" if worn else "poner"]
+			row.status.text = "puesto" if worn else "poner"
+			row.status.add_theme_color_override("font_color", GOLD if worn else INK)
 			button.disabled = not _can_prepare() or (not worn and full)
 		else:
-			var price := "%d / %d esencias" % [int(banked_essences.get(id, 0)), Forge.ADDON_COST] if Forge.ELEMENTS.has(id) else "%d madera · %d mineral" % [Forge.STAT_WOOD_COST, Forge.STAT_ORE_COST]
-			button.text = "%s · fabricar · %s" % [Forge.ADDONS[id], price]
+			row.status.text = "%d / %d esencias" % [int(banked_essences.get(id, 0)), Forge.ADDON_COST] if Forge.ELEMENTS.has(id) else "%d madera · %d mineral" % [Forge.STAT_WOOD_COST, Forge.STAT_ORE_COST]
+			row.status.add_theme_color_override("font_color", MUTED)
 			button.disabled = not _can_prepare() or not _can_afford_addon(id)
+		row.name.modulate.a = 0.5 if button.disabled else 1.0
+		row.dot.modulate.a = 0.5 if button.disabled else 1.0
+	forge_sword.visible = state.forge
+	forge_sword.slots = int(state.slots)
+	forge_sword.worn = state.weapon_addons
+	forge_sword.queue_redraw()
+	var stock := "Almacén · %d madera · %d mineral\nEsencias ·" % [int(state.bank), int(state.get("bank_ore", 0))]
+	for key in Store.ESSENCES:
+		stock += " %d %s" % [int(banked_essences.get(key, 0)), {"fire": "fuego", "water": "agua", "wind": "viento"}[key]]
+	forge_store.text = stock
+	forge_card_title.visible = state.forge
+	forge_card_text.visible = state.forge
+	_sync_forge_card()
 	pueblo.refresh()
 	botica_button.text = "Botica · " + Kits.KITS[state.potion_kit].name if state.botica else "Botica de campaña"
 	build_button.visible = not state.botica

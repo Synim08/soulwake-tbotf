@@ -163,6 +163,25 @@ def florecer():
     return normal(svf(pista, 5000, 0.7, "lp"), 0.6)  # apagado: es una muerte, no un premio
 
 
+def martillo(temple=False):
+    """Martillazo en la herrería: el chasquido del golpe, los modos inarmónicos del acero (los agudos
+    se apagan antes, con un batido que lo hace brillar), un 'tum' grave de cuerpo y la cola que zumba."""
+    dur = 1.1 if temple else 0.45
+    n = len(t(dur))
+    tt = t(dur)
+    f0 = 820.0 if temple else 1250.0
+    largo = 2.4 if temple else 1.0  # cuánto aguanta el metal
+    metal = np.zeros(n)
+    for razon, peso, caida in [(1.0, 1.0, 0.22), (1.59, 0.7, 0.15), (2.33, 0.55, 0.1), (3.21, 0.35, 0.06), (4.52, 0.2, 0.035)]:
+        f = f0 * razon
+        batido = 0.5 * (np.sin(2 * np.pi * f * tt) + np.sin(2 * np.pi * (f * 1.004) * tt))
+        metal += peso * batido * np.exp(-tt / (caida * largo))
+    clic = svf(rng.standard_normal(n), 5200, 0.9, "bp") * env(n, 0.0003, 0.003)
+    tum = np.sin(2 * np.pi * np.cumsum(np.geomspace(160 if temple else 220, 70, n)) / SR) * env(n, 0.001, 0.05 if temple else 0.025)
+    x = 0.55 * metal * np.minimum(tt / 0.001, 1) + 0.6 * clic + (0.9 if temple else 0.5) * tum
+    return normal(svf(x, 7000, 0.7, "lp"), 0.7)
+
+
 if __name__ == "__main__":
     hechos = [
         guardar("propio-pincelada-ligera", pincelada()),
@@ -173,6 +192,8 @@ if __name__ == "__main__":
         guardar("propio-madera", madera()),
         guardar("propio-mana", mana()),
         guardar("propio-florecer", florecer()),
+        guardar("propio-martillo-ligero", martillo()),
+        guardar("propio-martillo-temple", martillo(True)),
     ]
     # los que usa el juego, sin el prefijo de la comparación
     juego = Path(__file__).resolve().parent.parent / "juego/realtime/assets/sonido"

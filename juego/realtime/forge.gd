@@ -11,6 +11,15 @@ const MAX_SLOTS := 3
 const TEMPER_COSTS := [2, 4]  # mineral para abrir el 2.º y el 3.er hueco
 const STAMINA_RATIO := 0.8  # Aguante
 const SAP_MANA := 3.0  # Savia, por golpe que acierta
+const ADDON_COLORS := {"fire": Color("ff9b58"), "water": Color("5bb8ec"), "wind": Color("c9dccb"), "edge": Color("edca89"), "stamina": Color("9cc98a"), "sap": Color("7fd0c0")}
+const DESCRIPTIONS := {
+	"fire": "El remate y el segundo pesado dejan una carga de quemadura.",
+	"water": "Todo golpe de espada moja al enemigo.",
+	"wind": "El segundo ligero lanza el Corte de vendaval y cuenta como tenerlo.",
+	"edge": "+2 de daño en los ligeros y +4 en los pesados.",
+	"stamina": "Ligeros y pesados cuestan un 20 % menos de estamina.",
+	"sap": "+3 de maná por cada golpe que acierta.",
+}
 
 ## Los añadidos puestos de una expedición; las de la herrería de un hueco guardaban un texto.
 static func run_addons(run: Dictionary) -> Array:
