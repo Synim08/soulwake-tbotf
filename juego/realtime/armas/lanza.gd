@@ -118,3 +118,45 @@ func on_block(index: int = -1, rushing: bool = false) -> void:
 	enemy.phase = "stun"
 	enemy.time = SPEAR_HOLD_STUN
 	enemy.duration = SPEAR_HOLD_STUN
+
+
+# --- En pantalla: la estocada es la lanza fija hacia delante, que sale y vuelve. ---
+# Las poses son las de los ligeros de la espada, aceleradas al tiempo de cada estocada.
+
+func _swing_duration(step: int) -> float:
+	match step:
+		1: return SPEAR_FIRST_DURATION
+		2: return SPEAR_SECOND_DURATION
+		3: return SPEAR_FINISHER_DURATION
+	return super(step)
+
+
+func _swing_pose(step: int, elapsed: float) -> Dictionary:
+	if step == 0 or step == 4:
+		return super(step, elapsed)
+	var pose: Dictionary = super(step, elapsed * super._swing_duration(step) / _swing_duration(step))
+	pose.blade_offset = 0.0  # recta: no barre
+	pose.alpha = 0.0
+	return pose
+
+
+func _blade_length(step: int, extension: float) -> float:
+	return lerpf(30.0, 44.0 if step == 0 or step == 4 else 66.0, extension)
+
+
+## Las estocadas no dejan estela de arco; el pesado conserva la de la espada.
+func sword_trail_window(step: int, elapsed: float) -> Dictionary:
+	if step == 0 or step == 4:
+		return super(step, elapsed)
+	return {"start": 0.0, "end": 0.0, "alpha": 0.0, "thick": 0.0}
+
+
+## El asta desde detrás de la mano hasta la punta, y una hoja de hueso con filo de tinta.
+func draw_3d(vista, mano: Vector3, dir: Vector2, view: Node2D) -> void:
+	var largo := float(view.sword_length)
+	var cola: Vector3 = mano - vista._en_suelo(dir, 10.0)
+	var cuello: Vector3 = mano + vista._en_suelo(dir, largo - 12.0)
+	var punta: Vector3 = mano + vista._en_suelo(dir, largo)
+	vista._cinta(cola, cuello, 3.0, Color("554435"))
+	vista._cinta(cuello, punta, 5.0, Color("281820"))
+	vista._cinta(cuello + vista._en_suelo(dir, 1.5), punta - vista._en_suelo(dir, 1.5), 3.0, Color("d9cbb0") * Color(1.3, 1.3, 1.3))
