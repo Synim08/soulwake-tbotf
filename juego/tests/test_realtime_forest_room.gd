@@ -395,7 +395,7 @@ func _check_weaver(route) -> void:
 	route.player = middle + across * 38
 	var original_direction: Vector2 = route.attack_direction
 	route.attack_direction = -across
-	route._cut_weaver_threads(route.LIGHT_FIRST_REACH, route.LIGHT_FIRST_AIM_THRESHOLD)
+	route._cut_weaver_threads(route.arma.LIGHT_FIRST_REACH, route.arma.LIGHT_FIRST_AIM_THRESHOLD)
 	_check(route.weaver_threads.size() == 1, "Un ligero corta la hebra que tiene delante.")
 	thread = route.weaver_threads[0]
 	middle = (thread.from + thread.to) * 0.5
@@ -819,13 +819,13 @@ func _test_enemy_prototypes() -> void:
 	route.player = Vector2(430, 392)
 	route.attack_direction = Vector2.DOWN
 	route._resolve_attack()
-	_check(beetle.hp == 42 - route.LIGHT_FIRST_DAMAGE, "El escarabajo recibe daño por el flanco mientras se mueve.")
+	_check(beetle.hp == 42 - route.arma.LIGHT_FIRST_DAMAGE, "El escarabajo recibe daño por el flanco mientras se mueve.")
 	beetle.hp = 42
 	beetle.position = Vector2(430, 450)
 	route.player = Vector2(494, 392)
 	route.attack_direction = Vector2.DOWN
 	route._resolve_attack()
-	_check(spitter.hp == spitter_hp - route.LIGHT_FIRST_DAMAGE, "Desde el flanco el ligero alcanza directamente al escupidor.")
+	_check(spitter.hp == spitter_hp - route.arma.LIGHT_FIRST_DAMAGE, "Desde el flanco el ligero alcanza directamente al escupidor.")
 	spitter.hp = spitter_hp
 	spitter.position = Vector2(494, 450)
 	route.player = Vector2(370, 450)
@@ -910,10 +910,12 @@ func _test_paired_spitters() -> void:
 	if not store.write(cleared) or not _open_campaign(true, seed_value, false, false, false, true, true) or not _complete_entry():
 		return
 	var route = campaign.route
-	route.mace_stored_charge = 0.5
+	route.weapon = "mace"
+	route.arma.mace_stored_charge = 0.5
 	if not _check(route._enter_zone(route.Zones.FOREST), "Se guarda el encuentro con dos escupidores al entrar en el claro."):
 		return
-	_check(route.mace_stored_charge == 0.0, "Mazo: la carga del Guardián se pierde al cambiar de sala.")
+	_check(route.arma.mace_stored_charge == 0.0, "Mazo: la carga del Guardián se pierde al cambiar de sala.")
+	route.weapon = "sword"
 	var first: int = route._forest_first_enemy() + 1
 	var second: int = route._second_spitter_index(route.Zones.FOREST)
 	var home: Vector2 = route.enemies[second].home

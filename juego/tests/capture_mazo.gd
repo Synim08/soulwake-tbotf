@@ -39,14 +39,14 @@ func _run() -> void:
 	# Carga completa y soltar.
 	route.combat.stamina = route.combat.STAMINA_MAX
 	Input.action_press("heavy")
-	route._begin_mace_charge()
+	route.arma._begin_mace_charge()
 	create_timer(0.85).timeout.connect(func() -> void: Input.action_release("heavy"))
 	await _secuencia(salida + "mazo-carga.png", 4)
 	await create_timer(0.6).timeout
 	# Sin soltar: tiembla en el límite y el golpe sale solo.
 	route.combat.stamina = route.combat.STAMINA_MAX
 	Input.action_press("heavy")
-	route._begin_mace_charge()
+	route.arma._begin_mace_charge()
 	await create_timer(1.1).timeout
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(salida + "mazo-limite-foto.png")
