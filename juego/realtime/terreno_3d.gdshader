@@ -50,6 +50,15 @@ void fragment() {
 		c *= 1.0 - 0.3 * (1.0 - smoothstep(0.42, 0.52, m));  // el pigmento se acumula en el borde del camino
 	}
 	c *= 0.94 + 0.1 * grano;  // grano del papel
+	// luz moteada (prueba/postpro-diorama): sol entre las copas, dos capas que se mecen despacio
+	float sol_a = texture(ruido, px * 0.11 + TIME * vec2(0.004, 0.0025)).r;
+	float sol_b = texture(ruido, px * 0.15 + vec2(0.5, 0.3) + TIME * vec2(-0.003, 0.0035)).r;
+	float mota = smoothstep(0.56, 0.6, (sol_a + sol_b) * 0.5);
+	// sombras de nubes: manchas grandes que cruzan la sala en ~30 s y apagan el sol moteado a su paso
+	float nube = smoothstep(0.48, 0.62, texture(ruido, px * 0.012 + TIME * vec2(0.012, 0.005)).r);
+	mota *= 1.0 - nube;
+	c = mix(c * 0.9, c * vec3(1.6, 1.45, 1.1), mota);
+	c *= mix(vec3(1.0), vec3(0.68, 0.74, 0.82), nube);  // la sombra, algo fría
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }

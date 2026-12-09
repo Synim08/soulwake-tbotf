@@ -136,6 +136,12 @@ func _ready() -> void:
 	var capa := CanvasLayer.new()
 	capa.layer = -1  # encima del 3D, pero debajo de la HUD y los menús
 	add_child(capa)
+	var rayos_sol := ColorRect.new()  # rayos de sol en pantalla: entran por la esquina, nunca tapan el centro
+	rayos_sol.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rayos_sol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rayos_sol.material = ShaderMaterial.new()
+	rayos_sol.material.shader = load("res://realtime/rayos_sol.gdshader")
+	capa.add_child(rayos_sol)
 	textos = Node2D.new()
 	textos.draw.connect(_dibujar_textos)
 	capa.add_child(textos)
@@ -245,7 +251,7 @@ func _entorno() -> void:
 	cielo_de_dia = env.sky
 	add_child(we)
 	sol = DirectionalLight3D.new()
-	sol.rotation_degrees = Vector3(-55, 28, 0)
+	sol.rotation_degrees = Vector3(-55, 200, 0)  # de arriba a la izquierda, como los rayos de sol en pantalla: sombras hacia abajo a la derecha
 	sol.light_color = Color("#fff0d6")
 	sol.light_energy = 1.45
 	sol.shadow_enabled = true
@@ -2303,8 +2309,29 @@ func _ambiente_de_maqueta(activo: bool) -> void:
 	entorno.glow_intensity = 0.8 if activo else 0.5
 	sol.light_color = Color("#ffe2b8") if activo else Color("#fff0d6")  # la luz, cálida
 	sol.light_energy = 1.45
-	atributos.dof_blur_amount = 0.11 if activo else 0.06
 	tinta.visible = activo
+	# diorama (prueba/postpro-diorama): tilt-shift estrecho alrededor de Caelan (cámara a ~25 m)
+	atributos.dof_blur_near_distance = 22.5
+	atributos.dof_blur_far_distance = 27.0
+	atributos.dof_blur_far_transition = 4.0
+	atributos.dof_blur_amount = 0.16 if activo else 0.1
+	RenderingServer.camera_attributes_set_dof_blur_bokeh_shape(RenderingServer.DOF_BOKEH_CIRCLE)  # el hexágono se notaba en las luciérnagas
+	entorno.glow_hdr_threshold = 0.9  # solo brilla lo que tiene luz propia: vórtice, brasas, luciérnagas
+	entorno.glow_bloom = 0.04
+	entorno.adjustment_color_correction = _etalonaje()
+
+
+static var _grado: GradientTexture1D
+
+static func _etalonaje() -> GradientTexture1D:
+	## Curva por canal: sombras hacia el turquesa, luces hacia el oro.
+	if _grado == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+		g.colors = PackedColorArray([Color(0.0, 0.035, 0.06), Color(0.51, 0.5, 0.47), Color(1.0, 0.97, 0.87)])
+		_grado = GradientTexture1D.new()
+		_grado.gradient = g
+	return _grado
 
 
 func _papel_material(color: Color) -> StandardMaterial3D:
