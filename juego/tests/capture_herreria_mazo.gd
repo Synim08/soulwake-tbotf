@@ -36,7 +36,7 @@ func _run() -> void:
 	campaign.set_forge_tab("mace")
 	await _secuencia(salida + "herreria-pestana.png", 2)
 	await _foto(salida + "herreria-mazo-bloqueado.png")
-	campaign._press_unlock_mace()
+	campaign._press_unlock()
 	await _secuencia(salida + "herreria-forjar-mazo.png", 13)
 	campaign._select_addon("fire")
 	campaign._press_addon("fire")  # fabrica

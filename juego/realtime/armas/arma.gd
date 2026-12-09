@@ -70,6 +70,16 @@ func after_hits() -> void:
 	pass
 
 
+## Una vez por golpe, tras repartirlo entre los enemigos (haya acertado o no).
+func after_strike() -> void:
+	pass
+
+
+## El ligero del combo que dispara Corte de ruptura, Impulso y Corte y parada.
+func combo_step() -> int:
+	return 2
+
+
 ## Si el Viento de la herrería alimenta Corte de vendaval con esta arma.
 func wind_cuts() -> bool:
 	return true
@@ -80,8 +90,9 @@ func guard_cost_ratio() -> float:
 	return 1.0
 
 
-## Al parar un golpe como Guardián.
-func on_block() -> void:
+## Al parar un golpe como Guardián. index: quien lo dio (-1 si nadie o un proyectil);
+## rushing: si venía saltando o cargando contra Caelan.
+func on_block(_index: int = -1, _rushing: bool = false) -> void:
 	pass
 
 

@@ -59,7 +59,7 @@ var forge_tween: Tween
 var forge_row_x := {}  # id -> posición de reposo de cada fila
 var forge_hammer: Tween  # los martillazos en curso
 var forge_tabs := {}  # arma -> {button, stroke}: la pestaña activa lleva la pincelada dorada
-var mace_unlock_button: Button
+var unlock_button: Button
 var forge_tab_tween: Tween
 var forge_sword_rest := Vector2.INF  # dónde descansa el arma; las animaciones la sacan de ahí
 var carry_button: Button
@@ -245,7 +245,7 @@ func _build_forge_menu() -> void:
 	for k in Forge.WEAPONS.size():
 		var weapon: String = Forge.WEAPONS[k]
 		var tab := Button.new()
-		tab.name = "ForgeTab" + {"sword": "Sword", "mace": "Mace"}[weapon]
+		tab.name = "ForgeTab" + weapon.capitalize()
 		tab.text = Forge.NAMES[weapon]
 		for estado in ["normal", "disabled", "hover", "focus", "pressed"]:
 			tab.add_theme_stylebox_override(estado, StyleBoxEmpty.new())
@@ -265,11 +265,10 @@ func _build_forge_menu() -> void:
 	temper_button = Button.new()
 	temper_button.pressed.connect(_press_temper)
 	_place_botica(panel, temper_button, Rect2(40, 450, 320, 44))  # ocupa el sitio de la obra, que ya no hace falta
-	mace_unlock_button = Button.new()
-	mace_unlock_button.name = "ForgeUnlockMace"
-	mace_unlock_button.text = "Forjar el mazo · %d mineral" % Forge.MACE_COST
-	mace_unlock_button.pressed.connect(_press_unlock_mace)
-	_place_botica(panel, mace_unlock_button, Rect2(40, 450, 320, 44))
+	unlock_button = Button.new()
+	unlock_button.name = "ForgeUnlock"
+	unlock_button.pressed.connect(_press_unlock)
+	_place_botica(panel, unlock_button, Rect2(40, 450, 320, 44))
 	carry_button = Button.new()
 	carry_button.name = "ForgeCarry"
 	carry_button.pressed.connect(func() -> void: choose_weapon(forge_tab))
@@ -544,9 +543,9 @@ func _sync_forge_card() -> void:
 func _f(field: String) -> String:
 	return Forge.key(forge_tab, field)
 
-## La pestaña abierta se puede usar: hay herrería y, en la del mazo, el mazo ya está forjado.
+## La pestaña abierta se puede usar: hay herrería y su arma ya está forjada.
 func _forge_ready() -> bool:
-	return state.forge and (forge_tab == "sword" or state.get("mace", false))
+	return state.forge and Forge.owned(state, forge_tab)
 
 func set_forge_tab(weapon: String) -> void:
 	if not Forge.WEAPONS.has(weapon) or weapon == forge_tab:
@@ -616,8 +615,8 @@ const FORGE_WAIT := 0.45  # la silueta tiembla antes del primer trazo
 const FORGE_PAINT := 3.2
 const FORGE_BLOWS := [0.14, 0.34, 0.54, 0.74, 0.96]  # dónde cae cada golpe, sobre el eje del mazo
 
-func _press_unlock_mace() -> void:
-	if not unlock_mace():
+func _press_unlock() -> void:
+	if not unlock_weapon(forge_tab):
 		return
 	_stop_hammer()
 	forge_sword.reveal = 0.0
@@ -637,7 +636,7 @@ func _press_unlock_mace() -> void:
 		var hit_at: float = FORGE_WAIT + FORGE_PAINT * acos(1.0 - 2.0 * minf(f + 0.04, 1.0)) / PI
 		var wind := 0.19 + 0.05 * k  # cuanto más fuerte, más se echa atrás
 		var lift := maxf(0.0, hit_at - wind)  # todo en el mismo tween: cortar la forja corta los golpes
-		t.tween_callback(func() -> void: forge_sword.hammer_at = forge_sword.mace_point(f)).set_delay(lift)
+		t.tween_callback(func() -> void: forge_sword.hammer_at = forge_sword.axis_point(f)).set_delay(lift)
 		t.tween_method(forge_sword.set_hammer.bind(-1), 0.0, EspadaHerreria.HIT, wind).set_delay(lift)
 		t.tween_callback(_forge_blow.bind(f, k, k == FORGE_BLOWS.size() - 1)).set_delay(hit_at)
 		t.tween_method(forge_sword.set_hammer.bind(-1), EspadaHerreria.HIT, 1.0, 0.18).set_delay(hit_at + 0.001)
@@ -651,7 +650,7 @@ func _press_unlock_mace() -> void:
 
 func _forge_blow(f: float, k: int, last: bool) -> void:
 	var power := float(k + 1) / FORGE_BLOWS.size()  # crescendo: cada golpe pesa más
-	var at: Vector2 = forge_sword.mace_point(f)
+	var at: Vector2 = forge_sword.axis_point(f)
 	forge_sword.splat(at)
 	if last:
 		forge_sword.splat(at + Vector2(18, -10))
@@ -675,11 +674,15 @@ func _forge_blow(f: float, k: int, last: bool) -> void:
 	_sweep(sweep, false)
 
 func unlock_mace() -> bool:
-	if not _can_prepare() or not state.forge or state.get("mace", false) or int(state.get("bank_ore", 0)) < Forge.MACE_COST:
+	return unlock_weapon("mace")
+
+## Forja un arma que no sea la espada, una sola vez, por su mineral.
+func unlock_weapon(weapon: String) -> bool:
+	if not _can_prepare() or not state.forge or not Forge.WEAPONS.has(weapon) or Forge.owned(state, weapon) or int(state.get("bank_ore", 0)) < Forge.UNLOCK_COST:
 		return false
 	var candidate := state.duplicate(true)
-	candidate.bank_ore -= Forge.MACE_COST
-	candidate.mace = true
+	candidate.bank_ore -= Forge.UNLOCK_COST
+	candidate[weapon] = true
 	var saved := _commit(candidate)
 	if saved:
 		notice = ""
@@ -688,7 +691,7 @@ func unlock_mace() -> bool:
 
 ## Elige el arma de la próxima expedición; la que está en curso conserva la suya.
 func choose_weapon(weapon: String) -> bool:
-	if not _can_prepare() or not Forge.WEAPONS.has(weapon) or (weapon == "mace" and not state.get("mace", false)):
+	if not _can_prepare() or not Forge.WEAPONS.has(weapon) or not Forge.owned(state, weapon):
 		return false
 	var candidate := state.duplicate(true)
 	candidate.weapon = weapon
@@ -957,9 +960,10 @@ func _sync_village() -> void:
 	forge_build_button.visible = not state.forge
 	forge_build_button.disabled = not _can_prepare() or int(state.bank) < Forge.FORGE_COST
 	temper_button.visible = _forge_ready()
-	var mace_locked: bool = forge_tab == "mace" and not state.get("mace", false)
-	mace_unlock_button.visible = state.forge and mace_locked
-	mace_unlock_button.disabled = not _can_prepare() or int(state.get("bank_ore", 0)) < Forge.MACE_COST
+	var locked: bool = not Forge.owned(state, forge_tab)
+	unlock_button.visible = state.forge and locked
+	unlock_button.text = "Forjar %s · %d mineral" % [Forge.ARTICLED[forge_tab], Forge.UNLOCK_COST]
+	unlock_button.disabled = not _can_prepare() or int(state.get("bank_ore", 0)) < Forge.UNLOCK_COST
 	var carried: bool = state.get("weapon", "sword") == forge_tab
 	carry_button.visible = _forge_ready()
 	carry_button.text = "La llevas" if carried else "Llevar en la expedición"
@@ -975,8 +979,8 @@ func _sync_village() -> void:
 		forge_note.text = "Puedes cambiar los añadidos cuando termine tu expedición activa."
 	elif not notice.is_empty():
 		forge_note.text = notice
-	elif state.forge and mace_locked:
-		forge_note.text = "Forja el mazo para fabricarle runas y llevarlo de expedición."
+	elif state.forge and locked:
+		forge_note.text = "Forja %s para fabricarle runas y salir de expedición con %s." % [Forge.ARTICLED[forge_tab], Forge.ARTICLED[forge_tab]]
 	elif _forge_ready():
 		forge_note.text = "Huecos · %d de %d ocupados. Ponerlos y quitarlos no cuesta nada." % [state[_f("weapon_addons")].size(), int(state[_f("slots")])]
 	else:
@@ -997,8 +1001,8 @@ func _sync_village() -> void:
 		row.name.modulate.a = 0.5 if button.disabled else 1.0
 		row.dot.modulate.a = 0.5 if button.disabled else 1.0
 	forge_sword.visible = state.forge
-	forge_sword.mace = forge_tab == "mace"
-	forge_sword.locked = mace_locked
+	forge_sword.weapon = forge_tab
+	forge_sword.locked = locked
 	forge_sword.slots = int(state[_f("slots")])
 	forge_sword.worn = state[_f("weapon_addons")]
 	forge_sword.queue_redraw()

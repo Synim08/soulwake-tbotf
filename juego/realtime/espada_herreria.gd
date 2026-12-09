@@ -8,9 +8,9 @@ const PLUM := Color("281820")
 const STEEL := Color("b9b2a6")
 
 var slots := 1  # huecos abiertos por el temple
-var mace := false  # pestaña Mazo: mango corto y cabeza gorda con los huecos
-var locked := false  # el mazo aún no está forjado: solo se ve su silueta, sin huecos
-var reveal := 1.0  # forjar el mazo: la brocha lo pinta del pomo (0) a la punta (1)
+var weapon := "sword"  # la pestaña: espada, mazo (cabeza gorda con los huecos) o lanza (huecos en el asta)
+var locked := false  # el arma aún no está forjada: solo se ve su silueta, sin huecos
+var reveal := 1.0  # forjar el arma: la brocha la pinta del pomo (0) a la punta (1)
 var hammer_at := Vector2.INF  # el martillo golpea aquí en vez de en un hueco (al forjar)
 var splats: Array = []  # [punto, avance 0..1]: tinta que salta con cada golpe de la forja
 const SILHOUETTE := Color("3b2a30")
@@ -45,11 +45,13 @@ func set_eject(value: float) -> void:
 
 
 func slot_center(i: int) -> Vector2:
-	if mace:  # en triángulo sobre la cara cuadrada: dos abajo y uno arriba
+	if weapon == "mace":  # en triángulo sobre la cara cuadrada: dos abajo y uno arriba
 		var along := (_tip() - _hilt()).normalized()
 		var side := _head_start().distance_to(_tip())
 		var spots := [Vector2(0.27, -0.24), Vector2(0.27, 0.24), Vector2(0.72, 0.0)]
 		return _head_start() + along * side * spots[i].x + along.orthogonal() * side * spots[i].y
+	if weapon == "spear":  # en fila sobre el asta, bajo la hoja
+		return _hilt().lerp(_tip(), 0.04 + 0.2 * i)
 	return _hilt().lerp(_tip(), 0.22 + 0.22 * i)
 
 
@@ -62,7 +64,7 @@ func slot_radius() -> float:
 
 
 func _tip() -> Vector2:
-	if mace:  # la cabeza cuadrada sobresale por los lados: la punta baja para no tapar las pestañas
+	if weapon == "mace":  # la cabeza cuadrada sobresale por los lados: la punta baja para no tapar las pestañas
 		return Vector2(size.x * 0.80, size.y * 0.22)
 	return Vector2(size.x * 0.86, size.y * 0.06)
 
@@ -88,8 +90,10 @@ func _draw() -> void:
 	var along := (tip - hilt).normalized()
 	var across := along.orthogonal()
 	var half := s.x * 0.05
-	if mace:
+	if weapon == "mace":
 		_draw_mace(half, along, across)
+	elif weapon == "spear":
+		_draw_spear(half, along, across)
 	else:
 		_draw_sword(s, tip, hilt, half, along, across)
 	for k in splats.size():
@@ -116,8 +120,8 @@ func _draw() -> void:
 	_draw_tail()
 
 
-## Un punto del eje del mazo: 0 en el pomo, 1 en la punta de la cabeza.
-func mace_point(f: float) -> Vector2:
+## Un punto del eje del arma: 0 en el pomo, 1 en la punta.
+func axis_point(f: float) -> Vector2:
 	return _pommel().lerp(_tip(), f)
 
 
@@ -155,10 +159,8 @@ func _draw_mace(half: float, along: Vector2, across: Vector2) -> void:
 	for k in 20:
 		knob.append(_pommel() + Vector2.from_angle(TAU * k / 20.0) * (half * 1.1 + 2))
 	var parts := [handle, knob, head]
-	if locked:  # sin forjar: la silueta en tinta, con un filo de hueso para que se lea
-		for part: PackedVector2Array in parts:
-			draw_colored_polygon(part, SILHOUETTE)
-			draw_polyline(part + PackedVector2Array([part[0]]), Color(BONE, 0.3), 2.0)
+	if locked:
+		_veil(parts, w, along, across)
 		return
 	draw_line(start, grip_end, PLUM, half * 1.5 + 4)  # mango(start, grip_end, PLUM, half * 1.5 + 4)  # mango
 	draw_line(start, grip_end, Color("7a5238"), half * 1.5)
@@ -172,10 +174,48 @@ func _draw_mace(half: float, along: Vector2, across: Vector2) -> void:
 		var at := start.lerp(tip, 0.08 + 0.84 * k)
 		draw_line(at + across * w, at - across * w, BONE.darkened(0.15), 5.0)
 	draw_polyline(head + PackedVector2Array([head[0]]), PLUM, 4.0)
+	_veil(parts, w, along, across)
+
+
+## La lanza: asta larga de madera con regatón y una hoja de punta, tinta D35.
+func _draw_spear(half: float, along: Vector2, across: Vector2) -> void:
+	var tip := _tip()
+	var neck := _hilt().lerp(tip, 0.62)  # donde la hoja sale del asta
+	var butt := _pommel()
+	var r := half * 0.55  # media anchura del asta
+	var w := half * 1.5  # media anchura de la hoja
+	var shaft := PackedVector2Array([butt + across * r, neck + across * r, neck - across * r, butt - across * r])
+	var belly := neck.lerp(tip, 0.35)
+	var head := PackedVector2Array([neck + across * w * 0.45, belly + across * w, tip, belly - across * w, neck - across * w * 0.45])
+	var parts := [shaft, head]
+	if locked:
+		_veil(parts, w, along, across)
+		return
+	draw_colored_polygon(shaft, Color("7a5238"))
+	draw_polyline(shaft + PackedVector2Array([shaft[0]]), PLUM, 4.0)
+	draw_colored_polygon(head, STEEL)
+	draw_line(neck, tip - along * half, BONE.darkened(0.15), 2.0)  # el nervio de la hoja
+	draw_polyline(head + PackedVector2Array([head[0]]), PLUM, 4.0)
+	for k in 2:  # ataduras de cuero bajo la hoja
+		var at := neck - along * (6.0 + 9.0 * k)
+		draw_line(at + across * (r + 2.0), at - across * (r + 2.0), PLUM, 3.0)
+	draw_circle(butt, r + 3.0, PLUM)  # regatón
+	draw_circle(butt, r + 1.0, BONE)
+	_veil(parts, w, along, across)
+
+
+## Sin forjar, la silueta; forjándose, lo que la brocha aún no ha pintado y la brocha.
+## w: media anchura de lo que barre la brocha.
+func _veil(parts: Array, w: float, along: Vector2, across: Vector2) -> void:
+	if locked:  # la silueta en tinta, con un filo de hueso para que se lea
+		for part: PackedVector2Array in parts:
+			draw_colored_polygon(part, SILHOUETTE)
+			draw_polyline(part + PackedVector2Array([part[0]]), Color(BONE, 0.3), 2.0)
+		return
 	if reveal >= 1.0:
 		return
 	# lo que la brocha aún no ha pintado sigue en silueta
-	var edge := mace_point(reveal)
+	var edge := axis_point(reveal)
 	var far := 2000.0
 	var rest := PackedVector2Array([edge + across * far, edge + across * far + along * far, edge - across * far + along * far, edge - across * far])
 	for part: PackedVector2Array in parts:

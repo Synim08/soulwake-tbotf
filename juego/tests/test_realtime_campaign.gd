@@ -298,6 +298,7 @@ func _run() -> void:
 	await _test_mace()
 	_test_forge_store()
 	_test_forge_weapons()
+	_test_spear_forge()
 	for suffix in ["", ".tmp", ".bak"]:
 		var filename: String = store.path() + suffix
 		if FileAccess.file_exists(filename):
@@ -437,18 +438,18 @@ func _test_forge_weapons() -> void:
 	campaign.queue_free()
 	var seeded := Store.fresh()
 	seeded.forge = true
-	seeded.bank_ore = Forge.MACE_COST
+	seeded.bank_ore = Forge.UNLOCK_COST
 	seeded.bank_essences = {"fire": Forge.ADDON_COST, "water": 0, "wind": 0}
 	_check(store.write(seeded), "Mazo en la herrería: estado de prueba guardado")
 	_load_campaign()
 	var tab_mace: Button = campaign.find_child("ForgeTabMace", true, false)
-	var unlock: Button = campaign.find_child("ForgeUnlockMace", true, false)
+	var unlock: Button = campaign.find_child("ForgeUnlock", true, false)
 	var carry: Button = campaign.find_child("ForgeCarry", true, false)
 	_check(tab_mace != null and unlock != null and carry != null, "Herrería: pestañas y botones del arma")
 	if tab_mace == null or unlock == null or carry == null:
 		return
 	tab_mace.pressed.emit()
-	_check(campaign.forge_tab == "mace" and campaign.forge_sword.mace and campaign.forge_sword.locked, "Herrería: la pestaña Mazo dibuja el mazo bloqueado")
+	_check(campaign.forge_tab == "mace" and campaign.forge_sword.weapon == "mace" and campaign.forge_sword.locked, "Herrería: la pestaña Mazo dibuja el mazo bloqueado")
 	_check(unlock.visible and unlock.text.contains("3 mineral") and not carry.visible, "Herrería: el mazo bloqueado ofrece forjarlo")
 	_check(not campaign.craft_addon("fire") and campaign.state.bank_essences.fire == Forge.ADDON_COST, "Mazo: bloqueado no fabrica ni cobra")
 	_check(not campaign.temper_forge() and not campaign.choose_weapon("mace"), "Mazo: bloqueado no se templa ni se elige")
@@ -467,13 +468,47 @@ func _test_forge_weapons() -> void:
 	campaign.forge_sword.hammer_at = Vector2(10, 10)
 	campaign.set_forge_tab("sword")
 	_check(campaign.forge_sword.reveal == 1.0 and campaign.forge_sword.hammer_at == Vector2.INF, "Herrería: cortar la forja deja el mazo pintado y sin martillo")
-	_check(campaign.forge_sword.hammer_slot == -1 and not campaign.forge_sword.mace and campaign.forge_sword.slots == int(campaign.state.slots) and campaign.forge_sword.worn == [], "Herrería: cambiar de pestaña corta el martillo y dibuja la espada")
+	_check(campaign.forge_sword.hammer_slot == -1 and campaign.forge_sword.weapon == "sword" and campaign.forge_sword.slots == int(campaign.state.slots) and campaign.forge_sword.worn == [], "Herrería: cambiar de pestaña corta el martillo y dibuja la espada")
 	_check(not carry.disabled and carry.text == "Llevar en la expedición", "Herrería: la espada no es la elegida")
 	_check(campaign.forge_button.text.begins_with("Herrería · Mazo · Fuego"), "Herrería: el botón del pueblo muestra el arma elegida y sus runas")
 	_depart()
 	_check(campaign.route.weapon == "mace" and campaign.route.weapon_addons == ["fire"], "Mazo: la expedición sale con el mazo y sus runas")
 	_check(not campaign.choose_weapon("sword") and not campaign.unlock_mace(), "Herrería: con expedición activa no se cambia de arma")
 	_check(store.read().weapon == "mace", "Herrería: el arma elegida sigue guardada")
+
+func _test_spear_forge() -> void:
+	root.remove_child(campaign)
+	campaign.queue_free()
+	var viejo := Store.fresh()
+	for k in ["spear", "spear_addons", "spear_weapon_addons", "spear_slots"]:
+		viejo.erase(k)
+	_check(store._valid_state(viejo) and not Forge.owned(viejo, "spear"), "Lanza: un guardado antiguo vale y no la tiene")
+	_check(Forge.key("spear", "slots") == "spear_slots" and Forge.key("mace", "slots") == "mace_slots", "Lanza: sus campos propios")
+	_check(Forge.description("spear", "wind") == "La estocada llega un 25 % más lejos." and Forge.description("spear", "fire") == "El remate deja una carga de quemadura.", "Lanza: su Fuego y su Viento")
+	var malo := Store.fresh()
+	malo.forge = true
+	malo.weapon = "spear"
+	_check(not store._valid_state(malo), "Lanza: el guardado rechaza llevarla sin forjar")
+	var seeded := Store.fresh()
+	seeded.forge = true
+	seeded.bank_ore = Forge.UNLOCK_COST - 1
+	seeded.bank_essences = {"fire": 0, "water": 0, "wind": Forge.ADDON_COST}
+	_check(store.write(seeded), "Lanza: estado de prueba guardado")
+	_load_campaign()
+	var tab: Button = campaign.find_child("ForgeTabSpear", true, false)
+	var unlock: Button = campaign.find_child("ForgeUnlock", true, false)
+	_check(tab != null and unlock != null, "Lanza: tiene su pestaña")
+	if tab == null or unlock == null:
+		return
+	tab.pressed.emit()
+	_check(campaign.forge_sword.weapon == "spear" and campaign.forge_sword.locked and unlock.text == "Forjar la lanza · 3 mineral", "Lanza: bloqueada ofrece forjarla")
+	_check(not campaign.unlock_weapon("spear") and not campaign.choose_weapon("spear"), "Lanza: sin mineral no se forja ni se elige")
+	campaign.state.bank_ore = Forge.UNLOCK_COST
+	_check(campaign.unlock_weapon("spear") and store.read().spear and store.read().bank_ore == 0 and not store.read().mace, "Lanza: se forja con 3 de mineral")
+	_check(campaign.craft_addon("wind") and campaign.equip_addon("wind") and campaign.state.spear_weapon_addons == ["wind"] and campaign.state.weapon_addons == [] and campaign.state.mace_weapon_addons == [], "Lanza: sus runas son suyas")
+	_check(campaign.choose_weapon("spear"), "Lanza: se elige para la expedición")
+	_depart()
+	_check(campaign.route.weapon == "spear" and campaign.route.weapon_addons == ["wind"] and store.read().active_run.get("weapon", "") == "spear", "Lanza: sale con sus runas")
 
 func _test_forge_store() -> void:
 	var s := Store.fresh()
