@@ -118,5 +118,39 @@ func _run() -> void:
 	_check(vistas_mazo.size() == 5, "Mejoras del mazo: las cinco se ofrecen con el mazo")
 	_check(U.SYNERGIES.get("Parada contra el muro", []) == [U.MACE_PARRY, U.CRASH], "Sinergia Parada contra el muro")
 	_check(Armas.SCRIPTS.mace.own_upgrades().all(func(id: String) -> bool: return U.description(id) != "" and U.display_name(id) != id), "Mejoras del mazo: nombre y descripción")
+	# Lanza: recibe Corte y parada (le salta en la tercera estocada), pero no Corte de vendaval
+	# ni las del mazo. Corte de ruptura e Impulso son de la historia: no salen en este sorteo.
+	var del_combo := [U.CUT_AND_PARRY]
+	var vistas_lanza := {}
+	var lanza_limpia := true
+	for semilla in SEMILLAS:
+		for estilo in [[false, false], [true, false], [false, true]]:
+			for id in P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], ["fire"], "spear"):
+				if del_combo.has(id):
+					vistas_lanza[id] = true
+				if id == U.GALE_CUT or es_del_mazo.call(id):
+					lanza_limpia = false
+	_check(vistas_lanza.size() == 1, "Lanza: se le ofrece Corte y parada")
+	_check(lanza_limpia, "Lanza: nunca Corte de vendaval ni mejoras del mazo")
+	# Mejoras propias de la lanza: solo con la lanza y solo desde la versión 10.
+	var nuevas_lanza: Array = U.SPEAR_UPGRADES
+	var vistas_nuevas := {}
+	var lanza_solo := true
+	var sin_v9 := true
+	for semilla in SEMILLAS:
+		for estilo in [[false, false], [true, false], [false, true]]:
+			for arma in ["sword", "mace"]:
+				if P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], arma).any(func(id: String) -> bool: return nuevas_lanza.has(id)):
+					lanza_solo = false
+			if P.offer(semilla, [], estilo[0], P.MACE_VERSION, false, estilo[1], [], "spear").any(func(id: String) -> bool: return nuevas_lanza.has(id) or id == U.CUT_AND_PARRY):
+				sin_v9 = false
+			for id in P.offer(semilla, [], estilo[0], P.VERSION, false, estilo[1], [], "spear"):
+				if nuevas_lanza.has(id):
+					vistas_nuevas[id] = true
+	_check(vistas_nuevas.size() == 3, "Mejoras de la lanza: las tres se ofrecen con la lanza")
+	_check(lanza_solo, "Mejoras de la lanza: nunca con espada ni mazo")
+	_check(sin_v9, "Mejoras de la lanza: ni ellas ni Corte y parada en ofertas de la versión 9")
+	_check(U.SYNERGIES.get("Parada a la punta", []) == [U.SPEAR_PARRY, U.SPEAR_TIP], "Sinergia Parada a la punta")
+	_check(nuevas_lanza.all(func(id: String) -> bool: return U.description(id) != "" and U.display_name(id) != id and Armas.SCRIPTS.spear.own_upgrades().has(id)), "Mejoras de la lanza: nombre, descripción y propias de la lanza")
 	print("Ofertas por estilo: %d comprobaciones, %d fallos." % [checks, failures])
 	quit(1 if failures else 0)

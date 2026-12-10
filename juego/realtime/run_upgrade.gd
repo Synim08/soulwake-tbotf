@@ -30,6 +30,7 @@ const COUNTER_NAMES := {
 	RETURN_SHOT: "Devolución",
 	DUEL_MARK: "Marca de duelo",
 	MACE_PARRY: "Mazo y parada",  # del mazo: al final, para que las ofertas guardadas no cambien
+	SPEAR_PARRY: "Lanza y parada",  # de la lanza: detrás de las del mazo, por lo mismo
 }
 const COUNTER_V7 := [EMBER_HEAVY, CUT_AND_PARRY, SIDESTEP_PARRY, REMOTE_PULSE]  # las ofertas guardadas hasta la versión 7 solo conocen estas
 const TIDE_PARRY := "tide_parry"
@@ -94,12 +95,20 @@ const LEVEL_NAMES := {
 	INERTIA: "Inercia",
 	WHIRL: "Remolino",
 	TREMOR: "Temblor",
+	SPEAR_TIP: "Punta certera",  # de la lanza: detrás de las del mazo, por lo mismo
+	PIERCE: "Atravesar",
 }
 const CRASH := "crash"
 const INERTIA := "inertia"
 const WHIRL := "whirl"
 const TREMOR := "tremor"
 const MACE_PARRY := "mace_parry"
+const SPEAR_TIP := "spear_tip"
+const PIERCE := "pierce"
+const SPEAR_PARRY := "spear_parry"
+const SPEAR_UPGRADES := [SPEAR_TIP, PIERCE, SPEAR_PARRY]
+const SPEAR_TIP_DAMAGE := 3
+const SPEAR_TIP_FROM := 2.0 / 3.0  # el último tercio del alcance
 const CRASH_DAMAGE := 8
 const CRASH_STUN := 0.4
 const INERTIA_CHARGE := 1.0 / 3.0
@@ -134,6 +143,7 @@ const SYNERGIES := {
 	"Brasas del duelo": [EMBER_HEAVY, DUEL_MARK],
 	"Devolución ardiente": [RETURN_SHOT, EMBER_HEAVY],
 	"Parada contra el muro": [MACE_PARRY, CRASH],
+	"Parada a la punta": [SPEAR_PARRY, SPEAR_TIP],
 }
 
 ## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
@@ -188,5 +198,8 @@ static func description(id: String) -> String:
 		WHIRL: return "El pesado con carga completa atrae hacia ti a los enemigos de la mitad exterior de su área."
 		TREMOR: return "El pesado con carga completa agrieta el suelo %d s: frena a los enemigos, corta sus avisos y les pasa la runa del mazo." % int(TREMOR_DURATION)
 		MACE_PARRY: return "Un parry con el mazo aparta al atacante como el segundo ligero."
+		SPEAR_TIP: return "La estocada que acierta con el último tercio de la lanza hace +%d de daño." % SPEAR_TIP_DAMAGE
+		PIERCE: return "La tercera estocada atraviesa: alcanza a todos los enemigos de su línea, no solo al primero."
+		SPEAR_PARRY: return "Un parry con la lanza aleja al atacante hasta la punta."
 		REMOTE_PULSE: return "Tras un parry cuerpo a cuerpo, el pulso sale del atacante en la dirección que apuntes."
 	return ""

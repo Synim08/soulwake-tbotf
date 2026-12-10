@@ -14,7 +14,8 @@ const STYLE_VERSION := 6  # tres estilos y elementos al azar, sin guion
 const GUARDIAN_VERSION := 7  # el Guardián recibe la tanda 2 de mejoras
 const COUNTER_VERSION := 8  # el Contraataque recibe la tanda 3 de mejoras
 const MACE_VERSION := 9  # las mejoras propias del mazo
-const VERSION := 9
+const SPEAR_VERSION := 10  # las mejoras propias de la lanza y su Corte y parada
+const VERSION := 10
 const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS]
 const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL, Upgrade.TIDE_PARRY]
 
@@ -39,7 +40,7 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 	if version >= STYLE_VERSION:
 		return _style_offer(seed_value, choices, counter_style, guardian_style, version, addons, weapon)
 	var remaining := Upgrade.LEVEL_NAMES.keys()
-	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT] + Armas.SCRIPTS.mace.own_upgrades():
+	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT] + Armas.SCRIPTS.mace.own_upgrades() + Upgrade.SPEAR_UPGRADES:
 		remaining.erase(elemental)
 	var counter_pool := Upgrade.COUNTER_V7.duplicate() if counter_style else []
 	if version == LEGACY_VERSION:
@@ -93,6 +94,8 @@ static func _style_offer(seed_value: int, choices: Array, counter_style: bool, g
 	var excluded := Armas.excluded_upgrades(weapon)
 	if version < MACE_VERSION:
 		excluded += Armas.SCRIPTS.mace.own_upgrades()
+	if version < SPEAR_VERSION:
+		excluded += Upgrade.SPEAR_UPGRADES + ([Upgrade.CUT_AND_PARRY] if weapon == "spear" else [])
 	for id in excluded:
 		own.erase(id)
 		generic.erase(id)

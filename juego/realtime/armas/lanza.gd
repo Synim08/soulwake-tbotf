@@ -26,14 +26,16 @@ const SPEAR_HOP_TIME := 0.14
 const SPEAR_GUARD_COST_RATIO := 1.3
 const SPEAR_HOLD_DISTANCE := 60.0 # a quien salta o carga lo deja a esta distancia
 const SPEAR_HOLD_STUN := 0.35
+const SPEAR_RIPOSTE_DISTANCE := 70.0 # la réplica deja a Caelan a esta distancia, dentro de la punta
 
 var hop_left := 0.0 # lo que queda del salto atrás
 var hop_direction := Vector2.ZERO
 
 
-## Sus mejoras propias llegarán en otro PR; sin esto heredaría las de la espada.
+## Las suyas y las del combo de la espada que le saltan en la tercera estocada (combo_step);
+## Corte de vendaval no, porque su Viento alarga la estocada.
 static func own_upgrades() -> Array:
-	return []
+	return Upgrade.SPEAR_UPGRADES + [Upgrade.BREAKING_CUT, Upgrade.IMPULSE, Upgrade.CUT_AND_PARRY]
 
 
 func timing(heavy: bool, second: bool, follow_up: bool) -> Array:
@@ -67,13 +69,26 @@ func strike(heavy_effects: bool) -> Dictionary:
 		golpe.damage = SPEAR_FINISHER_DAMAGE if finisher else (SPEAR_SECOND_DAMAGE if light_combo_step == 2 else SPEAR_FIRST_DAMAGE)
 	golpe.fire = arena.weapon_addons.has("fire") and finisher
 	golpe.min_reach = SPEAR_MIN_REACH
-	golpe.single = not arena.attack_riposte
+	golpe.single = not arena.attack_riposte and not (finisher and arena._level_upgrade(Upgrade.PIERCE))  # Atravesar
+	golpe.tip = -1.0  # Punta certera: desde esta distancia pega más; -1, nunca
+	if arena._level_upgrade(Upgrade.SPEAR_TIP):
+		golpe.tip = 0.0 if arena.attack_riposte and arena._synergy("Parada a la punta") else golpe.reach * Upgrade.SPEAR_TIP_FROM
 	return golpe
+
+
+func damage_at(golpe: Dictionary, distance: float) -> int:
+	var tip: float = golpe.get("tip", -1.0)
+	return golpe.damage + (Upgrade.SPEAR_TIP_DAMAGE if tip >= 0.0 and distance >= tip else 0)
 
 
 ## Corte de ruptura, Impulso y Corte y parada salen con el remate: dos estocadas son demasiado rápidas.
 func combo_step() -> int:
 	return 3
+
+
+## La réplica no lo mete en la punta muerta: avanza o retrocede hasta la punta.
+func riposte_range() -> Vector2:
+	return Vector2(SPEAR_RIPOSTE_DISTANCE, SPEAR_RIPOSTE_DISTANCE)
 
 
 ## El Viento alarga la estocada; no lanza el Corte de vendaval.
@@ -111,18 +126,32 @@ func guard_cost_ratio() -> float:
 
 
 ## Guardián: a quien salta o carga contra Caelan, la punta lo detiene a su distancia.
-## Jefes y élites no: una carga de jefe parada a la fuerza dejaría de ser amenaza.
 func on_block(index: int = -1, rushing: bool = false) -> void:
-	if not rushing or index < 0 or arena._elite_or_boss(index):
-		return
+	if rushing and _hold_at_tip(index):
+		var enemy: Dictionary = arena.enemies[index]
+		enemy.phase = "stun"
+		enemy.time = SPEAR_HOLD_STUN
+		enemy.duration = SPEAR_HOLD_STUN
+
+
+## Lanza y parada: el parry cuerpo a cuerpo aleja al atacante hasta la punta (el aturdido ya lo pone el parry).
+func on_parry(index: int, projectile: bool) -> Array[int]:
+	if not projectile and arena._level_upgrade(Upgrade.SPEAR_PARRY):
+		_hold_at_tip(index)
+	return []
+
+
+## Aparta al enemigo hasta la distancia de la punta. Jefes y élites no: una carga de jefe
+## parada a la fuerza dejaría de ser amenaza. Devuelve si lo ha tratado.
+func _hold_at_tip(index: int) -> bool:
+	if index < 0 or arena._elite_or_boss(index):
+		return false
 	var enemy: Dictionary = arena.enemies[index]
 	var dist: float = arena.player.distance_to(enemy.position)
 	if dist < SPEAR_HOLD_DISTANCE:
 		var away: Vector2 = arena.player.direction_to(enemy.position) if dist > 0.01 else arena.aim.normalized()  # encima: delante de la punta
 		enemy.position = arena._slide(enemy.position, away * (SPEAR_HOLD_DISTANCE - dist), arena.ENEMY_RADIUS)
-	enemy.phase = "stun"
-	enemy.time = SPEAR_HOLD_STUN
-	enemy.duration = SPEAR_HOLD_STUN
+	return true
 
 
 # --- En pantalla: la estocada es la lanza fija hacia delante, que sale y vuelve. ---
