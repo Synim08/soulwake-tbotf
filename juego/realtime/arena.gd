@@ -2365,10 +2365,12 @@ func _advance_riposte(step_budget: float) -> void:
 	var target: Vector2 = enemies[riposte_target].position
 	if _path_blocked(player, target):
 		return
-	var direction := player.direction_to(target)
-	var gap := player.distance_to(target) - RIPOSTE_STOP_DISTANCE
-	if gap > 0.0 and step_budget > 0.0:
-		player = _slide(player, direction * minf(gap, step_budget), PLAYER_RADIUS)
+	var direction := player.direction_to(target) if not player.is_equal_approx(target) else attack_direction
+	var keep: Vector2 = arma.riposte_range()
+	var distance := player.distance_to(target)
+	var gap := distance - keep.y if distance > keep.y else minf(0.0, distance - keep.x)  # < 0: retrocede
+	if gap != 0.0 and step_budget > 0.0:
+		player = _slide(player, direction * signf(gap) * minf(absf(gap), step_budget), PLAYER_RADIUS)
 		_separate_player()
 	if not player.is_equal_approx(target):
 		attack_direction = player.direction_to(target)

@@ -1011,6 +1011,7 @@ func run() -> void:
 	_test_weapon_switch(arena)
 	_test_spear_lights(arena)
 	_test_spear_heavy(arena)
+	_test_spear_upgrades(arena)
 	_test_breaking_cut(arena)
 	_test_mace_styles(arena)
 	_test_mace_runes(arena)
@@ -1774,9 +1775,80 @@ func _test_spear_lights(arena) -> void:
 	check(foe.hp < 200, "Lanza: el Viento alarga la estocada")
 	arena.weapon_addons = []
 	check(A.excluded_upgrades("sword").find(arena.Upgrade.BREAKING_CUT) == -1, "Lanza: la espada conserva sus mejoras propias")
-	check(A.excluded_upgrades("spear").has(arena.Upgrade.BREAKING_CUT) and A.excluded_upgrades("spear").has(arena.Upgrade.CRASH), "Lanza: sin mejoras de la espada ni del mazo")
+	check(A.excluded_upgrades("spear").has(arena.Upgrade.GALE_CUT) and A.excluded_upgrades("spear").has(arena.Upgrade.CRASH) and not A.excluded_upgrades("spear").has(arena.Upgrade.IMPULSE), "Lanza: sin Corte de vendaval ni mejoras del mazo, con las del combo")
 	arena.enemies[1].position = Vector2(850, 417)
 	arena.weapon = "sword"
+	arena.restart()
+
+func _spear_upgrade_setup(arena, choices: Array) -> Dictionary:
+	var foe := _spear_setup(arena)
+	arena.run_progress = arena.RunProgress.fresh()
+	arena.run_progress.choices = choices
+	arena.route_obstacles.clear()
+	foe.phase = "chase"
+	return foe
+
+func _spear_stab(arena, impact: float, duration: float, chain: bool) -> void:
+	arena._advance_attack(impact)
+	if chain:
+		arena._advance_attack(duration - impact - 0.05)
+		_press(arena, "light")
+		arena._advance_attack(0.05)
+
+func _test_spear_upgrades(arena) -> void:
+	const L = preload("res://realtime/armas/lanza.gd")
+	var U = arena.Upgrade
+	# Punta certera: +3 en el último tercio del alcance, no más cerca.
+	for caso in [[330.0, U.SPEAR_TIP_DAMAGE], [300.0, 0]]:
+		var foe := _spear_upgrade_setup(arena, [U.SPEAR_TIP])
+		foe.position = Vector2(caso[0], 410)
+		arena._start_attack(false)
+		arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+		check(200 - foe.hp == L.SPEAR_FIRST_DAMAGE + caso[1], "Punta certera: a %d px hace +%d" % [int(caso[0]) - 240, caso[1]])
+	# Atravesar: solo el remate alcanza al de detrás.
+	var foe := _spear_upgrade_setup(arena, [U.PIERCE])
+	var near: Dictionary = arena.enemies[1]
+	near.position = Vector2(300, 410)
+	foe.position = Vector2(340, 410)
+	arena._start_attack(false)
+	_spear_stab(arena, L.SPEAR_FIRST_IMPACT, L.SPEAR_FIRST_DURATION, true)
+	_spear_stab(arena, L.SPEAR_SECOND_IMPACT, L.SPEAR_SECOND_DURATION, true)
+	check(foe.hp == 200 and arena.arma.light_combo_step == 3, "Atravesar: las dos primeras estocadas siguen pegando solo al primero")
+	arena._advance_attack(L.SPEAR_FINISHER_IMPACT)
+	check(foe.hp == 200 - L.SPEAR_FINISHER_DAMAGE, "Atravesar: el remate alcanza al de detrás")
+	# Lanza y parada: aparta al atacante hasta la punta; con espada o ante un proyectil, no.
+	for caso in [["spear", false], ["sword", false], ["spear", true]]:
+		foe = _spear_upgrade_setup(arena, [U.SPEAR_PARRY])
+		arena.weapon = caso[0]
+		arena.counter_style = true
+		arena.parry_time = 0.2
+		foe.position = Vector2(260, 410)
+		arena._try_parry(foe, caso[1])
+		var lejos: float = arena.player.distance_to(foe.position)
+		var debe: bool = caso[0] == "spear" and not caso[1]
+		check(absf(lejos - L.SPEAR_HOLD_DISTANCE) < 1.0 if debe else is_equal_approx(lejos, 20.0), "Lanza y parada: %s%s" % [caso[0], " con proyectil" if caso[1] else ""])
+	# Parada a la punta: con las dos, la réplica de cerca cuenta como punta.
+	for elegidas in [[U.SPEAR_PARRY, U.SPEAR_TIP], [U.SPEAR_TIP]]:
+		foe = _spear_upgrade_setup(arena, elegidas)
+		foe.position = Vector2(280, 410)
+		arena._start_attack(false)
+		arena.attack_riposte = true
+		arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+		var extra: int = U.SPEAR_TIP_DAMAGE if elegidas.size() == 2 else 0
+		check(200 - foe.hp == L.SPEAR_FIRST_DAMAGE + extra, "Parada a la punta: réplica de cerca +%d" % extra)
+	# Réplica con la lanza: lleva a Caelan a la distancia de la punta, también hacia atrás.
+	for inicio in [260.0, 340.0]:
+		foe = _spear_upgrade_setup(arena, [])
+		foe.position = Vector2(inicio, 410)
+		arena._start_attack(false)
+		arena.attack_riposte = true
+		arena.riposte_target = 0
+		arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+		check(absf(arena.player.x - (inicio - L.SPEAR_RIPOSTE_DISTANCE)) < 1.0 and foe.hp < 200, "Réplica con lanza desde %d px: queda a la punta (x %.0f) y pega" % [int(inicio) - 240, arena.player.x])
+	arena.counter_style = false
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.weapon = "sword"
+	arena.run_progress = {}
 	arena.restart()
 
 func _test_breaking_cut(arena) -> void:

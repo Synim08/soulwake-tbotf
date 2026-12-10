@@ -16,11 +16,12 @@ static func create(id: String, arena) -> RefCounted:
 	return SCRIPTS.get(id, SCRIPTS["sword"]).new(arena)
 
 
-## Las mejoras propias de las demás armas: con esta no se ofrecen.
+## Las mejoras propias de las demás armas que esta no comparte: con esta no se ofrecen.
 static func excluded_upgrades(id: String) -> Array:
 	var own: String = id if SCRIPTS.has(id) else "sword"
+	var mine: Array = SCRIPTS[own].own_upgrades()
 	var excluded := []
 	for other: String in SCRIPTS:
 		if other != own:
-			excluded += SCRIPTS[other].own_upgrades()
+			excluded += SCRIPTS[other].own_upgrades().filter(func(u: String) -> bool: return not mine.has(u))
 	return excluded

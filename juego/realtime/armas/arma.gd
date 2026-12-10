@@ -75,6 +75,11 @@ func after_strike() -> void:
 	pass
 
 
+## Distancias entre las que la réplica deja a Caelan del enemigo: avanza si está más lejos, retrocede si más cerca.
+func riposte_range() -> Vector2:
+	return Vector2(0.0, arena.RIPOSTE_STOP_DISTANCE)
+
+
 ## El ligero del combo que dispara Corte de ruptura, Impulso y Corte y parada.
 func combo_step() -> int:
 	return 2
