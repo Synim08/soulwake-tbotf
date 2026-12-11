@@ -272,7 +272,8 @@ func run() -> void:
 	arena.pending_attack = "light"
 	arena.pending_time = arena.INPUT_BUFFER
 	arena._buffered_attack_step(0.01)
-	check(arena.pending_attack.is_empty() and not arena.arma.combo_queued, "Pressing light during the second swing cannot queue a third")
+	check(arena.pending_attack == "light" and not arena.arma.combo_queued, "A press right after the second hit waits for the finisher window")
+	arena.pending_attack = ""
 	arena._advance_attack(arena.arma.COMBO_SECOND_DURATION)
 	check(arena.attack_time == 0.0 and arena.arma.light_combo_step == 0 and is_equal_approx(arena.combat.stamina, 50.0), "The two-hit combo ends without a free or automatic third strike")
 
@@ -1012,6 +1013,7 @@ func run() -> void:
 	_test_spear_lights(arena)
 	_test_spear_heavy(arena)
 	_test_spear_upgrades(arena)
+	_test_combo_grace(arena)
 	_test_breaking_cut(arena)
 	_test_mace_styles(arena)
 	_test_mace_runes(arena)
@@ -1718,6 +1720,12 @@ func _test_spear_lights(arena) -> void:
 	var foe := _spear_setup(arena)
 	check(arena.arma.get_script() == L, "Lanza: el registro da su script")
 	check(arena.arma.timing(false, false, false)[0] < 0.28, "Lanza: la estocada es más rápida que el corte")
+	# Pose propia: la punta sale entera justo en el impacto, y empieza y acaba recogida.
+	for paso in [[1, L.SPEAR_FIRST_IMPACT, L.SPEAR_FIRST_DURATION], [2, L.SPEAR_SECOND_IMPACT, L.SPEAR_SECOND_DURATION], [3, L.SPEAR_FINISHER_IMPACT, L.SPEAR_FINISHER_DURATION]]:
+		var en_impacto: Dictionary = arena.arma._swing_pose(paso[0], paso[1])
+		var antes: Dictionary = arena.arma._swing_pose(paso[0], paso[1] * 0.5)
+		check(is_equal_approx(float(en_impacto.extension), 1.0) and float(antes.extension) < 1.0 and is_zero_approx(float(arena.arma._swing_pose(paso[0], paso[2]).extension)) and float(en_impacto.alpha) == 0.0, "Lanza: la estocada %d llega entera en el impacto" % paso[0])
+	check(float(arena.arma._swing_pose(3, L.SPEAR_FINISHER_IMPACT).body_lean) > float(arena.arma._swing_pose(1, L.SPEAR_FIRST_IMPACT).body_lean), "Lanza: el remate se lanza más que la primera estocada")
 	foe.position = Vector2(330, 410)
 	arena._start_attack(false)
 	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
@@ -1805,6 +1813,7 @@ func _test_spear_upgrades(arena) -> void:
 		arena._start_attack(false)
 		arena._advance_attack(L.SPEAR_FIRST_IMPACT)
 		check(200 - foe.hp == L.SPEAR_FIRST_DAMAGE + caso[1], "Punta certera: a %d px hace +%d" % [int(caso[0]) - 240, caso[1]])
+		check(arena.impact_sparks.any(func(c: Dictionary) -> bool: return c.get("tip", false)) == (caso[1] > 0), "Punta certera: el aviso sale solo si la punta acierta (%d px)" % [int(caso[0]) - 240])
 	# Atravesar: solo el remate alcanza al de detrás.
 	var foe := _spear_upgrade_setup(arena, [U.PIERCE])
 	var near: Dictionary = arena.enemies[1]
@@ -1849,6 +1858,82 @@ func _test_spear_upgrades(arena) -> void:
 	arena.enemies[1].position = Vector2(850, 417)
 	arena.weapon = "sword"
 	arena.run_progress = {}
+	arena.restart()
+
+## Deja pasar el tiempo en cuadros cortos, como el juego: primero la entrada, luego el golpe.
+func _pass_time(arena, seconds: float) -> void:
+	while seconds > 0.00001:
+		var dt := minf(seconds, 0.005)
+		arena._buffered_attack_step(dt)
+		arena._advance_attack(dt)
+		seconds -= dt
+
+func _tap_light(arena) -> void:
+	arena._queue_attack("light")
+	arena._buffered_attack_step(0.001)
+
+func _test_combo_grace(arena) -> void:
+	for arma in ["sword", "mace", "spear"]:
+		# Pulsar un poco tarde sigue el combo; demasiado tarde empieza otro.
+		for caso in [[0.10, 2], [0.20, 1]]:
+			_combo_setup(arena)
+			arena.weapon = arma
+			arena.combat.stamina = arena.combat.STAMINA_MAX
+			_tap_light(arena)
+			_pass_time(arena, arena.attack_duration)
+			check(arena.attack_time == 0.0 and arena.arma.light_combo_step == 0, "Combo tardío: %s, el primero ha terminado" % arma)
+			_pass_time(arena, caso[0])
+			_tap_light(arena)
+			check(arena.arma.light_combo_step == caso[1], "Combo tardío: %s a %.2f s da el golpe %d" % [arma, caso[0], caso[1]])
+		# Reiniciar o cambiar de sala olvida el combo.
+		_combo_setup(arena)
+		arena.weapon = arma
+		_tap_light(arena)
+		_pass_time(arena, arena.attack_duration)
+		arena.restart()
+		arena.weapon = arma
+		_tap_light(arena)
+		check(arena.arma.light_combo_step == 1, "Combo tardío: %s empieza de cero tras reiniciar" % arma)
+	# Remate: vale pulsar tarde, y también antes de que impacte el segundo, si luego acierta.
+	for arma in ["sword", "spear"]:
+		for caso in [["tarde", true, 3], ["pronto", true, 3], ["pronto", false, 0]]:
+			var foe := _combo_setup(arena)
+			arena.weapon = arma
+			arena.route_obstacles.clear()
+			arena.combat.stamina = arena.combat.STAMINA_MAX
+			foe.phase = "stun"
+			foe.time = 9.0
+			_tap_light(arena)
+			_pass_time(arena, arena.attack_impact)
+			_tap_light(arena)
+			_pass_time(arena, arena.attack_time)
+			check(arena.arma.light_combo_step == 2, "Remate %s: %s llega al segundo" % [caso[0], arma])
+			foe.position = arena.player + Vector2(55, 0) if caso[1] else Vector2(850, 500)
+			if caso[0] == "pronto":
+				_pass_time(arena, 0.02)
+				_tap_light(arena)
+				_pass_time(arena, arena.attack_impact - 0.02)
+				_pass_time(arena, arena.attack_time)
+			else:
+				_pass_time(arena, arena.attack_duration)
+				_pass_time(arena, 0.10)
+				_tap_light(arena)
+			check(arena.arma.light_combo_step == caso[2], "Remate %s: %s %s" % [caso[0], arma, "sale" if caso[2] == 3 else "no sale si el segundo falla"])
+	# Pesado: la espada también encadena el segundo un poco tarde; la lanza sigue sin segundo pesado.
+	for caso in [["sword", 2], ["spear", 1]]:
+		_combo_setup(arena)
+		arena.weapon = caso[0]
+		arena.combat.stamina = arena.combat.STAMINA_MAX
+		arena._start_attack(true)
+		_pass_time(arena, arena.attack_duration)
+		_pass_time(arena, 0.10)
+		arena.arma.cancel()  # la lanza: fin del salto atrás
+		arena.combat.stamina = arena.combat.STAMINA_MAX
+		arena._queue_attack("heavy")
+		arena._buffered_attack_step(0.001)
+		check(arena.arma.heavy_combo_step == caso[1], "Pesado tardío: %s da el golpe %d" % caso)
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.weapon = "sword"
 	arena.restart()
 
 func _test_breaking_cut(arena) -> void:

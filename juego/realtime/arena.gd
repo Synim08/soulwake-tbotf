@@ -1746,7 +1746,7 @@ func _queue_attack(action: String) -> bool:
 	if combat.is_drinking() and combat.drink_time > DRINK_INPUT_WINDOW:
 		return false
 	# No aceptar un tercer ligero ni borrar otra acción pendiente por esta pulsación inválida.
-	if action == "light" and attack_time > 0.0 and (arma.light_combo_step == 3 or (arma.light_combo_step == 2 and not arma.finisher_ready())):
+	if action == "light" and attack_time > 0.0 and (arma.light_combo_step == 3 or (arma.light_combo_step == 2 and not arma.finisher_ready() and not arma.finisher_pending())):
 		return false
 	potion_buffer = 0.0
 	# El pesado posterior reemplaza incluso un segundo ligero ya preparado.
@@ -2112,6 +2112,7 @@ func _potion_step(delta: float) -> void:
 		combat.message = "No puedes beber mientras atacas o bloqueas."
 
 func _buffered_attack_step(delta: float) -> void:
+	arma.late_time = maxf(0.0, arma.late_time - delta)
 	pending_time = maxf(0.0, pending_time - delta)
 	if pending_time <= 0.0:
 		pending_attack = ""
@@ -2318,6 +2319,7 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 		_advance_riposte(0.0)
 		_parry_step(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
 	parry_followup = 0.0
+	arma.late_time = 0.0
 	arma.second_light_connected = false
 	combo_connected = false
 	if heavy or not (second_light or follow_up):
@@ -2493,6 +2495,7 @@ func _resolve_attack() -> void:
 		var armored: bool = facing_player and stone and enemy.phase != "stone_recover"
 		golpe.damage = damage
 		var base: int = arma.damage_at(golpe, player.distance_to(enemy.position))
+		var tip_hit := base > damage  # solo Punta certera sube el daño por la distancia
 		var dealt := maxi(1, roundi(base * STONE_ARMOR_RATIO)) if armored else base
 		if duel_marks.has(index):
 			dealt = roundi(dealt * Upgrade.DUEL_MARK_MULTIPLIER)
@@ -2525,6 +2528,7 @@ func _resolve_attack() -> void:
 			"position": enemy.position,
 			"time": INTERRUPT_FLASH_DURATION if interrupted else HIT_FLASH_DURATION,
 			"heavy_interrupt": interrupted,
+			"tip": tip_hit,
 		})
 		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_HEAVY if heavy_effects else HITSTOP_LIGHT)
 		_alert_enemy(index, exploration)
@@ -2535,7 +2539,7 @@ func _resolve_attack() -> void:
 			enemy.phase = "stun"
 			enemy.time = Upgrade.CUT_STUN if cut_interrupts else golpe.stun
 			enemy.duration = enemy.time
-		var damage_color := Color("efb4ec") if retaliation else (Color("9ce3d2") if echo else Color("f7da9a"))
+		var damage_color := Color("efb4ec") if retaliation else (Color("9ce3d2") if echo else (Color.WHITE if tip_hit else Color("f7da9a")))
 		_float_damage(enemy.position, applied, Color("c8f0ff") if shatters_ice else damage_color)
 		if enemy.hp == 0:
 			if not defeated_now.has(index):  # Choque puede haberlo derrotado ya

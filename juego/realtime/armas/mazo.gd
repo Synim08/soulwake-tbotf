@@ -46,7 +46,7 @@ func queue(action: String) -> bool:
 
 
 func begin(heavy: bool) -> bool:
-	return _begin_mace_charge() if heavy else arena._start_attack(false)
+	return _begin_mace_charge() if heavy else super(false)
 
 
 func busy() -> bool:
@@ -64,6 +64,7 @@ func cancel(refund: bool = false) -> void:
 
 
 func drop_stored() -> void:
+	super()
 	mace_stored_charge = 0.0
 
 
@@ -83,6 +84,10 @@ func stamina_ratio() -> float:
 
 func finisher_ready() -> bool:
 	return false  # el mazo no tiene remate
+
+
+func finisher_pending() -> bool:
+	return false
 
 
 func strike(heavy_effects: bool) -> Dictionary:

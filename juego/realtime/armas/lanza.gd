@@ -155,7 +155,7 @@ func _hold_at_tip(index: int) -> bool:
 
 
 # --- En pantalla: la estocada es la lanza fija hacia delante, que sale y vuelve. ---
-# Las poses son las de los ligeros de la espada, aceleradas al tiempo de cada estocada.
+# Recoge, clava (la punta llega entera justo en el impacto), sostiene y vuelve.
 
 func _swing_duration(step: int) -> float:
 	match step:
@@ -168,10 +168,49 @@ func _swing_duration(step: int) -> float:
 func _swing_pose(step: int, elapsed: float) -> Dictionary:
 	if step == 0 or step == 4:
 		return super(step, elapsed)
-	var pose: Dictionary = super(step, elapsed * super._swing_duration(step) / _swing_duration(step))
-	pose.blade_offset = 0.0  # recta: no barre
-	pose.alpha = 0.0
-	return pose
+	var finisher := step == 3
+	var total := _swing_duration(step)
+	var impact: float = timing(false, step == 2, finisher)[1]
+	var gather := impact * 0.45 # recoge la lanza
+	var hold := impact + (0.06 if finisher else 0.03) # sostiene la punta fuera
+	var lunge := 9.0 if finisher else 4.5
+	var t := clampf(elapsed, 0.0, total)
+	var extension := 1.0
+	var lean := lunge
+	var dip := -0.8
+	var phase := "swing"
+	if t < gather:
+		phase = "preparation"
+		var k: float = arena._light_ease(t / gather)
+		extension = lerpf(0.0, -0.2, k) # la punta se retira un poco
+		lean = lerpf(0.0, -2.5, k)
+		dip = lerpf(0.0, 1.0, k)
+	elif t < impact:
+		var k := (t - gather) / (impact - gather)
+		k = 1.0 - (1.0 - k) * (1.0 - k) # sale rápida y frena al llegar
+		extension = lerpf(-0.2, 1.0, k)
+		lean = lerpf(-2.5, lunge, k)
+		dip = lerpf(1.0, -0.8, k)
+	elif t >= hold:
+		phase = "recovery"
+		var k: float = arena._light_ease((t - hold) / (total - hold))
+		extension = 1.0 - k
+		lean = lerpf(lunge, 0.0, k)
+		dip = lerpf(-0.8, 0.0, k)
+	return {
+		"phase": phase,
+		"blade_offset": [0.0, 0.06, -0.06, 0.0][step], # la primera y la segunda se abren un poco a cada lado
+		"arc_from": 0.0,
+		"arc_to": 0.0,
+		"alpha": 0.0,
+		"radius": SPEAR_REACH,
+		"width": 0.0,
+		"extension": extension,
+		"body_lean": lean,
+		"torso_twist": 0.5 if finisher else 0.3,
+		"body_dip": dip,
+		"foot_lag": maxf(0.0, lean) * LIGHT_FOOT_LAG_FACTOR,
+	}
 
 
 func _blade_length(step: int, extension: float) -> float:
