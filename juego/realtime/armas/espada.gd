@@ -21,6 +21,7 @@ const FINISHER_SWEEP_TIME := 0.12
 const HEAVY_SECOND_DAMAGE := 22
 const HEAVY_SECOND_COST_RATIO := 0.5
 const HEAVY_COMBO_WINDOW := 0.20
+const COMBO_GRACE := 0.15 # tras acabar el golpe, aún se puede seguir el combo este tiempo
 const HEAVY_SECOND_DURATION := 0.60
 const HEAVY_SECOND_IMPACT := 0.24
 const HEAVY_SECOND_PREPARATION := 0.10
@@ -70,6 +71,23 @@ var combo_queued := false # solo se permite encadenar una vez
 var heavy_queued := false
 var first_light_connected := false
 var second_light_connected := false
+var late_time := 0.0 # lo que queda de COMBO_GRACE; la arena lo descuenta y lo anula al empezar otro golpe
+var late_light := 0 # el ligero que se puede seguir tarde: 1 o 2; 0, ninguno
+var late_heavy := false
+
+
+## Desde parado: sigue el combo si el golpe anterior acaba de terminar. La réplica tras un parry empieza de cero.
+func begin(heavy: bool) -> bool:
+	if late_time > 0.0 and arena.parry_followup <= 0.0:
+		if heavy and late_heavy:
+			return arena._start_attack(true, false, true)
+		if not heavy and late_light > 0:
+			return arena._start_attack(false, late_light == 1, late_light == 2)
+	return super(heavy)
+
+
+func drop_stored() -> void:
+	late_time = 0.0
 
 
 ## Con un ataque en curso: ¿esta pulsación encadena el combo?
@@ -80,7 +98,7 @@ func queue(action: String) -> bool:
 	if action == "heavy" and heavy_combo_step == 1 and arena.attack_time <= HEAVY_COMBO_WINDOW:
 		heavy_queued = true
 		return true
-	return action == "light" and light_combo_step >= 2  # fuera del remate, ningún golpe extra se cuela
+	return action == "light" and light_combo_step >= 2 and not finisher_pending() and not finisher_ready()  # fuera del remate, ningún golpe extra se cuela
 
 
 ## Duración e impacto del golpe que empieza.
@@ -100,6 +118,9 @@ func chain() -> bool:
 	elif heavy_queued and heavy_combo_step == 1 and arena.combat.status == "active":
 		if arena._start_attack(true, false, true):
 			return true
+	late_light = light_combo_step if light_combo_step == 1 or finisher_ready() else 0
+	late_heavy = heavy_combo_step == 1 and queue("heavy")  # solo el arma que tiene segundo pesado
+	late_time = COMBO_GRACE
 	light_combo_step = 0
 	heavy_combo_step = 0
 	heavy_queued = false
@@ -332,6 +353,10 @@ func swing_step() -> int:
 
 func finisher_ready() -> bool:
 	return light_combo_step == 2 and first_light_connected and second_light_connected
+
+## El segundo ligero aún no ha impactado: la pulsación espera a saber si habrá remate.
+func finisher_pending() -> bool:
+	return light_combo_step == 2 and first_light_connected and not arena.attack_resolved
 
 func _swing_action(step: int) -> String:
 	if step == 0 or step == 4:

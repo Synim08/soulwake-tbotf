@@ -1409,8 +1409,12 @@ func _impactos(delta: float) -> void:
 		var pesado: bool = arena.attack_heavy or chispa.get("crash", false)  # Choque suena y bota como un pesado
 		var en := a_3d(chispa.position, 0.45)
 		pelea = PELEA_DURA
-		_borron(en, pesado)
-		_confeti(en, arena.attack_direction, pesado)
+		if chispa.get("tip", false):  # Punta certera: borrón grande y recortes, todo en hueso
+			_borron(en, true, Color("d9cbb0"))
+			_confeti(en, arena.attack_direction, true, Color("d9cbb0"))
+		else:
+			_borron(en, pesado)
+			_confeti(en, arena.attack_direction, pesado)
 		Sonido.tocar(self, "pincelada-pesada" if pesado else "pincelada-ligera", -4.0)
 		if pesado and _es_maqueta():
 			golpe_mesa = 0.0
