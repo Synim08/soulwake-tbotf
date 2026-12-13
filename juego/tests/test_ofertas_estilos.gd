@@ -48,7 +48,24 @@ func _run() -> void:
 	_check(primeras.size() > 1, "Sin guion: la primera oferta del Guardián cambia con la semilla")
 	var counter := _todas([], true, false)
 	_check(_nunca(counter, U.GUARDIAN_NAMES.keys() + [U.STEADY_GUARD]), "Contraataque nunca recibe mejoras del Guardián ni Guardia firme")
+	var berserker := []
+	var berserker_v10 := []
+	var berserker_fuego := []
+	var berserker_agotado := []
+	for semilla in SEMILLAS:
+		berserker.append(P.offer(semilla, [], false, P.VERSION, false, false, [], "sword", true))
+		berserker_v10.append(P.offer(semilla, [], false, P.SPEAR_VERSION, false, false, [], "sword", true))
+		berserker_fuego.append(P.offer(semilla, [U.BURNING_FURY], false, P.VERSION, false, false, [], "sword", true))
+		berserker_agotado.append(P.offer(semilla, U.BERSERKER_NAMES.keys(), false, P.VERSION, false, false, [], "sword", true))
+	var ajenas: Array = U.GUARDIAN_NAMES.keys() + U.COUNTER_NAMES.keys() + [U.STEADY_GUARD]
+	_check(_nunca(berserker, ajenas) and berserker.all(func(oferta: Array) -> bool: return U.BERSERKER_NAMES.has(oferta[0]) and U.LEVEL_NAMES.has(oferta[1])), "Berserker: una propia y una genérica, sin Guardia firme")
+	for id: String in U.BERSERKER_NAMES:
+		_check(_alguna(berserker, id) and not U.description(id).is_empty(), "El Berserker recibe %s, con su texto" % U.display_name(id))
+	_check(_nunca(berserker_v10, ajenas + U.BERSERKER_NAMES.keys()), "Las expediciones guardadas del Berserker siguen con dos genéricas")
+	_check(_alguna(berserker_fuego, U.EMBER_PULSE), "Con Furia ardiente ya se ofrece Pulso de ascuas")
+	_check(_nunca(berserker_agotado, U.BERSERKER_NAMES.keys()) and berserker_agotado.all(func(oferta: Array) -> bool: return oferta.size() == 2 and oferta[0] != oferta[1]), "Con las cuatro elegidas, dos genéricas")
 	var base := _todas([], false, false)
+	_check(_nunca(guardian + counter + base, U.BERSERKER_NAMES.keys()), "Nadie más recibe mejoras del Berserker")
 	_check(_nunca(base, U.GUARDIAN_NAMES.keys() + U.COUNTER_NAMES.keys()), "El base no recibe mejoras de especialización")
 	for ofertas in [guardian, counter, base]:
 		_check(_nunca(ofertas, [U.EMBER_PULSE, U.EMBER_SPREAD, U.GALE_CUT]), "Sin fuente de elemento no salen las mejoras que dependen de él")

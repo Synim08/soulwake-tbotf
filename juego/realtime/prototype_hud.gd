@@ -61,6 +61,8 @@ var _spring_choices: Control
 var _first_spring: Button
 var _altar_choices: Control
 var _decline_pact: Button
+var _resonant_hint: Label  # estos dos hablan de bloquear, y el Berserker no bloquea
+var _pact_hint: Label
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -72,7 +74,7 @@ func _ready() -> void:
 	skin.set_color("font_color", "Button", INK)
 	skin.set_color("font_hover_color", "Button", Color("fff1cd"))
 	skin.set_color("font_pressed_color", "Button", Color("fff1cd"))
-	# los botones van dentro de la mancha del menú: aguada sin filo de papel; el foco la aclara
+	# los botones van dentro de la mancha del menú: aguada sin filo; el foco la aclara
 	for type in ["Button", "CheckButton"]:
 		skin.set_stylebox("normal", type, EstiloTinta.new(Color.WHITE, true))
 		skin.set_stylebox("hover", type, EstiloTinta.new(Color(1.5, 1.35, 1.4), true))
@@ -166,13 +168,14 @@ func _build_overlay() -> void:
 	_restart.pressed.connect(_on_restart)
 	_upgrade_choices = Control.new()
 	_put(_upgrade_choices, container, Rect2(0, 0, 520, 414))
-	var choices := Upgrade.NAMES.merged(Upgrade.LEVEL_NAMES).merged(Upgrade.COUNTER_NAMES).merged(Upgrade.GUARDIAN_NAMES)
+	var choices := Upgrade.NAMES.merged(Upgrade.LEVEL_NAMES).merged(Upgrade.COUNTER_NAMES).merged(Upgrade.GUARDIAN_NAMES).merged(Upgrade.BERSERKER_NAMES)
 	for id: String in choices:
 		var card := Control.new()
 		_put(card, _upgrade_choices, Rect2(0, 0, 520, 414))
 		var choice := _choice_button(card, id, choices[id], Upgrade.description(id), 0)
 		choice.pressed.connect(upgrade_chosen.emit.bind(id))
 		_upgrade_cards[id] = card
+	_resonant_hint = _upgrade_cards[Upgrade.RESONANT_GUARD].get_child(1)
 	_spring_choices = Control.new()
 	_put(_spring_choices, container, Rect2(0, 0, 520, 414))
 	_first_spring = _choice_button(_spring_choices, Fork.HEALTH, "Recuperar vida", "Restaura hasta %d PV." % Fork.SPRING_HEALTH, 0)
@@ -181,9 +184,9 @@ func _build_overlay() -> void:
 	mana.pressed.connect(spring_chosen.emit.bind(Fork.MANA))
 	_altar_choices = Control.new()
 	_put(_altar_choices, container, Rect2(0, 0, 520, 414))
-	var bonus := roundi((Combat.PACT_DAMAGE_MULTIPLIER - 1.0) * 100.0)
-	var accept := _choice_button(_altar_choices, "AcceptPact", "Aceptar el pacto", "Un bloqueo frontal sin ruptura potencia tu próximo pesado un %d %%." % bonus, 0)
+	var accept := _choice_button(_altar_choices, "AcceptPact", "Aceptar el pacto", "", 0)
 	accept.pressed.connect(func(): pact_accepted.emit())
+	_pact_hint = _altar_choices.get_child(1)
 	_decline_pact = _choice_button(_altar_choices, "DeclinePact", "Seguir sin pacto", "Conservas tu vida máxima.", 1)
 	_decline_pact.pressed.connect(func(): altar_closed.emit())
 	_overlay.hide()
@@ -227,7 +230,10 @@ func sync(state: Dictionary) -> void:
 	_mana_amount.text = "%d/%d" % [floori(mana), max_mana]
 	var mode := str(state.get("player_mode", "Listo"))
 	_player_mode.text = mode
-	var defense := "parry" if state.get("counter_style", false) else "bloqueo"
+	var defense := "parry" if state.get("counter_style", false) else ("ataque de ira" if state.get("berserker_style", false) else "bloqueo")
+	var rages: bool = state.get("berserker_style", false)
+	_resonant_hint.text = "Recupera %d de maná al acertar con Espacio." % int(Upgrade.GUARD_MANA) if rages else Upgrade.description(Upgrade.RESONANT_GUARD)
+	_pact_hint.text = "%s potencia tu próximo pesado un %d %%." % ["Acertar con Espacio" if rages else "Un bloqueo frontal sin ruptura", roundi((Combat.PACT_DAMAGE_MULTIPLIER - 1.0) * 100.0)]
 	_keyboard_controls.text = KEYBOARD_CONTROLS % defense
 	_pad_controls.text = PAD_CONTROLS % defense
 	_player_mode.modulate = DANGER if mode == "Guardia rota" else MUTED

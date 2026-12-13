@@ -102,10 +102,7 @@ func _run() -> void:
 		quit(1)
 		return
 	_load_campaign()
-	campaign.guardian_toggle.button_pressed = true
-	campaign.counter_toggle.button_pressed = true
-	_check(not campaign.guardian_toggle.button_pressed, "Guardián y Contraataque se excluyen; sin ninguno, el Guerrero base")
-	campaign.counter_toggle.button_pressed = false
+	_check(campaign.state.style == "base" and not campaign.select_style("nadie"), "Se empieza con el Guerrero base y no se elige una especialización desconocida")
 	_check(not campaign.rebuild_botica() and not campaign.select_kit(Kits.FRACTIONATED), "La Botica necesita madera y el kit requiere reconstruirla")
 	_check(campaign.bank_label.text.contains("0 madera") and campaign.pueblo.enabled, "Arranca en el pueblo con almacén vacío")
 	_check(campaign.pueblo.objects()[0].id == "depart", "El pueblo tiene la salida al bosque")
@@ -299,6 +296,7 @@ func _run() -> void:
 	_test_forge_store()
 	_test_forge_weapons()
 	_test_spear_forge()
+	await _test_town_hall()
 	for suffix in ["", ".tmp", ".bak"]:
 		var filename: String = store.path() + suffix
 		if FileAccess.file_exists(filename):
@@ -628,6 +626,54 @@ func _test_forge() -> void:
 	_check(store._decode_state(JSON.stringify(legacy)).get("weapon_addons", []) == ["fire"], "Guardado antiguo: el añadido puesto pasa a la lista")
 	_check(store._decode_state(JSON.stringify(legacy)).get("slots", 0) == 1 and not store._decode_state(JSON.stringify(legacy)).has("weapon_addon"), "Guardado antiguo: un hueco y sin el campo viejo")
 	_check(old.forge == false and old.slots == 1, "Herrería: el estado nuevo empieza sin herrería y con un hueco")
+
+## El ayuntamiento: se elige, se guarda y la expedición sale con esa especialización.
+func _test_town_hall() -> void:
+	root.remove_child(campaign)
+	campaign.queue_free()
+	var old := Store.fresh()
+	old.erase("style")  # una partida anterior al ayuntamiento
+	_check(store.write(old) and store.read().style == "base", "Una partida antigua empieza con el Guerrero base")
+	old.style = "nadie"
+	_check(not store.write(old), "Una especialización desconocida no se guarda")
+	campaign = Campaign.instantiate()
+	campaign.store = store
+	root.add_child(campaign)
+	var pueblo = campaign.pueblo
+	pueblo.at = Vector2(288, 620)
+	for i in 20: pueblo.walk(Vector2.UP, 0.1)
+	_check(pueblo.at.y >= pueblo.HOUSES.ayuntamiento.end.y + pueblo.BODY and pueblo.nearest == "hall", "El ayuntamiento detiene a Caelan y su cartel queda al alcance")
+	pueblo.activate()
+	_check(campaign.hall_menu.visible and not pueblo.enabled and campaign.depart_button.disabled, "El cartel abre el menú y no se sale de expedición con él abierto")
+	store.fail_next_write = true
+	_check(not campaign.select_style("guardian") and campaign.state.style == "base", "Si falla el guardado, la especialización no cambia")
+	campaign.style_buttons.guardian.pressed.emit()
+	_check(store.read().style == "guardian" and campaign.hall_button.text.contains("Guardián"), "La elección se guarda y se ve en el pueblo")
+	campaign.hall_back.pressed.emit()
+	_check(not campaign.hall_menu.visible and pueblo.enabled, "Volver cierra el menú")
+	_depart()
+	_check(campaign.route.guardian_style and not campaign.route.counter_style and store.read().active_run.guardian_style, "La expedición sale con Guardián")
+	_check(not campaign.select_style("counter") and campaign.state.style == "guardian", "Con una expedición activa no se cambia")
+	campaign.route.restart()
+	await process_frame
+	_check(campaign.select_style("berserker"), "Se puede elegir el Berserker")
+	_depart()
+	_check(campaign.route.berserker_style and not campaign.route.guardian_style and store.read().active_run.berserker_style, "La expedición sale con el Berserker")
+	var carried = campaign.route
+	carried.quiet_time = carried.COMBAT_END_DELAY
+	carried.rage = 70.0
+	carried.rage_quiet = 0.0
+	carried._advance_rage(5.0)
+	_check(is_equal_approx(carried.rage, 45.0), "En calma, la ira también baja")
+	campaign.route.rage = 50.0
+	campaign.route._save()
+	root.remove_child(campaign)
+	campaign.queue_free()
+	campaign = Campaign.instantiate()
+	campaign.store = store
+	root.add_child(campaign)
+	campaign.depart()
+	_check(campaign.route.berserker_style and campaign.route.rage == 0.0, "Al reanudar sigue siendo Berserker, con la ira a cero")
 
 func _seed_linde(mixed: bool) -> void:
 	var oracle := RandomNumberGenerator.new()

@@ -9,6 +9,7 @@ const EstiloTinta = preload("res://hud/estilo_tinta.gd")
 const TintaTransicion = preload("res://realtime/tinta_transicion.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
 const Forge = preload("res://realtime/forge.gd")
+const Estilos = preload("res://realtime/estilos.gd")
 const EspadaHerreria = preload("res://realtime/espada_herreria.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const Upgrade = preload("res://realtime/run_upgrade.gd")
@@ -30,8 +31,11 @@ var bank_label: Label
 var result_label: Label
 var notice_label: Label
 var depart_button: Button
-var counter_toggle: CheckButton
-var guardian_toggle: CheckButton
+var hall_button: Button
+var hall_menu: ColorRect
+var hall_note: Label
+var hall_back: Button
+var style_buttons: Dictionary = {}
 var forge_tab := "sword"  # pestaña abierta en la herrería: todo el menú trabaja sobre esa arma
 var botica_button: Button
 var botica_menu: ColorRect
@@ -122,7 +126,7 @@ func _build_village() -> void:
 	# paneles y botones son salpicaduras de tinta, como la HUD (hud/estilo_tinta.gd)
 	var estados := {"normal": Color.WHITE, "hover": Color(1.5, 1.35, 1.4), "pressed": Color(0.75, 0.75, 0.8), "disabled": Color(0.7, 0.7, 0.7, 0.85)}
 	estados["focus"] = Color(1.6, 1.45, 1.5, 0.5)  # el foco aclara la pieza, sin marco
-	for tipo in ["Button", "CheckButton"]:  # dentro de un panel: aguada sin filo de papel
+	for tipo in ["Button", "CheckButton"]:  # dentro de un panel: aguada sin filo
 		for estado in estados:
 			skin.set_stylebox(estado, tipo, EstiloTinta.new(estados[estado], true))
 	skin.set_stylebox("panel", "Panel", EstiloTinta.new())
@@ -139,7 +143,9 @@ func _build_village() -> void:
 		elif target == "projects":
 			_open_botica()
 		elif target == "forge":
-			_open_forge())
+			_open_forge()
+		elif target == "hall":
+			_open_hall())
 	village.add_child(pueblo)
 
 	for marco in [Rect2(36, 30, 372, 62), Rect2(816, 32, 300, 38)]:  # el título y el almacén, legibles sobre la maqueta
@@ -168,19 +174,6 @@ func _build_village() -> void:
 	depart_button.name = "Depart"
 	depart_button.pressed.connect(func(): _con_tinta(depart))
 	_place(depart_button, Rect2(880, 672, 236, 42))
-	counter_toggle = CheckButton.new()
-	counter_toggle.name = "CounterStyle"
-	counter_toggle.text = "Contraataque · prueba"
-	counter_toggle.tooltip_text = "Reemplaza el bloqueo por un parry e incluye mejoras de contraataque."
-	_place(counter_toggle, Rect2(880, 570, 236, 32))  # separado del botón: dos manchas pegadas se pisan
-	guardian_toggle = CheckButton.new()
-	guardian_toggle.name = "GuardianStyle"
-	guardian_toggle.text = "Guardián · prueba"
-	guardian_toggle.tooltip_text = "El bloqueo para todo el daño en todas direcciones, pero cada golpe parado cuesta estamina."
-	_place(guardian_toggle, Rect2(880, 474, 236, 32))  # más arriba: las manchas de tinta no se tocan
-	# Sin ninguno de los dos, el Guerrero base; son excluyentes.
-	counter_toggle.toggled.connect(func(on: bool) -> void: if on: guardian_toggle.button_pressed = false)
-	guardian_toggle.toggled.connect(func(on: bool) -> void: if on: counter_toggle.button_pressed = false)
 	botica_button = Button.new()
 	botica_button.name = "Apothecary"
 	botica_button.text = "Botica de campaña"
@@ -191,11 +184,16 @@ func _build_village() -> void:
 	forge_button.text = "Herrería"
 	forge_button.pressed.connect(_open_forge)
 	_place(forge_button, Rect2(892, 206, 224, 34))  # a la distancia de los otros botones sueltos: las manchas no se pisan
-	for suelto: Control in [botica_button, forge_button, counter_toggle, guardian_toggle, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
+	hall_button = Button.new()
+	hall_button.name = "TownHall"
+	hall_button.pressed.connect(_open_hall)
+	_place(hall_button, Rect2(816, 302, 300, 34))
+	for suelto: Control in [botica_button, forge_button, hall_button, depart_button]:  # botones sueltos sobre la maqueta: salpicadura entera
 		for estado in estados:
 			suelto.add_theme_stylebox_override(estado, EstiloTinta.new(estados[estado]))
 	_build_botica_menu()
 	_build_forge_menu()
+	_build_hall_menu()
 	depart_button.grab_focus()
 
 func _build_botica_menu() -> void:
@@ -228,6 +226,38 @@ func _build_botica_menu() -> void:
 	botica_back.pressed.connect(_close_botica)
 	_place_botica(panel, botica_back, Rect2(32, 285, 456, 44))
 	botica_menu.hide()
+
+func _build_hall_menu() -> void:
+	hall_menu = ColorRect.new()
+	hall_menu.color = botica_menu.color
+	village.add_child(hall_menu)
+	hall_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Panel.new()
+	hall_menu.add_child(panel)
+	Encuadre.anclar(panel, Rect2(226, 139, 700, 490))
+	var title := _label("Ayuntamiento", 34, GOLD)
+	title.add_theme_font_override("font", DISPLAY)
+	_place_botica(panel, title, Rect2(32, 24, 636, 42))
+	hall_note = _label("", 17, MUTED)
+	hall_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place_botica(panel, hall_note, Rect2(32, 74, 636, 48))
+	var index := 0
+	for id: String in Estilos.STYLES:
+		var button := Button.new()
+		button.pressed.connect(select_style.bind(id))
+		_place_botica(panel, button, Rect2(32, 132 + index * 70, 236, 48))
+		style_buttons[id] = button
+		var text := _label("", 16, INK)
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_place_botica(panel, text, Rect2(288, 128 + index * 70, 380, 56))
+		text.text = Estilos.STYLES[id].text  # con el ancho ya puesto: si no, la etiqueta crece hacia abajo
+		index += 1
+	hall_back = Button.new()
+	hall_back.text = "Volver al pueblo"
+	hall_back.pressed.connect(_close_hall)
+	_place_botica(panel, hall_back, Rect2(32, 420, 636, 44))
+	hall_menu.hide()
 
 func _build_forge_menu() -> void:
 	forge_menu = ColorRect.new()
@@ -707,7 +737,7 @@ func _close_forge() -> void:
 	forge_button.grab_focus()
 
 func _menu_open() -> bool:
-	return botica_menu.visible or forge_open
+	return botica_menu.visible or forge_open or hall_menu.visible
 
 func _temper_cost() -> int:
 	return Forge.TEMPER_COSTS[int(state[_f("slots")]) - 1] if int(state[_f("slots")]) < Forge.MAX_SLOTS else 0
@@ -860,9 +890,39 @@ func _close_botica() -> void:
 	_sync_village()
 	botica_button.grab_focus()
 
+func _open_hall() -> void:
+	if is_instance_valid(route):
+		return
+	hall_menu.show()
+	preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
+	pueblo.enabled = false
+	_sync_village()
+	var button: Button = style_buttons[state.style]
+	(hall_back if button.disabled else button).grab_focus()
+
+func _close_hall() -> void:
+	hall_menu.hide()
+	pueblo.enabled = true
+	_sync_village()
+	hall_button.grab_focus()
+
+func select_style(id: String) -> bool:
+	if not _can_prepare() or not Estilos.STYLES.has(id):
+		return false
+	var candidate := state.duplicate(true)
+	candidate.style = id
+	var saved := _commit(candidate)
+	if saved:
+		notice = ""
+	_sync_village()
+	return saved
+
 func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(botica_menu) and botica_menu.visible and event.is_action_pressed("ui_cancel"):
 		_close_botica()
+		get_viewport().set_input_as_handled()
+	elif is_instance_valid(hall_menu) and hall_menu.visible and event.is_action_pressed("ui_cancel"):
+		_close_hall()
 		get_viewport().set_input_as_handled()
 	elif forge_open and event.is_action_pressed("ui_cancel"):
 		_close_forge()
@@ -949,10 +1009,16 @@ func _sync_village() -> void:
 	notice_label.text = notice if not notice.is_empty() else ("Tu expedición sigue activa." if active else "Recoge madera y decide si la extraes o sigues hacia el guardián.")
 	depart_button.text = "Continuar expedición" if active else "Iniciar expedición"
 	depart_button.disabled = blocked or _menu_open()
-	counter_toggle.visible = generate_sendero and not active
-	counter_toggle.disabled = blocked or _menu_open()
-	guardian_toggle.visible = counter_toggle.visible
-	guardian_toggle.disabled = counter_toggle.disabled
+	hall_button.text = "Ayuntamiento · " + Estilos.STYLES[state.style].name
+	if active:
+		hall_note.text = "Puedes cambiar de especialización cuando termine tu expedición activa."
+	elif not notice.is_empty():
+		hall_note.text = notice
+	else:
+		hall_note.text = "Elige la especialización del Guerrero para la próxima expedición."
+	for id: String in style_buttons:
+		style_buttons[id].text = Estilos.STYLES[id].name + (" · elegida" if state.style == id else "")
+		style_buttons[id].disabled = not _can_prepare()
 	pueblo.botica = state.botica
 	pueblo.forge = state.forge
 	var chosen: String = state.get("weapon", "sword")
@@ -1078,8 +1144,9 @@ func depart() -> void:
 			next.run_progress = RunProgress.fresh()
 			if ice_trial_enabled and not state.get("ice_trial_used", false):
 				next.run_progress.ice_trial = true
-			next.counter_style = counter_toggle.button_pressed
-			next.guardian_style = guardian_toggle.button_pressed
+			next.counter_style = state.style == Estilos.COUNTER
+			next.guardian_style = state.style == Estilos.GUARDIAN
+			next.berserker_style = state.style == Estilos.BERSERKER
 		next.zone = next.Zones.ENTRY
 		next.spitter_enabled = true
 		next.trial_enabled = true
@@ -1103,6 +1170,7 @@ func depart() -> void:
 		next.run_progress = state.active_run.get("run_progress", {})
 		next.counter_style = state.active_run.get("counter_style", false)
 		next.guardian_style = state.active_run.get("guardian_style", false)
+		next.berserker_style = state.active_run.get("berserker_style", false)
 		next.weapon = state.active_run.get("weapon", "sword")
 		next.weapon_addons = Forge.run_addons(state.active_run).duplicate()
 	add_child(next)

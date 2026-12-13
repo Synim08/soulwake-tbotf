@@ -58,6 +58,21 @@ const GUARDIAN_NAMES := {
 	WIND_WALL: "Muro de viento",
 	SHIELD_BASH: "Golpe de escudo",
 }
+const RELENTLESS := "relentless"
+const SMOLDER := "smolder"
+const BLOODTHIRST := "bloodthirst"
+const BURNING_FURY := "burning_fury"
+const BERSERKER_NAMES := {
+	RELENTLESS: "Sin respiro",
+	SMOLDER: "Rescoldo",
+	BLOODTHIRST: "Sed de sangre",
+	BURNING_FURY: "Furia ardiente",
+}
+const RELENTLESS_RAGE := 50.0
+const RELENTLESS_STAMINA := 5.0
+const SMOLDER_RAGE := 40.0
+const BLOODTHIRST_RAGE := 25.0
+const BLOODTHIRST_KILLS := 3  # por ataque: así uno nunca paga entero el siguiente
 const WALL_STEP_PACE := 0.70
 const GUARD_WAVE_COOLDOWN := 4.0
 const GUARD_WAVE_RADIUS := 90.0
@@ -156,7 +171,7 @@ static func synergy_completed(choices: Array, choice: String) -> String:
 	return ", ".join(nombres)
 
 static func display_name(id: String) -> String:
-	for nombres in [NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES]:
+	for nombres in [NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES, BERSERKER_NAMES]:
 		if nombres.has(id):
 			return nombres[id]
 	return id
@@ -176,7 +191,7 @@ static func description(id: String) -> String:
 		SAVIA_HUNTER: return "Recuperas 3 de maná al derrotar a un enemigo."
 		CUT_AND_PARRY: return "Tras acertar el segundo ligero (con la lanza, la tercera estocada), puedes cortar la recuperación con un parry."
 		SIDESTEP_PARRY: return "Tras un parry, mantén una dirección lateral y usa un ligero para dar un paso y cortar."
-		EMBER_HEAVY: return "Tras un parry, tu siguiente pesado aplica quemadura y prende la hierba a su alcance."
+		EMBER_HEAVY: return "Tras un parry, tu siguiente pesado aplica quemadura y prende la hierba a su alcance. Con la lanza, arrancar puntas con el parry también quema."
 		EMBER_PULSE: return "R añade una carga a los enemigos que ya están ardiendo."
 		EMBER_SPREAD: return "La explosión de quemadura prende a los enemigos cercanos que aún no arden."
 		GALE_CUT: return "El segundo ligero lanza una ráfaga. Si alcanza fuego en un enemigo, genera una descarga que salta entre enemigos mojados."
@@ -187,8 +202,12 @@ static func description(id: String) -> String:
 		ROCK_STAMINA: return "Bloqueando sin moverte recuperas %d de estamina por segundo." % int(ROCK_STAMINA_RATE)
 		TIDE_WALL: return "Cada golpe cuerpo a cuerpo que paras moja al atacante."
 		FROST_SHIELD: return "Parar el golpe de un enemigo mojado lo ralentiza."
-		WIND_WALL: return "Los proyectiles que paras salen desviados hacia el enemigo más cercano."
+		WIND_WALL: return "Los proyectiles que paras salen desviados hacia el enemigo más cercano. Con la lanza, le clavan dos puntas."
 		SHIELD_BASH: return "Tras parar algún golpe, el primer ligero al soltar el bloqueo pega como un pesado y activa sus mejoras."
+		RELENTLESS: return "Con %d de ira o más, cada golpe que acierta devuelve %d de estamina." % [int(RELENTLESS_RAGE), int(RELENTLESS_STAMINA)]
+		SMOLDER: return "La ira deja de bajar sola al llegar a %d." % int(SMOLDER_RAGE)
+		BLOODTHIRST: return "Cada enemigo que derrotas con Espacio devuelve %d de ira, hasta %d por ataque." % [int(BLOODTHIRST_RAGE), int(BLOODTHIRST_RAGE) * BLOODTHIRST_KILLS]
+		BURNING_FURY: return "Espacio prende la hierba y quema tres veces a cada enemigo: al primer golpe, a mitad del ataque y al final."
 		TIDE_PARRY: return "Tras un parry cuerpo a cuerpo, el atacante queda mojado."
 		FROST_PARRY: return "Un parry a un enemigo mojado lo congela."
 		RETURN_SHOT: return "Un parry a un proyectil se lo devuelve a quien lo lanzó."

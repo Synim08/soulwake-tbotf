@@ -2,11 +2,10 @@ extends RefCounted
 ## Las piezas de la HUD como grandes salpicaduras de tinta en pixel art (D35):
 ## - charcos redondos fundidos a lo largo del borde, para que no se lea una caja;
 ## - lenguas que salen disparadas y se afinan, gotas sueltas y algún chorreón hacia abajo;
-## - tinta ciruela con grano de aguada, más densa en el borde, y un filo de papel hueso alrededor,
-##   como el margen de los recortables de la maqueta.
+## - tinta ciruela con grano de aguada, más densa en el borde, y un filo alrededor apenas más claro que ella.
 ## Todo en píxeles del dibujo; quien la usa la escala con filtro nearest.
 
-const PAPEL := Color("d9cbb0")
+const FILO := Color("4a3242")
 const TINTA := Color("281820")
 const TINTA_AGUA := Color("3e2834")
 const BORDE := Color("160c12")
@@ -19,7 +18,7 @@ const RESERVA := 5  # anillo libre: gotas y púas que pasan de pad no se cortan 
 ## Imagen de (w + 2·(pad + RESERVA)) al cuadrado: la mancha cubre el rectángulo central de w × h
 ## y salpica hasta unos pad píxeles más allá.
 ## sobria: una aguada para piezas que van dentro de otra mancha (los botones de un menú):
-## más clara, sin púas ni gotas ni filo de papel, para no amontonar bordes.
+## más clara, sin púas ni gotas ni filo, para no amontonar bordes.
 static func imagen(w: int, h: int, pad: int, semilla: int, sobria := false) -> Image:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = semilla
@@ -89,7 +88,7 @@ static func imagen(w: int, h: int, pad: int, semilla: int, sobria := false) -> I
 							roido[y * ancho + x] = 0
 							break
 		tinta = roido
-	# color: papel alrededor, borde denso, aguada con grano por dentro
+	# color: filo alrededor, borde denso, aguada con grano por dentro
 	var img := Image.create(ancho, alto, false, Image.FORMAT_RGBA8)
 	for y in alto:
 		for x in ancho:
@@ -106,7 +105,7 @@ static func imagen(w: int, h: int, pad: int, semilla: int, sobria := false) -> I
 			elif not sobria:
 				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]:
 					if _hay(tinta, ancho, alto, x + d.x, y + d.y):
-						img.set_pixel(x, y, PAPEL)
+						img.set_pixel(x, y, FILO)
 						break
 	return img
 

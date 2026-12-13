@@ -31,6 +31,7 @@ const MACE_SLAM_STUN_MAX := 1.2
 const MACE_CHARGE_PACE := 0.35
 const MACE_GUARD_COST_RATIO := 1.6 # Guardián con mazo: parar cuesta más...
 const MACE_STORED_PER_BLOCK := 1.0 / 3.0 # ...y cada golpe parado carga el pesado
+const LEAP_DISTANCE := 110.0  # Derrumbe
 var mace_charging := false
 var mace_charge_time := 0.0 # segundos mantenidos, incluido el límite
 var mace_charge_paid := 0.0 # estamina pagada al empezar, por si una pausa la cancela
@@ -53,8 +54,20 @@ func busy() -> bool:
 	return mace_charging
 
 
+## Derrumbe: salta hacia donde apuntas y, al caer, golpea alrededor.
+func fury() -> Dictionary:
+	var golpe := super()
+	golpe.merge({"name": "Derrumbe", "swings": 1, "quick": false, "duration": 0.69, "impact": 0.32, "step": 0, "pace": 0.0, "leap": LEAP_DISTANCE,
+		"reach": 100.0, "damage": 70, "push": 0.0, "stun": MACE_SLAM_STUN_MAX, "wave": true}, true)
+	return golpe
+
+
 func step(delta: float) -> void:
 	_mace_charge_step(delta)
+	if not arena.fury.is_empty() and not arena.attack_resolved:
+		var left: float = arena.attack_impact - (arena.attack_duration - arena.attack_time)
+		var dt := clampf(left, 0.0, delta)
+		arena.player = arena._slide(arena.player, arena.attack_direction * LEAP_DISTANCE * dt / arena.attack_impact, arena.PLAYER_RADIUS)  # para contra rocas y bordes
 
 
 func cancel(refund: bool = false) -> void:

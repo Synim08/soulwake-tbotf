@@ -1012,6 +1012,8 @@ func run() -> void:
 	_test_weapon_switch(arena)
 	_test_spear_lights(arena)
 	_test_spear_heavy(arena)
+	_test_spear_tips(arena)
+	_test_spear_styles(arena)
 	_test_spear_upgrades(arena)
 	_test_combo_grace(arena)
 	_test_breaking_cut(arena)
@@ -1019,6 +1021,8 @@ func run() -> void:
 	_test_mace_runes(arena)
 	_test_weapon_addons(arena)
 	_test_guardian_projectile_cost(arena)
+	_test_rage(arena)
+	_test_fury(arena)
 	print("Realtime arena: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -1365,6 +1369,304 @@ func _test_ice_shatter(arena) -> void:
 	foe.position = arena.player + Vector2(35, 0)
 	arena._resolve_attack()
 	check(foe.hp == before - arena.arma.LIGHT_FIRST_DAMAGE, "The next hit deals its ordinary damage after shattering")
+
+## Un golpe del arma sobre el primer enemigo, con `rage` de ira. Devuelve el daño hecho.
+func _raged_swing(arena, rage: float, heavy := false, targets := 1) -> int:
+	for index in targets:
+		var foe: Dictionary = arena.enemies[index]
+		foe.hp = 40
+		foe.phase = "chase"
+		foe.position = arena.player + Vector2(35, 8 * index)
+	arena.rage = rage
+	arena.attack_direction = Vector2.RIGHT
+	arena.attack_heavy = heavy
+	arena._resolve_attack()
+	arena.attack_heavy = false
+	return 40 - int(arena.enemies[0].hp)
+
+
+func _raged_hit(arena, rage: float, damage: int) -> int:
+	arena.combat.hp = 38
+	arena.combat.invulnerable = 0.0
+	arena.rage = rage
+	arena._apply_enemy_hit(arena.player + Vector2(40, 0), Vector2.RIGHT, damage, 20.0)
+	return 38 - int(arena.combat.hp)
+
+
+func _test_rage(arena) -> void:
+	arena.restart()
+	arena.weapon = "sword"
+	arena.run_progress = {}
+	arena.weapon_addons = []
+	arena.guardian_style = false
+	arena.counter_style = false
+	arena.aim = Vector2.RIGHT
+	var light: int = arena.arma.LIGHT_FIRST_DAMAGE
+	_raged_swing(arena, 0.0)
+	_raged_hit(arena, 0.0, 10)
+	check(arena.rage == 0.0, "Sin ser Berserker, ni golpear ni recibir da ira")
+
+	arena.berserker_style = true
+	check(_raged_swing(arena, 0.0) == light and arena.rage == 8.0, "Un ligero acertado da 8 de ira y sin ira pega lo normal")
+	_raged_swing(arena, 0.0, false, 2)
+	check(arena.rage == 8.0, "Un golpe a dos enemigos da ira una vez")
+	arena.enemies[1].position = arena.player + Vector2(400, 0)
+	_raged_swing(arena, 0.0, true)
+	check(arena.rage == 15.0, "Un pesado acertado da 15")
+	arena.enemies[0].position = arena.player + Vector2(400, 0)
+	arena.enemies[1].position = arena.player + Vector2(400, 0)
+	arena.rage = 0.0
+	arena._resolve_attack()
+	check(arena.rage == 0.0, "Un golpe al aire no da ira")
+	check(_raged_swing(arena, 50.0) == roundi(light * 1.15), "A media barra pega un 15 % más")
+	check(_raged_swing(arena, 100.0) == roundi(light * 1.3) and arena.rage == 100.0, "Con la barra llena pega un 30 % más, y no pasa de 100")
+
+	check(_raged_hit(arena, 0.0, 10) == 10 and arena.rage == 20.0, "Recibir un golpe da 20 de ira; sin ira duele entero")
+	check(_raged_hit(arena, 50.0, 10) == 8, "A media barra recibe un 20 % menos")
+	check(_raged_hit(arena, 100.0, 10) == 6, "Con la barra llena recibe un 40 % menos")
+	check(_raged_hit(arena, 100.0, 1) == 1 and _raged_hit(arena, 0.0, 0) == 0, "Un golpe de 1 sigue haciendo 1, y uno de 0 no hace nada")
+	arena.rage = 10.0
+	arena.combat.invulnerable = 1.0
+	arena._apply_enemy_hit(arena.player + Vector2(40, 0), Vector2.RIGHT, 10, 20.0)
+	check(arena.rage == 10.0, "Un golpe ignorado no da ira")
+
+	arena.player = Vector2(470, 500)
+	var at: Vector2 = arena.player
+	arena.attack_time = 0.2
+	_raged_hit(arena, 0.0, 10)
+	check(arena.player == at, "Atacando, un golpe no mueve al Berserker")
+	arena.attack_time = 0.0
+	_raged_hit(arena, 0.0, 10)
+	check(arena.player != at, "Sin atacar, el golpe sí lo empuja")
+
+	arena.rage = 0.0
+	arena._gain_rage(60.0)
+	arena._advance_rage(2.0)
+	check(is_equal_approx(arena.rage, 60.0), "La ira aguanta 2 s")
+	arena._advance_rage(2.0)
+	check(is_equal_approx(arena.rage, 50.0), "Después baja 5 por segundo")
+	arena._advance_rage(11.0)
+	check(arena.rage == 0.0, "La ira no baja de 0")
+
+	Input.action_press("guard")
+	arena.combat.hp = 38
+	for enemy in arena.enemies:
+		enemy.position = Vector2(900, 150)
+	arena._physics_process(1.0 / 60.0)
+	check(not arena.guarding, "El Berserker no bloquea")
+	Input.action_release("guard")
+	arena.rage = 40.0
+	arena._sync()
+	check(arena.compact_hud.get_node("Hero/Rage").visible and arena.compact_hud.get_node("Hero/RageValue").text == "Ira 40", "La barra de ira se ve")
+	arena.rage = 100.0
+	arena._sync()
+	check(arena.compact_hud.get_node("Hero/RageValue").text == "¡Ira!", "La barra llena destaca")
+	arena.restart()
+	check(arena.rage == 0.0, "Reiniciar vacía la ira")
+	arena.berserker_style = false
+	arena._sync()
+	check(not arena.compact_hud.get_node("Hero/Rage").visible, "Las demás especializaciones no ven la barra")
+
+## Deja a Caelan listo con `weapon` y la barra llena, y a los enemigos en `spots` (desde él). El resto, lejos.
+func _fury_setup(arena, weapon: String, spots: Array) -> void:
+	arena.restart()
+	arena.trunk_broken = true
+	arena.weapon = weapon
+	arena.berserker_style = true
+	arena.rage = 100.0
+	arena.player = Vector2(400, 480)
+	arena.aim = Vector2.RIGHT
+	for index in arena.enemies.size():
+		var foe: Dictionary = arena.enemies[index]
+		foe.hp = 200
+		foe.phase = "stun"
+		foe.time = 99.0
+		foe.position = arena.player + spots[index] if index < spots.size() else Vector2(1050, 150)
+
+
+## Pulsa Espacio y avanza solo el ataque (sin IA) hasta que acaba.
+func _fury_run(arena) -> void:
+	arena._queue_attack("fury")
+	arena._buffered_attack_step(0.0)
+	for frame in 240:
+		if arena.fury.is_empty():
+			return
+		arena.arma.step(1.0 / 60.0)
+		arena._advance_attack(1.0 / 60.0)
+
+
+func _test_fury(arena) -> void:
+	# Barra completa, y solo el Berserker.
+	_fury_setup(arena, "sword", [Vector2(50, 0)])
+	arena.rage = 99.0
+	check(not arena._queue_attack("fury") and not arena._start_fury() and arena.rage == 99.0, "Con 99 de ira, Espacio no sale ni gasta")
+	# Torbellino: todos alrededor, empuja, gasta la barra y no la llena.
+	_fury_setup(arena, "sword", [Vector2(50, 0), Vector2(-50, 0)])
+	var behind: Vector2 = arena.enemies[1].position
+	arena.combat.mana = 50.0
+	arena.run_upgrade = arena.Upgrade.RESONANT_GUARD
+	_fury_run(arena)
+	check(arena.enemies[0].hp == 152 and arena.enemies[1].hp == 152, "Torbellino da tres vueltas de 16 por delante y por detrás")
+	check(arena.enemies[1].position.x < behind.x - 30.0, "Torbellino empuja")
+	check(arena.rage == 0.0 and arena.fury.is_empty() and arena.attack_time <= 0.0, "Gasta la barra entera y sus aciertos no dan ira")
+	check(arena.combat.mana == 50.0 + 12.0 + arena.Upgrade.GUARD_MANA, "Bloqueo resonante salta al acertar con Espacio")
+	arena.run_upgrade = ""
+
+	# Las tres vueltas son un solo giro seguido, aunque el ratón se mueva entre medias.
+	_fury_setup(arena, "sword", [])
+	arena._start_fury()
+	arena.aim = Vector2.UP
+	var antes := 0.0
+	var sigue := true
+	for frame in 54:
+		arena._advance_attack(1.0 / 60.0)
+		if not arena.fury.is_empty():
+			sigue = sigue and arena.swing_elapsed() >= antes and arena.attack_direction == Vector2.RIGHT
+			antes = arena.swing_elapsed()
+	check(sigue and antes > 0.8 and is_equal_approx(arena.arma._swing_pose(arena.arma.SPIN_STEP, antes).blade_offset, TAU * 3.0), "Torbellino gira tres veces sin saltos")
+
+	# Aguante hasta el final del ataque; nada lo mueve.
+	_fury_setup(arena, "sword", [])
+	arena._start_fury()
+	var at: Vector2 = arena.player
+	arena.combat.hp = 38
+	arena.combat.invulnerable = 0.0
+	arena._apply_enemy_hit(arena.player + Vector2(40, 0), Vector2.RIGHT, 10, 20.0)
+	check(arena.combat.hp == 32 and arena.player == at, "Mientras dura el ataque conserva el aguante de la barra llena")
+
+	# Espera al golpe en curso, aunque sea largo y se siga pulsando.
+	_fury_setup(arena, "sword", [])
+	arena._start_attack(true)
+	check(arena._queue_attack("fury") and not arena._queue_attack("light"), "Espacio espera al golpe en curso y otro clic no lo borra")
+	arena.rage_quiet = 0.0
+	for frame in 30:
+		arena._advance_rage(1.0 / 60.0)
+		arena._buffered_attack_step(1.0 / 60.0)
+	check(arena.pending_attack == "fury" and arena.fury.is_empty() and arena.rage == 100.0, "Sigue en cola medio segundo después")
+	arena.attack_time = 0.0
+	arena._buffered_attack_step(1.0 / 60.0)
+	check(arena.fury.get("name", "") == "Torbellino", "Al acabar el golpe, sale")
+
+	# Pacto: carga el siguiente pesado y el propio ataque no lo gasta.
+	_fury_setup(arena, "spear", [Vector2(60, 0)])
+	arena.combat.accept_retaliation_pact()
+	_fury_run(arena)
+	check(arena.combat.pact_charged and arena.enemies[0].hp == 164, "Espacio carga la Represalia sin gastarla")
+	arena.combat.pact = ""
+	arena.combat.pact_charged = false
+
+	# Seis lanzas: cruzan la línea entera, también de cerca, y cuentan como un golpe para la poción.
+	_fury_setup(arena, "spear", [Vector2(25, 0), Vector2(250, 0)])
+	arena.combat.potions = 0
+	arena.combat.charge = 0
+	_fury_run(arena)
+	check(arena.enemies[0].hp == 164 and arena.enemies[1].hp == 164, "Seis lanzas de 6 cruzan a los dos")
+	check(arena.combat.charge == 1 and arena.combat.potions == 0, "Las seis cargan la poción una vez")
+	check(arena.arma.tips[0].count == 6 and arena.arma.tips[1].count == 6, "Y dejan seis puntas en cada uno")
+	# Se pueden repartir moviendo el ratón entre una y otra.
+	_fury_setup(arena, "spear", [Vector2(150, 0), Vector2(0, -150)])
+	arena._start_fury()
+	arena.aim = Vector2.UP
+	_fury_run(arena)
+	check(arena.arma.tips[0].count == 1 and arena.arma.tips[1].count == 5, "Cada lanza va adonde apuntas en ese momento")
+	_fury_setup(arena, "spear", [Vector2(-60, 0)])
+	_fury_run(arena)
+	check(arena.enemies[0].hp == 200, "Las lanzas no pegan por detrás")
+
+	# Detrás de una roca, nadie recibe nada.
+	for id: String in ["sword", "spear"]:
+		_fury_setup(arena, id, [Vector2(70, 0)])
+		arena.route_obstacles.append(Rect2(430, 440, 10, 80))
+		_fury_run(arena)
+		check(arena.enemies[0].hp == 200, "El ataque de ira no atraviesa rocas: " + id)
+		arena.route_obstacles.pop_back()
+
+	# Derrumbe: salta, golpea al caer y aturde.
+	_fury_setup(arena, "mace", [Vector2(150, 0)])
+	arena.enemies[0].phase = "chase"
+	_fury_run(arena)
+	check(absf(arena.player.x - 510.0) < 1.0 and arena.enemies[0].hp == 130, "Derrumbe salta 110 hacia donde apuntas y hace 70 al caer")
+	check(arena.enemies[0].phase == "stun" and arena.enemies[0].time == arena.arma.MACE_SLAM_STUN_MAX, "Derrumbe aturde")
+	_fury_setup(arena, "mace", [])
+	arena.route_obstacles.append(Rect2(460, 440, 40, 80))
+	_fury_run(arena)
+	check(arena.player.x < 460.0 and not arena._path_blocked(arena.player, arena.player, arena.PLAYER_RADIUS), "Derrumbe no cae dentro de una roca")
+	arena.route_obstacles.pop_back()
+	_fury_setup(arena, "mace", [])
+	arena.player = arena.FIELD.end - Vector2(20, 20)
+	arena.aim = Vector2.ONE.normalized()
+	_fury_run(arena)
+	check(arena.FIELD.has_point(arena.player), "Derrumbe no sale de la sala")
+
+	# Cortes a mitad: caer, reiniciar.
+	_fury_setup(arena, "spear", [])
+	arena._start_fury()
+	arena.restart()
+	check(arena.fury.is_empty() and arena.rage == 0.0, "Reiniciar a mitad del ataque lo corta")
+
+	# Sin respiro: solo con 50 de ira antes del golpe, y una vez aunque alcance a dos.
+	const U = preload("res://realtime/run_upgrade.gd")
+	for caso in [[50.0, 5.0], [49.0, 0.0]]:
+		_fury_setup(arena, "sword", [Vector2(50, 0), Vector2(50, 10)])
+		arena.run_progress = {"choices": [U.RELENTLESS]}
+		arena.rage = caso[0]
+		arena._start_attack(false)
+		var left: float = arena.combat.stamina
+		arena._resolve_attack()
+		check(arena.enemies[0].hp < 200 and arena.enemies[1].hp < 200 and is_equal_approx(arena.combat.stamina, left + caso[1]), "Sin respiro con %d de ira: +%d de estamina" % caso)
+	# Rescoldo: frena la bajada en 40 y no sube lo que ya está por debajo.
+	for caso in [[60.0, 40.0], [30.0, 30.0]]:
+		_fury_setup(arena, "sword", [])
+		arena.run_progress = {"choices": [U.SMOLDER]}
+		arena.rage = caso[0]
+		arena.rage_quiet = 0.0
+		arena._advance_rage(60.0)
+		check(is_equal_approx(arena.rage, caso[1]), "Rescoldo: de %d se queda en %d" % caso)
+	# Sed de sangre: 25 por derrota, hasta 75.
+	for caidos in [1, 4]:
+		_fury_setup(arena, "sword", [Vector2(50, 0), Vector2(-50, 0), Vector2(0, 50), Vector2(0, -50), Vector2(40, 40)])
+		while arena.enemies.size() < 5:
+			arena.enemies.append(arena.enemies[0].duplicate(true))
+		for index in 5:
+			arena.enemies[index].hp = 1 if index < caidos else 200
+			arena.enemies[index].position = arena.player + [Vector2(50, 0), Vector2(-50, 0), Vector2(0, 50), Vector2(0, -50), Vector2(40, 40)][index]
+		arena.run_progress = {"choices": [U.BLOODTHIRST], "drops": []}
+		_fury_run(arena)
+		check(is_equal_approx(arena.rage, minf(caidos * 25.0, 75.0)), "Sed de sangre: %d derrotas dan %d de ira" % [caidos, int(arena.rage)])
+	# Furia ardiente: tres cargas por enemigo repartidas por el ataque (al primer golpe, a mitad y al final); sin ella, ninguna.
+	for id: String in ["sword", "mace", "spear"]:
+		for elegidas: Array in [[U.BURNING_FURY], []]:
+			_fury_setup(arena, id, [Vector2(60, 0)])
+			arena.burns.clear()
+			arena.run_progress = {"choices": elegidas}
+			arena._start_fury()
+			var momentos: Array[int] = []  # cuadro en que sube cada carga
+			for frame in 240:
+				if arena.fury.is_empty():
+					break
+				arena.arma.step(1.0 / 60.0)
+				arena._advance_attack(1.0 / 60.0)
+				for carga in int(arena.burns.get(0, {"stacks": 0}).stacks) - momentos.size():
+					momentos.append(frame)
+			check(momentos.size() == 3 and momentos[0] < momentos[1] and momentos[1] < momentos[2] if elegidas.size() == 1 else momentos.is_empty(), "Furia ardiente con %s: cargas en los cuadros %s" % [id, momentos])
+	arena.run_progress = {}
+	arena.burns.clear()
+
+	# La estamina del Berserker vuelve un 40 % más rápido, y otro 40 % con la barra llena.
+	var gained: Array[float] = []
+	for rage in [0.0, 99.0, 100.0]:
+		_fury_setup(arena, "sword", [])
+		arena.berserker_style = rage > 0.0
+		arena.rage = rage
+		arena.rage_quiet = 9.0
+		arena.combat.stamina = 10.0
+		arena.combat._stamina_delay = 0.0
+		arena._physics_process(0.1)
+		gained.append(arena.combat.stamina - 10.0)
+	check(is_equal_approx(gained[1], gained[0] * 1.4) and is_equal_approx(gained[2], gained[1] * 1.4), "La estamina del Berserker vuelve un 40 % más rápido, y otro 40 % con la ira llena")
+	arena.restart()
+	arena.weapon = "sword"
+	arena.berserker_style = false
 
 func _test_guardian_style(arena) -> void:
 	arena.restart()
@@ -1734,7 +2036,7 @@ func _test_spear_lights(arena) -> void:
 	foe.position = Vector2(265, 410)
 	arena._start_attack(false)
 	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
-	check(foe.hp == 200, "Lanza: de cerca la punta no pega")
+	check(foe.hp == 200 - roundi(L.SPEAR_FIRST_DAMAGE * 0.6), "Lanza: de cerca, sin el filo, un 40 % menos")
 	foe = _spear_setup(arena)
 	var near: Dictionary = arena.enemies[1]
 	near.position = Vector2(300, 410)
@@ -1787,6 +2089,181 @@ func _test_spear_lights(arena) -> void:
 	arena.enemies[1].position = Vector2(850, 417)
 	arena.weapon = "sword"
 	arena.restart()
+
+## Cada estocada clava una punta; el pesado las arranca todas, estén donde estén.
+func _test_spear_tips(arena) -> void:
+	const L = preload("res://realtime/armas/lanza.gd")
+	var foe := _spear_setup(arena)
+	var far: Dictionary = arena.enemies[1]
+	foe.position = Vector2(300, 410)
+	far.position = Vector2(330, 410)
+	for k in 7:
+		arena.attack_time = 0.0
+		arena.combat.stamina = 100.0
+		arena._start_attack(false)
+		arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+		foe.position = Vector2(300, 410)
+		if k == 0:
+			check(arena.arma.tips.keys() == [0] and arena.arma.tips[0].count == 1, "Puntas: la estocada clava una, solo al primero")
+	check(arena.arma.tips[0].count == L.TIP_LIMIT, "Puntas: caben seis")
+	arena.arma.step(L.TIP_TIME - 0.1)
+	check(arena.arma.tips.has(0), "Puntas: duran")
+	arena.arma.step(0.2)
+	check(arena.arma.tips.is_empty(), "Puntas: caducan")
+	# Con el pesado ya en el aire no caducan, y el golpe abre el suelo; sin puntas, no.
+	arena.arma.on_hit(0)
+	arena.arma.tips[0].time = 0.1
+	arena.attack_time = 0.0
+	arena.combat.stamina = 100.0
+	arena.mace_wave = {}
+	arena._start_attack(true)
+	arena.arma.step(0.2)
+	check(arena.arma.tips.has(0), "Puntas: con el pesado en el aire no caducan")
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	check(arena.arma.tips.is_empty() and arena.arma._slam_upright() == 1.0 and arena.mace_wave.radius == L.SPEAR_HEAVY_REACH, "Puntas: arrancar planta la lanza y abre el suelo")
+	arena.attack_time = 0.0
+	arena.combat.stamina = 100.0
+	arena.mace_wave = {}
+	_spear_heavy(arena)
+	check(arena.arma._slam_upright() == 0.0 and arena.mace_wave.is_empty(), "Puntas: sin ninguna, el pesado es el barrido de siempre")
+	arena.attack_heavy = false
+	# Arrancar: lejos, a dos a la vez, a través de una roca y por la mitad de estamina.
+	foe.hp = 200
+	far.hp = 10
+	foe.position = Vector2(700, 200)
+	far.position = Vector2(800, 450)
+	foe.phase = "chase"
+	arena.arma.on_hit(0)
+	arena.arma.on_hit(0)
+	arena.arma.on_hit(1)
+	arena.arma.on_hit(1)
+	arena.route_obstacles.append(Rect2(500, 100, 20, 400))
+	arena.attack_time = 0.0
+	arena.combat.stamina = 30.0
+	arena.combat.charge = 0
+	arena.combat.potions = 0
+	_spear_heavy(arena)
+	check(is_equal_approx(arena.combat.stamina, 5.0), "Puntas: con algo que arrancar, el pesado cuesta 25")
+	check(foe.hp == 200 - 2 * L.TIP_DAMAGE and far.hp == 0 and arena.combat.defeated.has(1), "Puntas: arranca las de todos, estén donde estén")
+	check(foe.phase == "chase" and foe.position == Vector2(700, 200), "Puntas: arrancar no empuja ni aturde")
+	check(arena.arma.tips.is_empty() and arena.combat.charge == 1, "Puntas: se gastan y cuentan como un golpe")
+	arena.route_obstacles.pop_back()
+	foe = _spear_setup(arena)
+	arena.combat.stamina = 30.0
+	check(not arena._start_attack(true), "Puntas: sin ninguna, el pesado cuesta lo de siempre")
+	arena.arma.on_hit(0)
+	arena.restart()
+	check(arena.arma.tips.is_empty(), "Puntas: reiniciar las quita")
+	arena.weapon = "sword"
+	arena.restart()
+
+
+## El Guardián clava al bloquear; el Contraataque arranca con el parry.
+func _test_spear_styles(arena) -> void:
+	const L = preload("res://realtime/armas/lanza.gd")
+	for caso in [["spear", true], ["spear", false], ["sword", true]]:
+		var rival := _spear_setup(arena)
+		arena.weapon = caso[0]
+		arena.guardian_style = caso[1]
+		arena.guarding = true
+		rival.phase = "chase"
+		rival.position = arena.player + Vector2(-40, 0)
+		arena.aim = Vector2.RIGHT if caso[1] else Vector2.LEFT  # el Guardián, de espaldas
+		arena._apply_enemy_hit(rival.position, Vector2.LEFT, 10, 20.0, false, rival)
+		var puntas: Dictionary = arena.arma.tips if caso[0] == "spear" else {}
+		check(puntas.get(0, {"count": 0}).count == (L.TIP_BLOCK if caso == ["spear", true] else 0), "Puntas: solo el Guardián con lanza clava al bloquear: %s" % [caso])
+	var foe := _spear_setup(arena)
+	arena.guardian_style = true
+	arena.guarding = true
+	foe.phase = "chase"
+	arena._apply_enemy_hit(arena.player, Vector2.LEFT, 5, 5.0, true, {}, true)
+	check(arena.arma.tips.is_empty(), "Puntas: un proyectil parado no clava")
+	for k in 4:
+		arena.combat.stamina = 100.0
+		arena._apply_enemy_hit(foe.position, Vector2.LEFT, 10, 20.0, false, foe)
+	check(arena.arma.tips[0].count == L.TIP_LIMIT, "Puntas: al bloquear también caben seis")
+	arena.arma.tips.clear()
+	arena.combat.stamina = 1.0
+	arena._apply_enemy_hit(foe.position, Vector2.LEFT, 10, 20.0, false, foe)
+	check(arena.combat.guard_break > 0.0 and arena.arma.tips[0].count == L.TIP_BLOCK, "Puntas: el golpe que rompe la guardia también clava")
+	arena.guardian_style = false
+	arena.guarding = false
+	# Muro de viento: la bola devuelta clava a quien alcanza. La del Contraataque (Devolución), no.
+	for guardian in [true, false]:
+		foe = _spear_setup(arena)
+		arena.guardian_style = guardian
+		foe.position = Vector2(300, 410)
+		arena.projectiles.append({"position": Vector2(290, 410), "direction": Vector2.RIGHT, "time": 1.0, "deflected": true})
+		arena._step_projectiles(0.05)
+		check(foe.hp < 200 and arena.arma.tips.get(0, {"count": 0}).count == (L.TIP_BLOCK if guardian else 0), "Puntas: la bola de Muro de viento clava; Guardián: %s" % guardian)
+	arena.guardian_style = false
+	# Contraataque: arranca las de todos, con el parry de un golpe y con el de un proyectil.
+	for proyectil in [false, true]:
+		foe = _spear_setup(arena)
+		var far: Dictionary = arena.enemies[1]
+		far.position = Vector2(800, 450)
+		far.phase = "chase"
+		foe.position = Vector2(300, 410)
+		arena.counter_style = true
+		arena.arma.tips[0] = {"count": 1, "time": 6.0}
+		arena.arma.tips[1] = {"count": 3, "time": 6.0}
+		arena.combat.charge = 0
+		arena.combat.potions = 0
+		arena.combat.mana = 0.0
+		arena.parry_time = arena.PARRY_WINDOW
+		arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 10, 20.0, proyectil, {} if proyectil else foe, proyectil)
+		check(foe.hp == 200 - L.TIP_DAMAGE and far.hp == 200 - 3 * L.TIP_DAMAGE and arena.arma.tips.is_empty(), "Puntas: el parry las arranca todas; proyectil: %s" % proyectil)
+		check(far.phase == "chase" and not arena.arma.busy() and arena.combat.charge == 1 and arena.combat.mana == 12.0, "Puntas: el parry no aturde de lejos ni salta, y cuenta como un pesado")
+	# Contraataque de brasas: arrancar con el parry deja una carga de fuego en cada uno; con el pesado, no.
+	for caso in [["parry", true], ["pesado", true], ["parry", false]]:
+		foe = _spear_upgrade_setup(arena, [arena.Upgrade.EMBER_HEAVY] if caso[1] else [])
+		arena.counter_style = true
+		arena.burns.clear()
+		foe.hp = 200
+		foe.position = Vector2(400, 410)
+		arena.enemies[1].hp = 200
+		arena.enemies[1].position = Vector2(800, 450)
+		arena.arma.tips[0] = {"count": 1, "time": 6.0}
+		arena.arma.tips[1] = {"count": 3, "time": 6.0}
+		if caso[0] == "parry":
+			arena.parry_time = arena.PARRY_WINDOW
+			arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 10, 20.0, false, foe)
+		else:
+			_spear_heavy(arena)
+		var cargas: Array = [0, 1].map(func(i: int) -> int: return int(arena.burns.get(i, {"stacks": 0}).stacks))
+		check(cargas == ([1, 1] if caso == ["parry", true] else [0, 0]), "Puntas: Contraataque de brasas quema al arrancar: %s %s" % [caso, cargas])
+	arena.burns.clear()
+	arena.run_progress = {}
+	foe = _spear_setup(arena)
+	foe.position = Vector2(300, 410)
+	arena.counter_style = true
+	arena.parry_time = arena.PARRY_WINDOW
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 10, 20.0, false, foe)
+	# La réplica sale igual y vuelve a clavar.
+	arena._start_attack(false)
+	check(arena.attack_riposte, "Puntas: tras arrancar queda la réplica")
+	arena.attack_direction = Vector2.RIGHT
+	arena._advance_attack(L.SPEAR_FIRST_IMPACT)
+	check(arena.arma.tips.has(0), "Puntas: la réplica vuelve a clavar")
+	# Si el que ataca muere al arrancar, queda derrotado y sin réplica pendiente contra él.
+	foe = _spear_setup(arena)
+	arena.counter_style = true
+	foe.hp = 10
+	arena.arma.tips[0] = {"count": 2, "time": 6.0}
+	arena.parry_time = arena.PARRY_WINDOW
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 10, 20.0, false, foe)
+	check(foe.hp == 0 and arena.combat.defeated.has(0), "Puntas: el parry puede derrotar al que ataca")
+	foe = _spear_setup(arena)
+	arena.counter_style = true
+	arena.combat.charge = 0
+	arena.parry_time = arena.PARRY_WINDOW
+	arena._apply_enemy_hit(foe.position, Vector2.RIGHT, 10, 20.0, false, foe)
+	check(foe.hp == 200 and arena.combat.charge == 0 and arena.arma.tips.is_empty(), "Puntas: sin ninguna, el parry es el de siempre")
+	arena.counter_style = false
+	arena.enemies[1].position = Vector2(850, 417)
+	arena.weapon = "sword"
+	arena.restart()
+
 
 func _spear_upgrade_setup(arena, choices: Array) -> Dictionary:
 	var foe := _spear_setup(arena)

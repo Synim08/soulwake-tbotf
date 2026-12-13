@@ -49,7 +49,8 @@ func _open_campaign(generate_sendero: bool = true, rng_seed: int = 23047, counte
 	campaign.paired_spitters_enabled = paired_spitters
 	root.add_child(campaign)
 	campaign.layout_rng.seed = rng_seed
-	campaign.counter_toggle.button_pressed = counter
+	if campaign.state.active_run.is_empty():
+		_check(campaign.select_style("counter" if counter else "base"), "El ayuntamiento cambia la especialización.")
 	campaign.depart_button.pressed.emit()
 	if not _check(is_instance_valid(campaign.route), "El pueblo inicia o reanuda la expedición."):
 		return false
@@ -204,7 +205,11 @@ func _test_counter_departure() -> void:
 	for drop: Array in route.run_progress.drops.duplicate():
 		route.player = Vector2(drop[1], drop[2])
 		route._collect_experience()
+	route.rage = 70.0
+	route.fury = route.arma.fury()
 	_interact(route._entry_gate())
+	_check(route.rage == 70.0 and route.fury.is_empty(), "La ira pasa a la sala siguiente; un ataque de ira a medias, no.")
+	route.rage = 0.0
 	if not _check(route.zone == route.Zones.FOREST and route.fire_grass.size() == 3, "Contraataque encuentra la hierba y el charco en el claro generado."):
 		return
 	var water: Vector2 = route.fire_water
@@ -744,7 +749,11 @@ func _test_enemy_prototypes() -> void:
 	_check(int(crossing_plan.v) == ForestRoom.DUO_CROSSING_VERSION and ForestRoom.validate(crossing_plan, true, true), "El pueblo genera un Paso con dos accesos para el dúo.")
 	_check(route.enemies[beetle_index].home == ForestRoom.extra_spawn(crossing_plan), "El escarabajo ocupa el puesto reservado por el plano.")
 	_check(route.enemies[beetle_index].spec.get("prototype") == &"beetle" and route.enemies[heron_index].spec.get("prototype") == &"heron", "Los dos prototipos se incluyen al salir del pueblo.")
-	if not _check(route._enter_zone(route.Zones.FOREST) and route._enter_zone(route.Zones.GROVE) and route._enter_zone(route.Zones.CROSSING), "Se llega al escarabajo por el recorrido normal."):
+	route.weapon = "spear"
+	route.arma.tips[0] = {"count": 3, "time": 6.0}
+	_check(route._enter_zone(route.Zones.FOREST) and route.arma.tips.is_empty(), "Al cambiar de sala se pierden las puntas clavadas.")
+	route.weapon = "sword"
+	if not _check(route._enter_zone(route.Zones.GROVE) and route._enter_zone(route.Zones.CROSSING), "Se llega al escarabajo por el recorrido normal."):
 		return
 	_check(route._enemy_available(beetle_index) and route._enemy_available(shooter_index) and route._is_spitter(shooter_index), "El escarabajo y el escupidor comparten el Paso del tronco.")
 	_check(route._sap_bud_active() == ((route.layout_seed & 1) == 1), "El brote se suma al dúo solo en el claro abierto.")

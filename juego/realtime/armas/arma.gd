@@ -70,6 +70,32 @@ func after_hits() -> void:
 	pass
 
 
+## Un enemigo alcanzado que sigue en pie.
+func on_hit(_index: int) -> void:
+	pass
+
+
+## Un proyectil devuelto alcanza a un enemigo que sigue en pie.
+func on_deflect_hit(_index: int) -> void:
+	pass
+
+
+## Daño aparte del golpe, donde estén los enemigos. Apunta a los derrotados y devuelve los alcanzados.
+## Se llama tras cada golpe y, con `parry`, al acertar un parry.
+func reap(_defeated_now: Array[int], _parry: bool = false) -> Array[int]:
+	return []
+
+
+## Lo que cuesta el pesado que va a empezar, partiendo de su coste normal.
+func heavy_cost(cost: float) -> float:
+	return cost
+
+
+## Trazos propios en la vista 3D: [desde, hasta, ancho en píxeles, color].
+func strokes_3d(_vista) -> Array:
+	return []
+
+
 ## Una vez por golpe, tras repartirlo entre los enemigos (haya acertado o no).
 func after_strike() -> void:
 	pass

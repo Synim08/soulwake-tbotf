@@ -10,7 +10,7 @@ const FIELD := Rect2(64, 64, 1024, 640)  # lo caminable; fuera queda el bosque
 const BODY := 18.0  # radio de Caelan
 const REACH := 80.0  # distancia a la que un cartel o edificio se puede usar
 const START := Vector2(608, 544)
-const HOUSES := {"patio": Rect2(256, 128, 256, 128), "botica": Rect2(704, 128, 256, 128)}
+const HOUSES := {"patio": Rect2(256, 128, 256, 128), "botica": Rect2(704, 128, 256, 128), "ayuntamiento": Rect2(192, 400, 256, 128)}
 
 var enabled := true
 var botica := false  # la Botica reconstruida enciende su casa
@@ -27,6 +27,7 @@ func objects() -> Array:
 		{"id": "depart", "name": "Salir al bosque", "at": Vector2(992, 416), "kind": "exit"},
 		{"id": "projects", "name": "Botica de campaña", "at": Vector2(800, 288), "kind": "building"},
 		{"id": "forge", "name": "Herrería", "at": Vector2(352, 288), "kind": "building"},
+		{"id": "hall", "name": "Ayuntamiento", "at": Vector2(288, 560), "kind": "building"},
 	]
 	if slope_test_visible:
 		items.append({"id": "slope_test", "name": "Laderas · prueba", "at": Vector2(672, 480), "kind": "exit"})

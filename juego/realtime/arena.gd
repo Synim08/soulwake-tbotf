@@ -293,6 +293,20 @@ var sendero_events: Dictionary = {}
 var run_progress: Dictionary = {}
 var counter_style := false
 var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
+var berserker_style := false  # Berserker: sin bloqueo; la ira sube su daño y su aguante
+var rage := 0.0  # solo sube con berserker_style; no se guarda
+var rage_quiet := 0.0  # lo que falta para que la ira empiece a bajar
+const RAGE_MAX := 100.0
+const RAGE_LIGHT := 8.0
+const RAGE_HEAVY := 15.0
+const RAGE_HURT := 20.0
+const RAGE_DAMAGE := 0.30  # con la barra llena, pega un 30 % más...
+const RAGE_TOUGHNESS := 0.40  # ...y recibe un 40 % menos
+const BERSERKER_STAMINA := 1.40  # su estamina vuelve siempre un 40 % más rápido...
+const RAGE_STAMINA := 1.40  # ...y con la barra llena, otro 40 % sobre eso
+const RAGE_DELAY := 2.0
+const RAGE_DECAY := 5.0
+var fury: Dictionary = {}  # el ataque de Espacio en curso: lo que da arma.fury(), más «left» (golpes que quedan) y «landed»
 var weapon := "sword":  # el id guardado ("sword", "mace"); al cambiarlo se crea su arma
 	set(value):
 		weapon = value
@@ -639,6 +653,8 @@ func _reset_positions() -> void:
 			"facing": Vector2.LEFT,
 		})
 	_place_second_spitter()
+	rage = 0.0
+	fury = {}
 	guarding = false
 	attack_heavy = false
 	attack_time = 0.0
@@ -754,6 +770,8 @@ func snapshot_run() -> Dictionary:
 			snapshot["counter_style"] = true
 		if guardian_style:
 			snapshot["guardian_style"] = true
+		if berserker_style:
+			snapshot["berserker_style"] = true
 	if weapon != "sword":
 		snapshot["weapon"] = weapon
 	if not weapon_addons.is_empty():  # la espada los lleva aunque la expedición no tenga mejoras de nivel
@@ -833,6 +851,7 @@ func restore_run(run: Dictionary) -> void:
 	run_progress = run.get("run_progress", {}).duplicate(true)
 	counter_style = run.get("counter_style", false)
 	guardian_style = run.get("guardian_style", false)
+	berserker_style = run.get("berserker_style", false)
 	weapon = run.get("weapon", "sword")
 	weapon_addons = Forge.run_addons(run).duplicate()
 	var saved_essences: Dictionary = run.get("essences", {})
@@ -1329,6 +1348,7 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 		return false
 	_configure_zone()
 	_place_second_spitter()
+	fury = {}
 	attack_time = 0.0
 	arma.light_combo_step = 0
 	arma.heavy_combo_step = 0
@@ -1429,7 +1449,7 @@ func accept_altar_pact() -> bool:
 		combat.hp = previous_hp
 		_sync()
 		return false
-	combat.message = "Pacto aceptado. Bloquea para potenciar tu próximo pesado."
+	combat.message = "Pacto aceptado. %s para potenciar tu próximo pesado." % ("Acierta con Espacio" if berserker_style else "Bloquea")
 	_close_altar()
 	return true
 
@@ -1452,7 +1472,7 @@ func _story_upgrade_pending() -> bool:
 
 func _current_upgrade_offer() -> Array:
 	if _level_offer_pending():
-		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons, weapon)
+		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons, weapon, berserker_style)
 	return Upgrade.offer_for_seed(layout_seed, run_upgrade) if zone == Zones.TRIAL else upgrade_offer
 
 func _level_offer_pending() -> bool:
@@ -1705,9 +1725,74 @@ func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2) -> boo
 	_damage_enemy_with_element(victim, SPIT_DAMAGE, &"viento", defeated_now)
 	if (_synergy("Viento de brasas") or _synergy("Devolución ardiente")) and enemies[victim].hp > 0:
 		_apply_burn(victim)
+	if enemies[victim].hp > 0:
+		arma.on_deflect_hit(victim)
 	impact_sparks.append({"position": enemies[victim].position, "time": HIT_FLASH_DURATION})
 	_finish_element_damage(defeated_now)
 	return true
+
+
+func _gain_rage(amount: float) -> void:
+	if berserker_style:
+		rage = minf(RAGE_MAX, rage + amount)
+		rage_quiet = RAGE_DELAY
+
+
+func _advance_rage(delta: float) -> void:
+	if pending_attack == "fury":  # Espacio espera su turno: si bajara, no saldría
+		return
+	var idle := maxf(0.0, delta - rage_quiet)
+	rage_quiet = maxf(0.0, rage_quiet - delta)
+	var lowest := minf(rage, Upgrade.SMOLDER_RAGE) if _level_upgrade(Upgrade.SMOLDER) else 0.0
+	rage = maxf(lowest, rage - RAGE_DECAY * idle)
+
+
+## Daño que recibe Caelan con la ira que lleva (la que ha gastado cuenta hasta acabar el ataque). Un golpe nunca baja de 1.
+func _raged_damage(damage: int) -> int:
+	var held := rage if fury.is_empty() else RAGE_MAX
+	return mini(damage, maxi(1, roundi(damage * (1.0 - RAGE_TOUGHNESS * held / RAGE_MAX))))
+
+
+## Espacio: gasta la barra entera en el ataque del arma.
+func _start_fury() -> bool:
+	if rage < RAGE_MAX:
+		return false
+	rage = 0.0
+	fury = arma.fury()
+	fury.left = fury.swings
+	fury.landed = false
+	combat.message = fury.name
+	_fury_swing()
+	return true
+
+
+func _fury_swing() -> void:
+	var heading := attack_direction
+	_start_attack(true, false, true, true)  # como un pesado ya pagado: no gasta Impulso ni Brasas
+	if fury.step == arma.SPIN_STEP and fury.left < fury.swings:
+		attack_direction = heading  # las vueltas siguen donde iban, aunque se mueva el ratón
+	arma.heavy_combo_step = 0
+	attack_duration = fury.duration
+	attack_impact = fury.impact
+	attack_time = attack_duration
+
+
+## Parte del golpe que ha pasado, de 0 a 1. Las vueltas del Torbellino son una sola pose seguida.
+func swing_progress() -> float:
+	var progress := (attack_duration - attack_time) / maxf(attack_duration, 0.001)
+	return (progress + fury.swings - fury.left) / fury.swings if fury.get("step", 0) == arma.SPIN_STEP else progress
+
+
+## Segundos de la pose que toca dibujar: los golpes de ira van a otro ritmo que la pose que usan.
+func swing_elapsed() -> float:
+	return clampf(attack_duration - attack_time, 0.0, attack_duration) if fury.is_empty() else swing_progress() * arma._swing_duration(fury.step)
+
+
+## En el aire: entre que salta y que cae el golpe. Altura en píxeles.
+func leap_height() -> float:
+	if fury.get("leap", 0.0) <= 0.0 or attack_resolved:
+		return 0.0
+	return sin(PI * clampf((attack_duration - attack_time) / attack_impact, 0.0, 1.0)) * 46.0
 
 
 ## Aguante de roca: bloqueando sin moverse se recupera estamina.
@@ -1725,6 +1810,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if counter_style and event.is_action_pressed("guard"):
 		_update_aim()
 		_start_parry()
+	elif berserker_style and event.is_action_pressed("guard"):
+		_queue_attack("fury")
 	elif event.is_action_pressed("heavy"):
 		_queue_attack("heavy")
 	elif event.is_action_pressed("light"):
@@ -1740,7 +1827,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _queue_attack(action: String) -> bool:
 	# El último comando válido gana: los ataques sustituyen una poción pendiente.
-	if paused or combat.status != "active" or action not in ["light", "heavy", "pulse"]:
+	if paused or combat.status != "active" or action not in ["light", "heavy", "pulse", "fury"]:
+		return false
+	if action == "fury" and (rage < RAGE_MAX or not fury.is_empty()):
+		if fury.is_empty():
+			compact_hud.flash_rage()
+		return false
+	if pending_attack == "fury" and action != "fury":  # seguir pulsando el ataque no borra un Espacio que espera
 		return false
 	# Beber no se interrumpe. Solo se permite anticipar un ataque al final.
 	if combat.is_drinking() and combat.drink_time > DRINK_INPUT_WINDOW:
@@ -1811,7 +1904,8 @@ func _physics_process(delta: float) -> void:
 	pulse_time = maxf(0.0, pulse_time - delta)
 	arma.step(delta)
 	var was_guarding := guarding
-	guarding = not arma.busy() and not counter_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
+	guarding = not arma.busy() and not counter_style and not berserker_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
+	_advance_rage(delta)
 	guard_wave_cooldown = maxf(0.0, guard_wave_cooldown - delta)
 	shield_bash_time = maxf(0.0, shield_bash_time - delta)
 	for marcado: int in duel_marks.keys():
@@ -1822,6 +1916,10 @@ func _physics_process(delta: float) -> void:
 		_guard_released()
 	var was_drinking := combat.is_drinking()
 	var stamina_multiplier := Upgrade.SECOND_WIND_MULTIPLIER if _level_upgrade(Upgrade.SECOND_WIND) else 1.0
+	if berserker_style:
+		stamina_multiplier *= BERSERKER_STAMINA
+	if rage >= RAGE_MAX:
+		stamina_multiplier *= RAGE_STAMINA
 	combat.tick(delta, guarding, attack_time > 0.0 or pulse_time > 0.0 or arma.busy(), exploration and _exit_open(), stamina_multiplier)
 	if was_drinking and not combat.is_drinking():
 		_save() # Guarda el gasto y la curación juntos tras terminar de beber.
@@ -1834,7 +1932,7 @@ func _physics_process(delta: float) -> void:
 	elif arma.busy(): pace *= arma.pace()
 	elif guarding: pace *= _guard_pace()
 	elif pulse_time > 0.0: pace *= 0.60
-	elif attack_time > 0.0: pace *= 0.45 if attack_heavy else 0.76
+	elif attack_time > 0.0: pace *= fury.pace if not fury.is_empty() else (0.45 if attack_heavy else 0.76)
 	var before_movement: Vector2 = player
 	var walking := movement * pace * delta if web_trip_time <= 0.0 else Vector2.ZERO
 	web_trip_time = maxf(0.0, web_trip_time - delta)
@@ -1851,7 +1949,8 @@ func _physics_process(delta: float) -> void:
 	visual_movement = before_movement.direction_to(player)
 	guard_visual_time = minf(GUARD_RAISE_TIME, guard_visual_time + delta) if guarding else 0.0
 	guard_visual_distance = fposmod(guard_visual_distance + moved_distance, 56.0) if guarding else 0.0
-	_separate_player()
+	if leap_height() <= 0.0:
+		_separate_player()
 	_advance_attack(delta)
 	if combat.status == "active" and hitstop_remaining <= 0.0:
 		_step_fire(delta)
@@ -2113,7 +2212,8 @@ func _potion_step(delta: float) -> void:
 
 func _buffered_attack_step(delta: float) -> void:
 	arma.late_time = maxf(0.0, arma.late_time - delta)
-	pending_time = maxf(0.0, pending_time - delta)
+	if pending_attack != "fury":  # la ira espera a que acabe el golpe en curso, por largo que sea
+		pending_time = maxf(0.0, pending_time - delta)
 	if pending_time <= 0.0:
 		pending_attack = ""
 	if combat.is_drinking():
@@ -2132,6 +2232,8 @@ func _buffered_attack_step(delta: float) -> void:
 	var started := false
 	if pending_attack == "pulse":
 		started = _start_pulse()
+	elif pending_attack == "fury":
+		started = _start_fury()
 	else:
 		started = arma.begin(pending_attack == "heavy")
 	if started:
@@ -2302,6 +2404,7 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	var heavy_cost := Upgrade.IMPULSE_HEAVY_COST if impulse else Combat.HEAVY_COST
 	if heavy and follow_up:
 		heavy_cost = Combat.HEAVY_COST * arma.HEAVY_SECOND_COST_RATIO
+	heavy_cost = arma.heavy_cost(heavy_cost)
 	var endurance := Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0
 	endurance *= arma.stamina_ratio()
 	if not prepaid and not combat.spend_attack(heavy, heavy_cost * endurance, Combat.LIGHT_COST * endurance):
@@ -2380,6 +2483,7 @@ func _advance_riposte(step_budget: float) -> void:
 func _advance_attack(delta: float) -> void:
 	if attack_time <= 0.0:
 		return
+	var before := attack_time
 	var previous_elapsed := attack_duration - attack_time
 	var elapsed := previous_elapsed + delta
 	attack_time = maxf(0.0, attack_time - delta)
@@ -2389,10 +2493,31 @@ func _advance_attack(delta: float) -> void:
 	if not attack_resolved and elapsed >= attack_impact:
 		attack_resolved = true
 		_resolve_attack()
+	_fury_afterburn(before)
 	if attack_time <= 0.0:
+		if not fury.is_empty():
+			fury.left -= 1
+			if fury.left > 0 and combat.status == "active":
+				_fury_swing()
+				return
+			fury = {}
 		# El golpe encadenado inicia al terminar el anterior y paga su coste aparte.
 		if arma.chain():
 			return
+
+## Furia ardiente: cada enemigo se lleva una carga con el primer golpe, otra a mitad y otra con el último.
+func _fury_burns() -> bool:
+	return fury.swings - fury.left in [0, (fury.swings - 1) / 2, fury.swings - 1]
+
+
+## Los ataques de un solo golpe reparten las dos cargas que faltan entre el golpe y el final.
+func _fury_afterburn(before: float) -> void:
+	if fury.get("swings", 0) != 1:
+		return
+	for moment: float in [(attack_duration - attack_impact) / 2.0, 0.0]:
+		if before > moment and attack_time <= moment:
+			for index: int in fury.get("burned", []):
+				_apply_burn(index)
 
 func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius: float) -> bool:
 	var offset := target - player
@@ -2417,33 +2542,38 @@ func _resolve_attack() -> void:
 	if bash:
 		shield_bash_time = 0.0
 	var heavy_effects := attack_heavy or bash
-	var golpe: Dictionary = arma.strike(heavy_effects)
+	var raging := not fury.is_empty()
+	var golpe: Dictionary = fury if raging else arma.strike(heavy_effects)
+	if golpe.get("wave", false):
+		mace_wave = {"position": player, "radius": golpe.reach}
 	var reach: float = golpe.reach
-	var damage: int = golpe.damage
-	if heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
+	var damage: int = golpe.damage  # el de los ataques de ira es fijo: seis lanzas sumarían seis veces cada mejora
+	if raging:
+		pass
+	elif heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
 		damage += Upgrade.HEAVY_EDGE_DAMAGE
 	elif not heavy_effects and _level_upgrade(Upgrade.LIGHT_EDGE):
 		damage += Upgrade.LIGHT_EDGE_DAMAGE
-	if heavy_effects and grove_cache_found:
+	if heavy_effects and grove_cache_found and not raging:
 		damage += Upgrade.ROOT_EDGE_DAMAGE
-	if weapon_addons.has("edge"):  # Filo: lo mismo que Filo ligero o Peso contundente
+	if weapon_addons.has("edge") and not raging:  # Filo: lo mismo que Filo ligero o Peso contundente
 		damage += Upgrade.HEAVY_EDGE_DAMAGE if heavy_effects else Upgrade.LIGHT_EDGE_DAMAGE
 	var echo := not attack_heavy and attack_has_echo
 	attack_has_echo = false
 	if echo:
 		damage = roundi(damage * Upgrade.ECHO_DAMAGE_MULTIPLIER)
-	var retaliation := heavy_effects and combat.pact_charged
+	var retaliation := heavy_effects and combat.pact_charged and not raging
 	if retaliation:
 		damage = roundi(damage * Combat.PACT_DAMAGE_MULTIPLIER)
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
 	var aim_threshold: float = golpe.aim
-	var embers: bool = attack_has_embers or golpe.fire
+	var embers: bool = attack_has_embers or golpe.fire or (raging and _level_upgrade(Upgrade.BURNING_FURY))
 	attack_has_embers = false
 	if embers:
 		for index in fire_grass.size():
 			var patch := fire_grass[index]
-			if player.distance_to(patch) <= reach + GRASS_RADIUS and attack_direction.dot(player.direction_to(patch)) >= aim_threshold and not _path_blocked(player, patch):
+			if _sweep_contacts(patch, reach, aim_threshold, GRASS_RADIUS) and not _path_blocked(player, patch):
 				_ignite_grass(index)
 	# Only ice that was already present can break on this swing.
 	var frozen_targets: Array[int] = []
@@ -2464,13 +2594,12 @@ func _resolve_attack() -> void:
 	var hits := 0
 	var burned: Array[int] = []
 	var defeated_now: Array[int] = []
-	var min_reach: float = golpe.get("min_reach", 0.0)  # punta muerta: más cerca no pega
 	var only := -1  # golpe de un solo objetivo: el más cercano que alcanza
 	if golpe.get("single", false):
 		var nearest := INF
 		for index in enemies.size():
 			var at: Vector2 = enemies[index].position
-			if _enemy_available(index) and enemies[index].hp > 0 and player.distance_to(at) >= min_reach and player.distance_to(at) < nearest 					and _sweep_contacts(at, reach, aim_threshold, ENEMY_RADIUS) and not _path_blocked(player, at):
+			if _enemy_available(index) and enemies[index].hp > 0 and player.distance_to(at) < nearest 					and _sweep_contacts(at, reach, aim_threshold, ENEMY_RADIUS) and not _path_blocked(player, at):
 				nearest = player.distance_to(at)
 				only = index
 	for index in enemies.size():
@@ -2479,7 +2608,7 @@ func _resolve_attack() -> void:
 			continue
 		if not _sweep_contacts(enemy.position, reach, aim_threshold, ENEMY_RADIUS):
 			continue
-		if _path_blocked(player, enemy.position) or player.distance_to(enemy.position) < min_reach:
+		if _path_blocked(player, enemy.position):
 			continue
 		if golpe.get("single", false) and index != only:
 			continue
@@ -2505,6 +2634,9 @@ func _resolve_attack() -> void:
 		if shatters_ice:
 			dealt = roundi(dealt * ICE_SHATTER_DAMAGE_MULTIPLIER)
 			chilled_enemies[index].time = 0.0
+		if not raging:
+			dealt = roundi(dealt * (1.0 + RAGE_DAMAGE * rage / RAGE_MAX))
+		var sturdy: bool = raging and (golpe.stun <= 0.0 or _elite_or_boss(index))  # los ataques de ira no empujan ni aturden a élites y jefes; las lanzas, a nadie
 		var applied := mini(enemy.hp, dealt)
 		if armored:
 			combat.message = "La coraza amortigua el golpe."
@@ -2514,8 +2646,12 @@ func _resolve_attack() -> void:
 			enemy.time = 0.48
 		enemy.hit_flash = HIT_FLASH_DURATION
 		var old_position: Vector2 = enemy.position
-		if not stone and zone != Zones.RIDGE and enemy.phase not in ["dash_tell", "dash"]:
-			arma.knockback(index, heavy_effects, defeated_now)
+		if not stone and zone != Zones.RIDGE and enemy.phase not in ["dash_tell", "dash"] and not sturdy:
+			if raging:  # empuja solo el último golpe: si no, las vueltas se quedarían sin nadie a quien dar
+				if fury.left == 1:
+					enemy.position = _slide(enemy.position, player.direction_to(enemy.position) * golpe.push, ENEMY_RADIUS)
+			else:
+				arma.knockback(index, heavy_effects, defeated_now)
 			if golpe.whirl and player.distance_to(old_position) >= reach * 0.5:
 				var pulled := _slide(enemy.position, enemy.position.direction_to(player) * enemy.position.distance_to(player) * Upgrade.WHIRL_PULL, ENEMY_RADIUS)
 				whirl_trails.append({"from": enemy.position, "to": pulled, "time": WHIRL_TRAIL_TIME})
@@ -2523,19 +2659,19 @@ func _resolve_attack() -> void:
 		if enemy.phase == "air":
 			# Evita que la interpolación del salto borre el retroceso al cuadro siguiente.
 			enemy.from += enemy.position - old_position
-		var interrupted := attack_heavy and _shows_heavy_interrupt(index)
+		var interrupted := attack_heavy and not sturdy and _shows_heavy_interrupt(index)
 		impact_sparks.append({
 			"position": enemy.position,
 			"time": INTERRUPT_FLASH_DURATION if interrupted else HIT_FLASH_DURATION,
 			"heavy_interrupt": interrupted,
 			"tip": tip_hit,
 		})
-		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_HEAVY if heavy_effects else HITSTOP_LIGHT)
+		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_HEAVY if heavy_effects and not golpe.get("quick", false) else HITSTOP_LIGHT)
 		_alert_enemy(index, exploration)
 		if exploration:
 			quiet_time = 0.0
 		var cut_interrupts: bool = _has_upgrade(Upgrade.BREAKING_CUT) and arma.light_combo_step == arma.combo_step() and not attack_heavy and enemy.phase == "tell"
-		if (attack_heavy and (enemy.phase == "chase" or planted or _heavy_interrupts(enemy))) or cut_interrupts:
+		if (attack_heavy and not sturdy and (enemy.phase == "chase" or planted or _heavy_interrupts(enemy))) or cut_interrupts:
 			enemy.phase = "stun"
 			enemy.time = Upgrade.CUT_STUN if cut_interrupts else golpe.stun
 			enemy.duration = enemy.time
@@ -2545,12 +2681,18 @@ func _resolve_attack() -> void:
 			if not defeated_now.has(index):  # Choque puede haberlo derrotado ya
 				defeated_now.append(index)
 		else:
-			if embers:
+			if embers and (not raging or _fury_burns()):
 				burned.append(index)
+			arma.on_hit(index)
 			if weapon_addons.has("water"):
 				wet_enemies[index] = WET_DURATION
 			if not tremor.is_empty() and golpe.slam:
 				tremor.touched.append(index)
+	var reaped: Array[int] = arma.reap(defeated_now)
+	if not reaped.is_empty():
+		hitstop_remaining = HITSTOP_HEAVY
+		quiet_time = 0.0
+		hits = maxi(hits, reaped.size())
 	arma.after_strike()
 	var was_broken := trunk_broken
 	var grove_was_broken := grove_trunk_broken
@@ -2565,6 +2707,24 @@ func _resolve_attack() -> void:
 			trunk_broken = true
 			combat.message = "Tronco roto. El centro queda abierto."
 	if hits > 0:
+		var first_hit: bool = not raging or not fury.landed  # un ataque de ira cuenta como un solo golpe
+		if raging and first_hit:
+			fury.landed = true
+			if _has_upgrade(Upgrade.RESONANT_GUARD):
+				combat.gain_mana(Upgrade.GUARD_MANA)
+			if combat.pact == Combat.RETALIATION_PACT:
+				combat.pact_charged = true
+				combat.message = "Represalia lista: tu próximo pesado se potencia."
+		if raging:
+			fury.burned = burned
+			if _level_upgrade(Upgrade.BLOODTHIRST):
+				var fed: int = fury.get("fed", 0)
+				fury.fed = mini(fed + defeated_now.size(), Upgrade.BLOODTHIRST_KILLS)
+				_gain_rage((fury.fed - fed) * Upgrade.BLOODTHIRST_RAGE)
+		else:
+			if rage >= Upgrade.RELENTLESS_RAGE and _level_upgrade(Upgrade.RELENTLESS):
+				combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Upgrade.RELENTLESS_STAMINA)
+			_gain_rage(RAGE_HEAVY if attack_heavy else RAGE_LIGHT)
 		arma.second_light_connected = light_second and not attack_heavy
 		combo_connected = not attack_heavy and arma.light_combo_step == arma.combo_step()
 		arma.after_hits()
@@ -2572,8 +2732,8 @@ func _resolve_attack() -> void:
 		if combo_connected and _has_upgrade(Upgrade.IMPULSE):
 			_set_upgrade_charge(Upgrade.IMPULSE, true)
 			combat.message = "Impulso listo: tu próximo pesado cuesta 35 de estamina."
-		combat.register_effective_attack()
-		combat.gain_mana((10.0 if attack_heavy else 5.0) + minf(hits - 1, 2.0) * 2.0 + (Forge.SAP_MANA if weapon_addons.has("sap") else 0.0))
+		if first_hit:
+			_credit_hit(hits, 10.0 if attack_heavy else 5.0)
 		if _register_defeats(defeated_now):
 			return
 		for index in burned:
@@ -2607,6 +2767,12 @@ func _drop_essences(index: int) -> void:
 		var key := dropped[i]
 		essences[key] += 1
 		floating_text.append({"position": enemies[index].position + Vector2(-14, -54 - 16 * i), "amount": "+1 " + ESSENCE_NAMES[key], "color": ESSENCE_COLORS[key], "time": 0.9})
+
+## Lo que da a la poción y al maná un golpe que alcanza a `hits` enemigos.
+func _credit_hit(hits: int, mana: float) -> void:
+	combat.register_effective_attack()
+	combat.gain_mana(mana + minf(hits - 1, 2.0) * 2.0 + (Forge.SAP_MANA if weapon_addons.has("sap") else 0.0))
+
 
 func _register_defeats(defeated_now: Array[int]) -> bool:
 	if defeated_now.is_empty():
@@ -2946,7 +3112,7 @@ func _step_fire(delta: float) -> void:
 				return
 	if not _touches_grass_fire(player):
 		return
-	var result := combat.receive_hit(2, GUARDIAN_FIRE_COST, guarding and guardian_style, true)
+	var result := combat.receive_hit(_raged_damage(2), GUARDIAN_FIRE_COST, guarding and guardian_style, true)
 	if result.ignored:
 		return
 	_float_damage(player, result.damage, Color("ff9b58"))
@@ -4316,9 +4482,10 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		guard_cost *= GUARDIAN_PROJECTILE_COST_RATIO
 	if guardian_style:
 		guard_cost *= arma.guard_cost_ratio()
-	var result: Dictionary = combat.receive_hit(damage, guard_cost, guarding and (facing or guardian_style), guardian_style)
+	var result: Dictionary = combat.receive_hit(_raged_damage(damage), guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return
+	_gain_rage(RAGE_HURT)
 	if parry_time > 0.0 and int(result.damage) > 0:
 		parry_time = 0.0
 		parry_recovery = PARRY_RECOVERY
@@ -4352,7 +4519,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		hurt_visual_time = HURT_VISUAL_DURATION
 	_float_damage(player, result.damage, Color("ff9c83"))
 	var knockback := 12.0 if result.blocked else 24.0
-	player = _slide(player, -to_source * knockback, PLAYER_RADIUS)
+	if not berserker_style or (attack_time <= 0.0 and not arma.busy()):  # atacando, nada mueve al Berserker
+		player = _slide(player, -to_source * knockback, PLAYER_RADIUS)
 	if result.broken:
 		guarding = false
 		attack_time = 0.0
@@ -4397,6 +4565,18 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 			attacker.duration = attacker.time
 			if _register_defeats(arma.on_parry(marcado, projectile)):
 				return true
+	var defeated_now: Array[int] = []
+	var reaped: Array[int] = arma.reap(defeated_now, true)
+	if not reaped.is_empty():
+		hitstop_remaining = HITSTOP_HEAVY
+		_credit_hit(reaped.size(), 10.0)
+		if _register_defeats(defeated_now):
+			return true
+		if _level_upgrade(Upgrade.EMBER_HEAVY):
+			for index in reaped:
+				_apply_burn(index)
+			if combat.status != "active":  # la explosión de una quemadura puede acabar la expedición
+				return true
 	if _has_upgrade(Upgrade.RESONANT_GUARD):
 		combat.gain_mana(Upgrade.GUARD_MANA)
 	if combat.pact == Combat.RETALIATION_PACT:
@@ -4438,7 +4618,8 @@ func _sync() -> void:
 	elif parry_followup > 0.0: mode = "Réplica lista"
 	elif guarding: mode = "Bloqueando"
 	elif attack_time > 0.0:
-		if attack_heavy: mode = "Pesado 2/2" if arma.heavy_combo_step == 2 else "Ataque pesado"
+		if not fury.is_empty(): mode = fury.name
+		elif attack_heavy: mode = "Pesado 2/2" if arma.heavy_combo_step == 2 else "Ataque pesado"
 		elif attack_riposte: mode = "Réplica"
 		elif arma.light_combo_step == 3: mode = "Ligero 3/3 · remate"
 		elif arma.light_combo_step == 2: mode = "Ligero 2/2"
@@ -4446,6 +4627,7 @@ func _sync() -> void:
 		else: mode = "Ligero 1/2"
 	var hud_state := combat.hud_data(enemies.size(), mode)
 	hud_state["counter_style"] = counter_style
+	hud_state["berserker_style"] = berserker_style
 	if is_falling():
 		hud_state["status"] = "active"
 	if exploration:
@@ -4501,7 +4683,7 @@ func _compact_hud_state(s: Dictionary) -> Dictionary:
 		if essences[key] > 0: materials.append({"name": "Esencia de " + ESSENCE_NAMES[key], "amount": essences[key]})
 	return {
 		"hp": s.hp, "max_hp": s.max_hp, "sp": s.stamina, "max_sp": s.max_stamina,
-		"mp": s.mana, "max_mp": s.max_mana, "potions": s.potions,
+		"mp": s.mana, "max_mp": s.max_mana, "rage": rage, "max_rage": RAGE_MAX if berserker_style else 0.0, "potions": s.potions,
 		"potion_enabled": combat.status == "active",
 		"level_text": "" if run_progress.is_empty() else "Nv. %d" % (run_progress.choices.size() + 1),
 		"objective": save_problem if not save_problem.is_empty() else place,
@@ -4807,13 +4989,8 @@ func _light_ease(t: float) -> float:
 
 func _pose_sword() -> void:
 	var step := arma.swing_step()
-	var elapsed := clampf(attack_duration - attack_time, 0.0, attack_duration)
-	var facing := attack_direction.angle()
-	var pose: Dictionary = arma._swing_pose(step, elapsed)
-	var extension := float(pose.extension)
-	var grip := CaelanVisual.grip_offset(arma._swing_action(step), attack_direction, elapsed / arma._swing_duration(step))
-	var blade := Vector2.from_angle(facing + float(pose.blade_offset))
-	caelan_view.call("display_sword", grip, blade, arma._blade_length(step, extension), attack_heavy)
+	var muestra := arma.sword_sample(step, attack_direction.angle(), swing_elapsed())
+	caelan_view.call("display_sword", muestra.grip, muestra.direction, muestra.length, attack_heavy)
 
 # Selección de cuatro vistas redibujadas en resolución de juego y paleta
 # compartida. Las dos laterales parten del concepto A aprobado.
@@ -4871,8 +5048,8 @@ func _update_caelan_visual() -> void:
 		progress = 1.0 - combat.drink_time / Combat.POTION_DRINK_TIME
 	elif attack_time > 0.0:
 		action = arma._swing_action(arma.swing_step())
-		facing = attack_direction
-		progress = (attack_duration - attack_time) / maxf(attack_duration, 0.001)
+		facing = caelan_view.sword_direction if arma.swing_step() == arma.SPIN_STEP else attack_direction
+		progress = swing_progress()
 	elif pulse_time > 0.0:
 		action = "pulse"
 		facing = pulse_direction

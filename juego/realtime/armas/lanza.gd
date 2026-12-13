@@ -1,10 +1,13 @@
 extends "res://realtime/armas/espada.gd"
 ## La lanza: pelea a distancia. Tres estocadas en línea que pegan solo al primero (tras el parry
-## atraviesan a todos) y no pegan de cerca; el pesado barre lo pegado y salta hacia atrás.
+## atraviesan a todos) y de cerca hacen menos daño; el pesado barre lo pegado y salta hacia atrás.
+## Cada estocada deja una punta clavada, y el pesado las arranca todas a la vez, estén donde estén.
+## El Guardián también clava al bloquear, y el Contraataque también arranca con el parry.
 ## Hereda de la espada el combo, el remate y las poses. Las cifras son de prueba.
 
 const SPEAR_REACH := 96.0
-const SPEAR_MIN_REACH := 35.0 # punta muerta: más cerca, la estocada no pega
+const SPEAR_CLOSE := 35.0 # más cerca no pega el filo, sino el asta
+const SPEAR_CLOSE_RATIO := 0.6
 const SPEAR_AIM := 0.93 # ≈ ±21°: una línea
 const SPEAR_WIND_RATIO := 1.25
 const SPEAR_FIRST_DAMAGE := 8
@@ -28,6 +31,21 @@ const SPEAR_HOLD_DISTANCE := 60.0 # a quien salta o carga lo deja a esta distanc
 const SPEAR_HOLD_STUN := 0.35
 const SPEAR_RIPOSTE_DISTANCE := 70.0 # la réplica deja a Caelan a esta distancia, dentro de la punta
 
+const TIP_DAMAGE := 8 # al arrancarla
+const TIP_LIMIT := 6 # por enemigo
+const TIP_BLOCK := 2 # Guardián: las que se clava quien golpea su bloqueo o recibe un proyectil devuelto
+const TIP_TIME := 6.0 # cada punta nueva lo renueva
+const TIP_HEAVY_COST := 25.0 # el pesado, si hay algo que arrancar: así cabe tras los tres ligeros
+const THROW_REACH := 260.0 # las seis lanzas de Espacio
+const THROW_TIME := 0.14 # lo que se ve volar cada una
+const SLAM_LIFT := 26.0 # solo dibujo: lo que sube la base antes de golpear el suelo
+const SLAM_LENGTH := 62.0
+const SLAM_HOLD := 0.14 # lo que se queda plantada
+const REAP_TIME := 0.22 # lo que tardan las puntas en volver a la mano
+
+var tips := {} # índice de enemigo -> {count, time}
+var flights: Array[Dictionary] = [] # solo dibujo: {from, to, count, time, total}; to INF, vuelve a Caelan
+var slammed := false # solo dibujo: el último golpe arrancó puntas
 var hop_left := 0.0 # lo que queda del salto atrás
 var hop_direction := Vector2.ZERO
 
@@ -51,15 +69,80 @@ func queue(action: String) -> bool:
 	return false if action == "heavy" else super(action)
 
 
+## Seis lanzas arrojadas hacia donde se apunta en cada momento: cruzan a todos los de la línea y dejan una punta en cada uno.
+func fury() -> Dictionary:
+	var golpe := super()
+	golpe.merge({"name": "Seis lanzas", "swings": 6, "duration": 0.14, "impact": 0.05, "step": 3, "pace": 0.45,
+		"reach": THROW_REACH, "aim": 0.999, "damage": 6, "push": 0.0, "stun": 0.0}, true)
+	return golpe
+
+
+func on_hit(index: int) -> void:
+	if arena.attack_heavy and arena.fury.is_empty():
+		return
+	_nail(index, 1)
+
+
+## Muro de viento: la bola devuelta lleva las puntas clavadas y se las deja a quien alcanza.
+func on_deflect_hit(index: int) -> void:
+	if arena.guardian_style:
+		_nail(index, TIP_BLOCK)
+
+
+func _nail(index: int, count: int) -> void:
+	tips[index] = {"count": mini(tips.get(index, {"count": 0}).count + count, TIP_LIMIT), "time": TIP_TIME}
+
+
+## El pesado y el parry arrancan todas las puntas. La ira sube su daño; las mejoras no, que se sumarían por cada punta.
+func reap(defeated_now: Array[int], parry: bool = false) -> Array[int]:
+	slammed = not parry and _ripping()
+	var reached: Array[int] = []
+	if not parry and not slammed:
+		return reached
+	for index: int in tips:
+		var enemy: Dictionary = arena.enemies[index]
+		if not arena._enemy_available(index):
+			continue
+		flights.append({"from": enemy.position, "to": Vector2.INF, "count": tips[index].count, "time": REAP_TIME, "total": REAP_TIME})
+		if enemy.hp <= 0:
+			continue
+		var applied: int = mini(enemy.hp, roundi(tips[index].count * TIP_DAMAGE * (1.0 + arena.RAGE_DAMAGE * arena.rage / arena.RAGE_MAX)))
+		enemy.hp -= applied
+		enemy.hit_flash = arena.HIT_FLASH_DURATION
+		arena.impact_sparks.append({"position": enemy.position, "time": arena.HIT_FLASH_DURATION})
+		arena._alert_enemy(index, arena.exploration)
+		arena._float_damage(enemy.position + Vector2(0, -16), applied, Color.WHITE)  # encima del número del barrido
+		if enemy.hp == 0:
+			defeated_now.append(index)
+		reached.append(index)
+	tips.clear()
+	return reached
+
+
+## El golpe en curso es un pesado con puntas que arrancar.
+func _ripping() -> bool:
+	return arena.attack_heavy and arena.fury.is_empty() and not tips.is_empty()
+
+
+func heavy_cost(cost: float) -> float:
+	return cost if tips.is_empty() else minf(cost, TIP_HEAVY_COST)
+
+
+func drop_stored() -> void:
+	super()
+	tips.clear()
+	flights.clear()
+
+
 func strike(heavy_effects: bool) -> Dictionary:
 	var golpe := super(heavy_effects)
-	golpe.min_reach = 0.0
 	golpe.single = false
 	if arena.attack_heavy:
 		golpe.reach = SPEAR_HEAVY_REACH
 		golpe.aim = -1.0 # en círculo: también lo que está detrás
 		golpe.damage = SPEAR_HEAVY_DAMAGE
 		golpe.fire = false
+		golpe.wave = _ripping()  # grietas en el suelo, del tamaño del barrido
 		return golpe
 	var finisher := light_combo_step == 3
 	golpe.reach = SPEAR_REACH * (SPEAR_WIND_RATIO if arena.weapon_addons.has("wind") else 1.0)
@@ -68,7 +151,7 @@ func strike(heavy_effects: bool) -> Dictionary:
 	if not heavy_effects:
 		golpe.damage = SPEAR_FINISHER_DAMAGE if finisher else (SPEAR_SECOND_DAMAGE if light_combo_step == 2 else SPEAR_FIRST_DAMAGE)
 	golpe.fire = arena.weapon_addons.has("fire") and finisher
-	golpe.min_reach = SPEAR_MIN_REACH
+	golpe.close = SPEAR_CLOSE
 	golpe.single = not arena.attack_riposte and not (finisher and arena._level_upgrade(Upgrade.PIERCE))  # Atravesar
 	golpe.tip = -1.0  # Punta certera: desde esta distancia pega más; -1, nunca
 	if arena._level_upgrade(Upgrade.SPEAR_TIP):
@@ -78,7 +161,9 @@ func strike(heavy_effects: bool) -> Dictionary:
 
 func damage_at(golpe: Dictionary, distance: float) -> int:
 	var tip: float = golpe.get("tip", -1.0)
-	return golpe.damage + (Upgrade.SPEAR_TIP_DAMAGE if tip >= 0.0 and distance >= tip else 0)
+	if tip >= 0.0 and distance >= tip:
+		return golpe.damage + Upgrade.SPEAR_TIP_DAMAGE
+	return roundi(golpe.damage * SPEAR_CLOSE_RATIO) if distance < golpe.get("close", 0.0) else golpe.damage
 
 
 ## Corte de ruptura, Impulso y Corte y parada salen con el remate: dos estocadas son demasiado rápidas.
@@ -86,7 +171,7 @@ func combo_step() -> int:
 	return 3
 
 
-## La réplica no lo mete en la punta muerta: avanza o retrocede hasta la punta.
+## La réplica pega con el filo: avanza o retrocede hasta la punta.
 func riposte_range() -> Vector2:
 	return Vector2(SPEAR_RIPOSTE_DISTANCE, SPEAR_RIPOSTE_DISTANCE)
 
@@ -98,7 +183,12 @@ func wind_cuts() -> bool:
 
 ## Tras el barrido del pesado, Caelan salta hacia atrás.
 func after_strike() -> void:
-	if arena.attack_heavy:
+	if not arena.fury.is_empty():
+		var end: Vector2 = arena.player
+		while end.distance_to(arena.player) < THROW_REACH and arena.FIELD.has_point(end) and not arena._path_blocked(arena.player, end + arena.attack_direction * 10.0):
+			end += arena.attack_direction * 10.0
+		flights.append({"from": arena.player, "to": end, "count": 1, "time": THROW_TIME, "total": THROW_TIME})
+	elif arena.attack_heavy:
 		hop_direction = -arena.attack_direction
 		hop_left = SPEAR_HOP_TIME
 
@@ -108,8 +198,18 @@ func busy() -> bool:
 	return hop_left > 0.0
 
 
-## Avanza el salto; _slide lo para contra rocas y bordes.
+## Las puntas caducan; luego avanza el salto: _slide lo para contra rocas y bordes.
 func step(delta: float) -> void:
+	var ripping: bool = arena.attack_time > 0.0 and not arena.attack_resolved and _ripping()
+	for index: int in tips.keys():
+		if ripping:
+			break  # con el pesado ya en el aire no caducan: se pagó por arrancarlas
+		tips[index].time -= delta
+		if tips[index].time <= 0.0:
+			tips.erase(index)
+	for flight in flights:
+		flight.time -= delta
+	flights = flights.filter(func(flight: Dictionary) -> bool: return flight.time > 0.0)
 	if hop_left <= 0.0:
 		return
 	var dt := minf(delta, hop_left)
@@ -125,8 +225,10 @@ func guard_cost_ratio() -> float:
 	return SPEAR_GUARD_COST_RATIO
 
 
-## Guardián: a quien salta o carga contra Caelan, la punta lo detiene a su distancia.
+## Guardián: quien golpea el bloqueo se clava, y a quien salta o carga la punta lo detiene a su distancia.
 func on_block(index: int = -1, rushing: bool = false) -> void:
+	if index >= 0:
+		_nail(index, TIP_BLOCK)
 	if rushing and _hold_at_tip(index):
 		var enemy: Dictionary = arena.enemies[index]
 		enemy.phase = "stun"
@@ -217,19 +319,73 @@ func _blade_length(step: int, extension: float) -> float:
 	return lerpf(30.0, 44.0 if step == 0 or step == 4 else 66.0, extension)
 
 
+## Arrancar es un golpe al suelo con la base del asta. Cuánto está de pie la lanza: 0, como siempre; 1, vertical.
+func _slam_upright() -> float:
+	if not arena.attack_heavy or arena.attack_time <= 0.0 or not (slammed if arena.attack_resolved else _ripping()):
+		return 0.0
+	var elapsed: float = arena.swing_elapsed()
+	if elapsed < arena.attack_impact:
+		return arena._light_ease(minf(1.0, elapsed / (arena.attack_impact * 0.4)))
+	return 1.0 - arena._light_ease(clampf((elapsed - arena.attack_impact - SLAM_HOLD) / (arena.attack_duration - arena.attack_impact - SLAM_HOLD), 0.0, 1.0))
+
+
 ## Las estocadas no dejan estela de arco; el pesado conserva la de la espada.
 func sword_trail_window(step: int, elapsed: float) -> Dictionary:
-	if step == 0 or step == 4:
+	if (step == 0 or step == 4) and _slam_upright() == 0.0:
 		return super(step, elapsed)
 	return {"start": 0.0, "end": 0.0, "alpha": 0.0, "thick": 0.0}
 
 
 ## El asta desde detrás de la mano hasta la punta, y una hoja de hueso con filo de tinta.
 func draw_3d(vista, mano: Vector3, dir: Vector2, view: Node2D) -> void:
+	if not arena.fury.is_empty() and arena.attack_resolved:
+		return  # esa lanza ya ha salido volando
 	var largo := float(view.sword_length)
 	var cola: Vector3 = mano - vista._en_suelo(dir, 10.0)
-	var cuello: Vector3 = mano + vista._en_suelo(dir, largo - 12.0)
 	var punta: Vector3 = mano + vista._en_suelo(dir, largo)
+	var upright := _slam_upright()
+	if upright > 0.0:
+		var p: float = minf(1.0, arena.swing_elapsed() / arena.attack_impact)
+		var lift: float = SLAM_LIFT * (smoothstep(0.0, 0.6, p) if p < 0.75 else 1.0 - pow((p - 0.75) / 0.25, 2.0))  # sube despacio y cae de golpe
+		var base := Vector3(mano.x, vista.a_3d(arena.player).y + lift * vista.K, mano.z)
+		cola = cola.lerp(base, upright)
+		punta = punta.lerp(base + Vector3.UP * SLAM_LENGTH * vista.K, upright)
+	var eje := cola.direction_to(punta)
+	var cuello: Vector3 = punta - eje * 12.0 * vista.K
 	vista._cinta(cola, cuello, 3.0, Color("554435"))
 	vista._cinta(cuello, punta, 5.0, Color("281820"))
-	vista._cinta(cuello + vista._en_suelo(dir, 1.5), punta - vista._en_suelo(dir, 1.5), 3.0, Color("d9cbb0") * Color(1.3, 1.3, 1.3))
+	vista._cinta(cuello + eje * 1.5 * vista.K, punta - eje * 1.5 * vista.K, 3.0, Color("d9cbb0") * Color(1.3, 1.3, 1.3))
+
+
+## Las puntas clavadas, en abanico sobre cada enemigo, y las lanzas en vuelo.
+func strokes_3d(vista) -> Array:
+	var strokes := []
+	var bone := Color("d9cbb0").srgb_to_linear()
+	for index: int in tips:
+		if not arena._enemy_available(index) or not vista.cuerpos.has(index):
+			continue
+		var center: Vector3 = vista.cuerpos[index].position
+		for k in int(tips[index].count):
+			var out := Vector3.UP.rotated(Vector3.BACK, (2.5 - k) * 0.36)
+			strokes.append([center + out * 0.38 + Vector3(0, 0, 0.08), center + out * 0.75 + Vector3(0, 0, 0.08), 2.0, bone])
+	if arena.guardian_style:
+		for shot: Dictionary in arena.projectiles:
+			if shot.get("deflected", false):
+				var ball: Vector3 = vista.a_3d(shot.position, 0.5) + Vector3(0, 0, 0.08)
+				var back := Vector3(-shot.direction.x, shot.direction.y, 0)  # clavadas por detrás, en abanico
+				for k in TIP_BLOCK:
+					var out := back.rotated(Vector3.BACK, (k - (TIP_BLOCK - 1) * 0.5) * 0.9)
+					strokes.append([ball + out * 0.1, ball + out * 0.42, 2.0, bone])
+	for flight in flights:
+		var p: float = 1.0 - flight.time / flight.total
+		if flight.to != Vector2.INF:  # una lanza arrojada
+			var way: Vector2 = flight.from.direction_to(flight.to)
+			var head: Vector2 = flight.from.lerp(flight.to, p)
+			strokes.append([vista.a_3d(head - way * 46.0, 0.5), vista.a_3d(head, 0.5), 3.0, bone])
+			continue
+		for k in int(flight.count):  # puntas de vuelta: salen sueltas, unas antes que otras, y se juntan en la mano
+			var start: Vector2 = flight.from + Vector2.from_angle(k * 2.4) * 22.0
+			var at := start.lerp(arena.player, clampf(p * 1.5 - 0.1 * k, 0.0, 1.0))
+			if at.distance_to(arena.player) > 8.0:
+				strokes.append([vista.a_3d(at, 0.5), vista.a_3d(at + at.direction_to(arena.player) * 14.0, 0.5), 2.0, bone])
+	return strokes

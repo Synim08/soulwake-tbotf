@@ -77,6 +77,7 @@ func _edificios() -> Array:
 	return [
 		{"id": "patio", "area": Pueblo.HOUSES.patio, "restaurado": mapa.forge},
 		{"id": "botica", "area": Pueblo.HOUSES.botica, "restaurado": mapa.botica},
+		{"id": "ayuntamiento", "area": Pueblo.HOUSES.ayuntamiento, "restaurado": true},
 	]
 
 

@@ -20,12 +20,14 @@ const ICONS = {
 const INK := Color("e2d4b8")  # texto color papel sobre la tinta
 const GOLD := Color("d8b071")
 const LOW := Color("ffa28e")
+const RAGE := Color("d9772b")
+const RAGE_FULL := Color("ffe9b0")
 const AMBER := Color("e9b962")
 const DEFAULT_STATE := {
 	"hp": 14, "max_hp": 38, "mp": 12, "max_mp": 22, "potions": 2,
 	"bag_used": 6, "bag_capacity": 12, "objective": "Investiga la resonancia",
 	"progress": "1/3", "hostile": true, "retreat_available": true,
-	"sp": 0, "max_sp": 0, "map_enabled": true,
+	"sp": 0, "max_sp": 0, "rage": 0, "max_rage": 0, "map_enabled": true,
 	"name": "Caelan", "level_text": "Nv. 5", "bag_label": "Mochila", "bag_risk": true, "potion_enabled": true, "retreat_text": "",
 	"materials": [{"name": "Madera", "amount": 4}, {"name": "Mineral", "amount": 2}, {"name": "Cristal", "amount": 1}]
 }
@@ -36,7 +38,8 @@ var _built := false
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST  # las manchas son pixel art
-	_add_stamina_row()
+	_add_row("Stamina")
+	_add_row("Rage")
 	_prepare_theme()
 	_prepare_portrait()
 	$Hero/Potion.pressed.connect(func(): potion_requested.emit())
@@ -73,11 +76,11 @@ func _prepare_theme() -> void:
 	var warning := StyleBoxFlat.new()
 	warning.bg_color = Color("4a211d")
 	$Hero/LowHealth.add_theme_stylebox_override("normal", warning)
-	for node in [$Hero/HealthValue, $Hero/StaminaValue, $Hero/ManaValue]:
+	for node in [$Hero/HealthValue, $Hero/StaminaValue, $Hero/ManaValue, $Hero/RageValue]:
 		node.add_theme_color_override("font_color", Color("b8a88c"))
 	$Status/Hostile.add_theme_color_override("font_color", AMBER)
 	# trazos de color sobre la tinta: el pigmento se acumula en el frente de la aguada
-	for pair in [[$Hero/Health, Color("c84c3e"), Color("78201f")], [$Hero/Stamina, Color("84a85c"), Color("405c2c")], [$Hero/Mana, Color("48beb0"), Color("ecc868")]]:
+	for pair in [[$Hero/Health, Color("c84c3e"), Color("78201f")], [$Hero/Stamina, Color("84a85c"), Color("405c2c")], [$Hero/Mana, Color("48beb0"), Color("ecc868")], [$Hero/Rage, RAGE, Color("8a3a12")]]:
 		var background := StyleBoxFlat.new()
 		background.bg_color = Color("624c50")
 		var fill := StyleBoxFlat.new()
@@ -98,14 +101,13 @@ func _prepare_theme() -> void:
 	$Status/HostileIcon.texture = ICONS.warning
 	$Status/RetreatIcon.texture = ICONS.door
 
-func _add_stamina_row() -> void:
+func _add_row(row: String) -> void:
 	## Una fila más, copiando la de maná, para el combate en tiempo real.
-	for pair in [["ManaLabel", "StaminaLabel"], ["Mana", "Stamina"], ["ManaValue", "StaminaValue"]]:
-		var copy: Control = get_node("Hero/" + pair[0]).duplicate()
-		copy.name = pair[1]
+	for part in ["", "Value"]:
+		var copy: Control = get_node("Hero/Mana" + part).duplicate()
+		copy.name = row + part
 		$Hero.add_child(copy)
-	$Hero/StaminaLabel.text = "ESTAM."
-	for label in [$Hero/HealthLabel, $Hero/StaminaLabel, $Hero/ManaLabel]:
+	for label in [$Hero/HealthLabel, $Hero/ManaLabel]:
 		label.visible = false  # el color del trazo ya dice qué barra es; sin rótulos la ficha cabe más pequeña
 
 ## La mancha de tinta de una pieza, generada a su tamaño (y solo cuando cambia).
@@ -162,6 +164,8 @@ func set_state(data: Dictionary) -> void:
 	state.mp = clampf(_nonnegative_number(state.mp), 0.0, state.max_mp)
 	state.max_sp = _nonnegative_number(state.max_sp)
 	state.sp = clampf(_nonnegative_number(state.sp), 0.0, state.max_sp)
+	state.max_rage = _nonnegative_number(state.max_rage)
+	state.rage = clampf(_nonnegative_number(state.rage), 0.0, state.max_rage)
 	state.potions = int(_nonnegative_number(state.potions))
 	state.bag_capacity = int(_nonnegative_number(state.bag_capacity))
 	state.bag_used = int(_nonnegative_number(state.bag_used))
@@ -199,6 +203,14 @@ func _update_view() -> void:
 	$Hero/Stamina.max_value = maxf(1.0, state.max_sp)
 	$Hero/Stamina.value = state.sp
 	$Hero/StaminaValue.text = "%s/%s" % [_number(floorf(state.sp)), _number(state.max_sp)]
+	for node in [$Hero/Rage, $Hero/RageValue]:
+		node.visible = state.max_rage > 0.0
+	$Hero/Rage.max_value = maxf(1.0, state.max_rage)
+	$Hero/Rage.value = state.rage
+	var enraged: bool = state.max_rage > 0.0 and state.rage >= state.max_rage
+	$Hero/Rage.get_theme_stylebox("fill").bg_color = RAGE_FULL if enraged else RAGE
+	$Hero/RageValue.text = "¡Ira!" if enraged else "Ira %d" % floori(state.rage)
+	$Hero/RageValue.add_theme_color_override("font_color", RAGE_FULL if enraged else Color("b8a88c"))
 	$Navigation/Map.visible = bool(state.map_enabled)
 	$Hero/Potion.text = "[Q] ×%d" % state.potions
 	$Hero/LowHealth.visible = state.max_hp > 0.0 and state.hp / state.max_hp <= 0.37
@@ -222,6 +234,12 @@ func _update_view() -> void:
 	$Bag.add_theme_color_override("font_color", AMBER if full else INK)
 	_rebuild_materials()
 	_layout()
+
+## Espacio sin la barra llena: la barra parpadea.
+func flash_rage() -> void:
+	var t := create_tween()
+	for brillo: float in [3.0, 1.0, 3.0, 1.0]:
+		t.tween_property($Hero/Rage, "modulate", Color(brillo, brillo, brillo), 0.07)
 
 func _number(value: float) -> String:
 	return str(int(value)) if is_equal_approx(value, roundf(value)) else str(snappedf(value, 0.1))
@@ -263,22 +281,24 @@ func _layout() -> void:
 	var margin := 32.0 * s + 24.0  # sitio para que la salpicadura no se corte en el borde de la pantalla
 	_apply_scale(s)
 	var row: float = 31.0 if state.max_sp > 0.0 else 0.0
-	_place($Hero, Rect2(margin, margin, 440*s, (190+row)*s))
+	var rage_row: float = 31.0 if state.max_rage > 0.0 else 0.0
+	_place($Hero, Rect2(margin, margin, 440*s, (190+row+rage_row)*s))
 	_place($Hero/Portrait, Rect2(22*s, 22*s, 109*s, 140*s))
 	_place($Hero/Portrait/Image, Rect2(5*s, 5*s, 99*s, 130*s))
 	_place($Hero/Name, Rect2(149*s, 23*s, 170*s, 36*s))
 	_place($Hero/Level, Rect2(330*s, 23*s, 88*s, 36*s))
 	_place($Hero/HealthLabel, Rect2(149*s, 75*s, 51*s, 26*s))
-	_place($Hero/StaminaLabel, Rect2(149*s, 106*s, 51*s, 26*s))
 	_place($Hero/ManaLabel, Rect2(149*s, (106+row)*s, 51*s, 26*s))
 	_place($Hero/Health, Rect2(149*s, 86*s, 186*s, 9*s))
 	_place($Hero/Stamina, Rect2(149*s, 117*s, 186*s, 9*s))
 	_place($Hero/Mana, Rect2(149*s, (117+row)*s, 186*s, 9*s))
+	_place($Hero/Rage, Rect2(149*s, (148+row)*s, 186*s, 9*s))
 	_place($Hero/HealthValue, Rect2(338*s, 78*s, 90*s, 24*s))
 	_place($Hero/StaminaValue, Rect2(338*s, 109*s, 90*s, 24*s))
 	_place($Hero/ManaValue, Rect2(338*s, (109+row)*s, 90*s, 24*s))
-	_place($Hero/Potion, Rect2(149*s, (140+row)*s, 119*s, 32*s))
-	_place($Hero/LowHealth, Rect2(309*s, (142+row)*s, 109*s, 28*s))
+	_place($Hero/RageValue, Rect2(338*s, (140+row)*s, 90*s, 24*s))
+	_place($Hero/Potion, Rect2(149*s, (140+row+rage_row)*s, 119*s, 32*s))
+	_place($Hero/LowHealth, Rect2(309*s, (142+row+rage_row)*s, 109*s, 28*s))
 	_place($Objective, Rect2(size.x-margin-410*s, margin, 410*s, 67*s))
 	var progress_font_size := maxi(14, roundi(22*s))
 	var measured_progress: float = PIXEL_FONT.get_string_size(state.progress, HORIZONTAL_ALIGNMENT_LEFT, -1, progress_font_size).x
@@ -313,9 +333,9 @@ func _apply_scale(s: float) -> void:
 		node.add_theme_font_size_override("font_size", roundi(31*s))
 	for node in [$Hero/Level, $Objective/Text, $Objective/Progress, $Navigation/Map, $Navigation/Menu, $Bag]:
 		node.add_theme_font_size_override("font_size", maxi(14, roundi(22*s)))
-	for node in [$Hero/HealthLabel, $Hero/StaminaLabel, $Hero/ManaLabel, $Hero/LowHealth]:
+	for node in [$Hero/HealthLabel, $Hero/ManaLabel, $Hero/LowHealth]:
 		node.add_theme_font_size_override("font_size", maxi(11, roundi(17*s)))
-	for node in [$Hero/HealthValue, $Hero/StaminaValue, $Hero/ManaValue]:
+	for node in [$Hero/HealthValue, $Hero/StaminaValue, $Hero/ManaValue, $Hero/RageValue]:
 		node.add_theme_font_size_override("font_size", maxi(12, roundi(18*s)))
 	for node in [$Hero/Potion, $Status/Hostile, $Status/Retreat]:
 		node.add_theme_font_size_override("font_size", maxi(13, roundi(20*s)))

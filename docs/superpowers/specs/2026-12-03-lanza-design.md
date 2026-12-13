@@ -2,6 +2,8 @@
 
 Diseño acordado el 3 de diciembre de 2026. Se construye después de [separar las armas](2026-12-03-armas-separadas-design.md), como un archivo de arma más. La propuse durante el diseño de la herrería, pero no quedó escrita entonces.
 
+**Desde el 2026-12-12** su mecánica principal es [clavar y arrancar](2026-12-12-lanza-clavar-design.md): cada estocada deja una punta y el pesado las arranca todas. Guardián y Contraataque [la juegan a su manera](2026-12-12-lanza-especializaciones-design.md).
+
 ## Su papel
 
 - La espada es la equilibrada.
@@ -13,7 +15,7 @@ Lo que pierde a cambio del alcance está fijado desde el principio, para no repe
 ## Ataques
 
 - **Ligeros:** tres estocadas rápidas en línea, de largo alcance. Se encadenan como el combo de la espada, dentro de su ventana. La tercera, el remate, hace más daño y solo sale si las dos primeras acertaron.
-- **Punta muerta** (decisión del usuario, opción A): a menos de unos **35 px** la estocada no pega. Para salir de ahí hay que retroceder o usar el pesado.
+- **Punta muerta** (decisión del usuario, opción A): a menos de unos **35 px** la estocada no pega. Para salir de ahí hay que retroceder o usar el pesado. **Cambiado por el usuario el 2026-12-12:** de cerca sí pega, con un 40 % menos de daño; la réplica de Parada a la punta sigue contando como punta.
 - **Un objetivo** (decisión del usuario): cada estocada pega solo al **primer** enemigo de la línea.
 - **Pesado:**
   - un barrido corto en círculo, del radio del asta, que pega a los que están pegados a Caelan;
