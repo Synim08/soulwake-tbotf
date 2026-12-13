@@ -1,5 +1,6 @@
 extends SceneTree
-## La lanza en la vista 3D: tres estocadas encadenadas y el pesado con el salto atrás.
+## La lanza en la vista 3D: tres estocadas encadenadas, el pesado con el salto atrás,
+## el Guardián que clava al bloquear y el Contraataque que arranca con el parry.
 ## Uso (con ventana, no headless): Godot --path juego --script res://tests/capture_lanza.gd
 
 const Campaign = preload("res://realtime/campaign.tscn")
@@ -30,6 +31,44 @@ func _run() -> void:
 	campaign.depart()
 	var route = campaign.route
 	var salida := ProjectSettings.globalize_path("res://../capturas/efectos/")
+	# Dos slimes quietos: uno golpea el bloqueo del Guardián; luego, un parry arranca las puntas de los dos.
+	await create_timer(0.5).timeout
+	route.pad_aim = true  # el apuntado no sigue al ratón de verdad
+	route.player = Vector2(420, 420)
+	route.aim = Vector2.RIGHT
+	for k in 2:
+		route.enemies[k].hp = 200
+		route.enemies[k].position = route.player + [Vector2(60, 10), Vector2(150, 10)][k]
+		route._stun_enemy(k, 99.0)
+	await create_timer(0.8).timeout
+	route.arma.tips[1] = {"count": 3, "time": 6.0}
+	route.guardian_style = true
+	route.guarding = true
+	route.combat.stamina = route.combat.STAMINA_MAX
+	route._apply_enemy_hit(route.enemies[0].position, Vector2.RIGHT, 10, 20.0, false, route.enemies[0])
+	await create_timer(0.3).timeout
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(salida + "lanza-guardian.png")
+	route.run_progress.choices = [route.Upgrade.WIND_WALL]  # Muro de viento: la bola vuelve con puntas clavadas
+	route.enemies[0].position = route.player + Vector2(200, 10)
+	route.guarding = true
+	route._apply_enemy_hit(route.player, Vector2.RIGHT, 5, 5.0, true, {}, true)
+	await _secuencia(salida + "lanza-bola.png", 1)
+	route.guardian_style = false
+	route.guarding = false
+	route.counter_style = true
+	route.parry_time = route.PARRY_WINDOW
+	route._apply_enemy_hit(route.enemies[0].position, Vector2.RIGHT, 10, 20.0, false, route.enemies[0])
+	await _secuencia(salida + "lanza-parry.png", 2)
+	await create_timer(0.6).timeout
+	route.counter_style = false
+	# El pesado que arranca: golpe al suelo con la base del asta.
+	for k in 2:
+		route.arma.tips[k] = {"count": 3, "time": 6.0}
+	route.combat.stamina = route.combat.STAMINA_MAX
+	route._start_attack(true)
+	await _secuencia(salida + "lanza-arrancar.png", 2)
+	await create_timer(0.6).timeout
 	route.zone = route.Zones.FOREST
 	route._configure_zone()
 	route.combat.invulnerable = 999.0  # solo para la captura

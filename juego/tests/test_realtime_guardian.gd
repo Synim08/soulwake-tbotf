@@ -109,5 +109,34 @@ func _run() -> void:
 	arena._start_enemy_attack(boss, arena.BOSS_INDEX, true)
 	_check(boss.phase == "tell", "Si el tronco impide anunciar un corredor legible, el guardián usa el salto")
 
+	# Los ataques de ira del Berserker le hacen daño, pero no lo empujan ni lo aturden.
+	for id: String in ["sword", "mace", "spear"]:
+		boss = _setup("")
+		arena.berserker_style = true
+		arena.weapon = id
+		arena.rage = 100.0
+		arena.player = boss.position - Vector2(60, 0)
+		var stood: Vector2 = boss.position
+		var hp: int = boss.hp
+		arena._start_fury()
+		for frame in 120:
+			if arena.fury.is_empty():
+				break
+			arena.arma.step(FRAME)
+			arena._advance_attack(FRAME)
+		_check(boss.hp == hp - {"sword": 48, "mace": 70, "spear": 36}[id] and boss.position == stood and boss.phase == "chase", "El jefe recibe el ataque de ira sin empuje ni aturdimiento: " + id)
+
+	# La última es la lanza: deja seis puntas, y el pesado las arranca desde lejos.
+	_check(arena.arma.tips[arena.BOSS_INDEX].count == 6, "Las seis lanzas se clavan en el jefe")
+	arena.rage = 0.0
+	arena.player = boss.position + Vector2(-250, 0)
+	arena.attack_time = 0.0
+	arena.combat.stamina = 25.0
+	var nailed: int = boss.hp
+	var still: Vector2 = boss.position
+	arena._start_attack(true)
+	arena._advance_attack(arena.HEAVY_IMPACT_TIME)
+	_check(boss.hp == nailed - 48 and boss.position == still and boss.phase == "chase", "El jefe pierde 8 por punta, sin empuje ni aturdimiento")
+
 	print("Guardián: %d comprobaciones, %d fallos." % [checks, failures])
 	quit(1 if failures else 0)

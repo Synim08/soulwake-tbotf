@@ -51,6 +51,28 @@ La prioridad es darles más contenido a las Laderas antes de añadir otro piso. 
 5. **Vigía del risco implementado.** Huye más rápido que Caelan y se detiene para apuntar, disparar y recuperarse. Esa pausa abre la ventana para alcanzarlo. Conserva 36 PV. Aparece en las expediciones nuevas y en la prueba directa.
 6. **Carnero del risco implementado.** La explanada se alcanza desde el mirador, después de la opción de extraer. La embestida aturde al Carnero si choca y el pisotón usa polvo para anunciar piedras. La victoria asegura la mochila y añade un mineral. Godot verificó los dos ataques, la reanudación y el depósito. El usuario confirmó que la pelea funciona bien al jugarla.
 
+## Clases y personajes — acuerdos del 11 de diciembre de 2026
+
+Es lo que toca ahora, antes de seguir con el ritmo y las salas de la demo.
+
+**Personajes.** Thaleon será el Guerrero del juego (D16 sigue en pie: Ícaro, Asesino; Caelan, Mago). Para ahorrar tiempo, **Caelan es el personaje de prueba de todas las clases**. El arte y la historia de los demás se hacen cuando las clases funcionen. El papel jugable de Sigrid sigue sin concretar.
+
+| Orden | Qué | Estado |
+|---|---|---|
+| 1 | **Ayuntamiento.** Edificio del pueblo, sin coste, donde se elige la especialización. Sustituye a los interruptores de prueba. Más adelante, también la clase y el personaje, que vivirán ahí. El diseño visual de los edificios se trabaja más adelante. | Hecho (12 de diciembre) |
+| 2 | **Ira del Berserker.** Solo suya. Sube al golpear y al recibir golpes; mientras sube, pega más y aguanta más. No tiene bloqueo ni parry. | Hecho (12 de diciembre) |
+| 3 | **Ataque especial con Espacio.** Solo con la ira completa, y la gasta entera. Uno por arma: Torbellino (espada), Derrumbe (mazo) y seis lanzas arrojadas que dejan puntas clavadas (lanza). | Hecho (12 de diciembre) |
+| 4 | **Mejoras propias del Berserker.** Sin respiro, Rescoldo, Sed de sangre y Furia ardiente. [Diseño](docs/superpowers/specs/2026-12-12-berserker-mejoras-design.md). | Hecho (12 de diciembre) |
+| 5 | **La lanza en cada especialización.** Guardián clava al bloquear; Contraataque arranca con el parry. | Programado (12 de diciembre); falta probarlo jugando |
+| 6 | **Las otras clases, de una en una.** Propuesta: primero el Asesino, que pelea de cerca; después el Mago, que puede obligar a revisar salas y enemigos. | Orden por confirmar |
+| 7 | **Los demás personajes.** Thaleon e Ícaro, con su arte. | Al final |
+
+Diseño: [ayuntamiento y Berserker](docs/superpowers/specs/2026-12-11-ayuntamiento-berserker-design.md) y [la lanza en cada especialización](docs/superpowers/specs/2026-12-12-lanza-especializaciones-design.md).
+
+**Para cerrar la demo de dos pisos** quedan tres pasos: medir a reloj si cada piso dura de 2 a 5 minutos, añadir variantes de salas según lo que salga, y una prueba completa desde un pueblo nuevo hasta el Carnero. Sin confirmar: si la demo se cierra con el Guerrero completo, antes de las otras clases.
+
+**En espera:** la polilla de ascua, el vapor y las mejoras de Guardián y Contraataque que se apartaron.
+
 ## Demo de dos pisos
 
 La prioridad es completar una demo con el Sendero y las Laderas antes de construir otro piso. Cada piso debe durar aproximadamente de 2 a 5 minutos de expedición. El recorrido normal sigue empezando en el Sendero.
@@ -224,6 +246,8 @@ Aceptación: diversidad estratégica real entre intentos, dificultad comprensibl
 Aceptación: lista de comprobaciones con evidencia, limitaciones registradas y paquete reproducible. Una exportación exitosa no sustituye probar una campaña completa.
 
 ## Siguiente paso concreto
+
+Vigente desde el 11 de diciembre de 2026: [clases y personajes](#clases-y-personajes--acuerdos-del-11-de-diciembre-de-2026). Lo que sigue es anterior.
 
 Jugar expediciones nuevas con las semillas 1 y 0 para comparar el Paso abierto y el estrecho. Comprobar si el tronco permite aislar un escupidor, si flanquear y parrear ofrecen entradas distintas y cómo se siente la detección a mayor distancia. Registrar el tiempo hasta la primera baja y la causa del daño recibido. A partir del resultado, decidir si conviene ensayar otra disposición y medir las rutas directas y opcionales de los dos pisos. [Guía para retomar la demo](CONTINUIDAD.md).
 

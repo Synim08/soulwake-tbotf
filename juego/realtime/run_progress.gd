@@ -15,8 +15,9 @@ const GUARDIAN_VERSION := 7  # el Guardián recibe la tanda 2 de mejoras
 const COUNTER_VERSION := 8  # el Contraataque recibe la tanda 3 de mejoras
 const MACE_VERSION := 9  # las mejoras propias del mazo
 const SPEAR_VERSION := 10  # las mejoras propias de la lanza y su Corte y parada
-const VERSION := 10
-const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS]
+const BERSERKER_VERSION := 11  # las mejoras propias del Berserker
+const VERSION := 11
+const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS, Upgrade.BURNING_FURY]
 const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL, Upgrade.TIDE_PARRY]
 
 static func fresh() -> Dictionary:
@@ -31,14 +32,14 @@ static func has_offer(progress: Dictionary) -> bool:
 	var threshold := next_threshold(progress.choices)
 	return threshold > 0 and int(progress.xp) >= threshold
 
-static func offer(seed_value: int, choices: Array, counter_style: bool = false, version: int = VERSION, ice_trial: bool = false, guardian_style: bool = false, addons: Array = [], weapon: String = "sword") -> Array:
+static func offer(seed_value: int, choices: Array, counter_style: bool = false, version: int = VERSION, ice_trial: bool = false, guardian_style: bool = false, addons: Array = [], weapon: String = "sword", berserker_style: bool = false) -> Array:
 	if ice_trial:
 		if choices.is_empty():
 			return [Upgrade.WATER_PULSE]
 		if choices.size() == 1:
 			return [Upgrade.GALE_CUT]
 	if version >= STYLE_VERSION:
-		return _style_offer(seed_value, choices, counter_style, guardian_style, version, addons, weapon)
+		return _style_offer(seed_value, choices, counter_style, guardian_style, version, addons, weapon, berserker_style)
 	var remaining := Upgrade.LEVEL_NAMES.keys()
 	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT] + Armas.SCRIPTS.mace.own_upgrades() + Upgrade.SPEAR_UPGRADES:
 		remaining.erase(elemental)
@@ -70,8 +71,10 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 	return [first, remaining[rng.randi_range(0, remaining.size() - 1)]]
 
 ## Una propia del estilo y una genérica; los elementos salen al azar, y lo que depende de uno pide su fuente.
-static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int, addons: Array = [], weapon: String = "sword") -> Array:
+static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int, addons: Array = [], weapon: String = "sword", berserker_style: bool = false) -> Array:
 	var own: Array = Upgrade.COUNTER_NAMES.keys() if counter_style else (Upgrade.GUARDIAN_NAMES.keys() if guardian_style else [])
+	if berserker_style and version >= BERSERKER_VERSION:
+		own = Upgrade.BERSERKER_NAMES.keys()
 	var generic: Array = Upgrade.LEVEL_NAMES.keys()
 	var fire := addons.has("fire") or choices.any(func(id: String) -> bool: return FIRE_SOURCES.has(id))
 	var water := addons.has("water") or choices.any(func(id: String) -> bool: return WATER_SOURCES.has(id))
@@ -89,7 +92,7 @@ static func _style_offer(seed_value: int, choices: Array, counter_style: bool, g
 	if not water:
 		own.erase(Upgrade.FROST_SHIELD)
 		own.erase(Upgrade.FROST_PARRY)
-	if counter_style:
+	if counter_style or berserker_style:  # no bloquean
 		generic.erase(Upgrade.STEADY_GUARD)
 	var excluded := Armas.excluded_upgrades(weapon)
 	if version < MACE_VERSION:

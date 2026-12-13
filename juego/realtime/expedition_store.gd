@@ -12,6 +12,7 @@ const Fork = preload("res://realtime/route_fork.gd")
 const Zones = preload("res://realtime/route_zones.gd")
 const Kits = preload("res://realtime/potion_kit.gd")
 const Forge = preload("res://realtime/forge.gd")
+const Estilos = preload("res://realtime/estilos.gd")
 const Layout = preload("res://realtime/route_layout.gd")
 const ForestRoom = preload("res://realtime/forest_room.gd")
 const BranchLayout = preload("res://realtime/branch_layout.gd")
@@ -86,7 +87,7 @@ func path() -> String:
 	return REALTIME_PATH
 
 static func fresh() -> Dictionary:
-	var state := {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK, "forge": false, "addons": [], "weapon_addons": [], "slots": 1, "weapon": "sword"}
+	var state := {"schema": 1, "bank": 0, "active_run": {}, "last_result": {}, "botica": false, "potion_kit": Kits.CONCENTRATED, "narrow_streak": MAX_NARROW_STREAK, "forge": false, "addons": [], "weapon_addons": [], "slots": 1, "weapon": "sword", "style": Estilos.BASE}
 	_weapon_defaults(state)
 	return state
 
@@ -113,6 +114,8 @@ func _valid_state(state: Dictionary) -> bool:
 	if not state.get("ice_trial_used", false) is bool or not state.get("weaver_trial_used", false) is bool:
 		return false
 	if not state.get("heavy_hint_seen", false) is bool:
+		return false
+	if not state.get("style", Estilos.BASE) in Estilos.STYLES:
 		return false
 	var run: Variant = state.get("active_run")
 	var result: Variant = state.get("last_result")
@@ -177,6 +180,7 @@ func _decode_state(text: String) -> Dictionary:
 	state["slots"] = int(state.get("slots", 1))
 	_weapon_defaults(state)
 	state["weapon"] = state.get("weapon", "sword")
+	state["style"] = state.get("style", Estilos.BASE)
 	if not state.last_result.is_empty():
 		state.last_result.wood = int(state.last_result.wood)
 		if state.last_result.has("ore"):
@@ -308,11 +312,14 @@ static func _valid_run(run: Dictionary) -> bool:
 		return false
 	if run.has("weapon_addons") and not Forge.valid_addon_list(run.weapon_addons, Forge.MAX_SLOTS):
 		return false
+	var berserker_style: Variant = run.get("berserker_style", false)
+	if not berserker_style is bool or (berserker_style and not run.has("run_progress")):
+		return false
 	var counter_style: Variant = run.get("counter_style", false)
 	if not counter_style is bool or (counter_style and not run.has("run_progress")):
 		return false
 	if run.has("run_progress"):
-		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style, run.get("guardian_style", false), Forge.run_addons(run), str(run.get("weapon", "sword"))):
+		if not run.has("sendero_events") or not _valid_progress(run.run_progress, int(run.layout_seed), combat.defeated, counter_style, run.get("guardian_style", false), Forge.run_addons(run), str(run.get("weapon", "sword")), berserker_style):
 			return false
 	if run.get("grove_cache_found", false) and not combat.defeated.has(expanded_first + Zones.SENDERO_EXTRA_ZONES.size() + 1):
 		return false
@@ -413,7 +420,7 @@ static func _valid_run(run: Dictionary) -> bool:
 			return false
 	return true
 
-static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool, guardian_style: bool = false, addons: Array = [], weapon: String = "sword") -> bool:
+static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[int], counter_style: bool, guardian_style: bool = false, addons: Array = [], weapon: String = "sword", berserker_style: bool = false) -> bool:
 	if not progress is Dictionary or not integer(progress.get("v"), RunProgress.LEGACY_VERSION, RunProgress.VERSION):
 		return false
 	var ice_trial: Variant = progress.get("ice_trial", false)
@@ -428,7 +435,7 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 		return false
 	var previous: Array = []
 	for choice in choices:
-		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial, guardian_style, addons, weapon).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
+		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial, guardian_style, addons, weapon, berserker_style).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
 			return false
 		previous.append(choice)
 	var pending_xp := 0

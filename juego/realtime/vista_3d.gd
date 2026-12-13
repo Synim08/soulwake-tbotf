@@ -54,6 +54,9 @@ var zona_sala := ""  # la zona de la sala montada: si cambia, se pasa la página
 var pasando_pagina := false  # la sala vieja se pliega o la nueva se levanta; las reglas esperan
 var plegando := false
 var caelan: AnimatedSprite3D
+var ira_luz: OmniLight3D  # la ira del Berserker: tiñe el suelo a su alrededor...
+var ira_chispas: GPUParticles3D  # ...y salta en chispas
+var ira_nivel := 0.0
 var cuerpos := {}  # índice de enemigo -> Sprite3D
 var sombras := {}  # índice de enemigo -> sombra de contacto justo bajo su posición en las reglas
 var vivos := {}  # índice de enemigo -> si estaba en pie el cuadro anterior (para ver cuándo cae)
@@ -95,6 +98,7 @@ func _ready() -> void:
 	oido.make_current.call_deferred()
 	Sonido.ambiente(self, "bosque", -24.0)
 	musica = Sonido.capas(self, ["bosque-base", "bosque-pulso", "bosque-combate"], -16.0)
+	_crear_ira()
 	peana_caelan = _peana()
 	arma = ImmediateMesh.new()
 	var m := StandardMaterial3D.new()
@@ -357,6 +361,7 @@ func _mover_libro(k: float) -> void:
 ## Cada cuadro mientras se pasa la página.
 func _avanzar_pagina(delta: float) -> void:
 	pagina_t += minf(delta, PASO_MAXIMO)
+	pagina_piezas = pagina_piezas.filter(func(p: Dictionary) -> bool: return is_instance_valid(p.pieza))  # los terrones de un golpe se borran solos a media página
 	if plegando:
 		for p in pagina_piezas:
 			var x := clampf((pagina_t - p.retraso) / PLEGAR, 0.0, 1.0)
@@ -844,6 +849,43 @@ func plane_point(pantalla: Vector2, altura: float) -> Vector2:
 	return Vector2(punto.x / K + CENTRO.x, punto.z / K + CENTRO.y)
 
 
+## La ira del Berserker (como el Boost de Octopath): el filo lo pone figura_papel.gdshader; aquí, la luz y las chispas.
+func _crear_ira() -> void:
+	ira_luz = OmniLight3D.new()
+	ira_luz.light_color = Color("#ff4a22")
+	add_child(ira_luz)
+	ira_chispas = GPUParticles3D.new()
+	ira_chispas.amount = 36
+	ira_chispas.lifetime = 0.7
+	ira_chispas.emitting = false
+	var q := QuadMesh.new()
+	q.size = Vector2(0.075, 0.075)
+	var mq := StandardMaterial3D.new()
+	mq.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mq.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mq.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA  # sin profundidad: el contorno de tinta no se las come
+	mq.albedo_color = Color(2.4, 0.75, 0.2)
+	q.material = mq
+	ira_chispas.draw_pass_1 = q
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING  # nacen en su contorno y salen por todos los lados
+	pm.emission_ring_axis = Vector3(0, 0, 1)
+	pm.emission_ring_radius = 0.8
+	pm.emission_ring_inner_radius = 0.6
+	pm.emission_ring_height = 0.1
+	pm.radial_velocity_min = 0.5
+	pm.radial_velocity_max = 1.3
+	pm.gravity = Vector3.ZERO
+	var encoge := Curve.new()
+	encoge.add_point(Vector2(0, 1))
+	encoge.add_point(Vector2(1, 0))
+	var curva := CurveTexture.new()
+	curva.curve = encoge
+	pm.scale_curve = curva
+	ira_chispas.process_material = pm
+	add_child(ira_chispas)
+
+
 func _caelan() -> void:
 	var vista: Node2D = arena.caelan_view
 	var origen: AnimatedSprite2D = vista.get_node("AnimatedSprite2D")
@@ -858,10 +900,23 @@ func _caelan() -> void:
 	if caelan.material_override is ShaderMaterial:  # en la maqueta, el parpadeo es el negativo de papel
 		(caelan.material_override as ShaderMaterial).set_shader_parameter("negativo", 1.0 if destello else 0.0)
 	caelan.pixel_size = K * origen.scale.x
-	caelan.position = a_3d(arena.player, CAELAN_CENTRO * K)
+	caelan.position = a_3d(arena.player, (CAELAN_CENTRO + arena.leap_height()) * K)
 	caelan.rotation = Vector3.ZERO
 	peana_caelan.visible = _es_maqueta()
 	peana_caelan.position = a_3d(arena.player, 0.015)
+	# la ira gastada en Espacio arde hasta que acaba el ataque
+	var ira: float = 1.0 if not arena.fury.is_empty() else arena.rage / arena.RAGE_MAX
+	ira_nivel = move_toward(ira_nivel, ira if arena.combat.status == "active" else 0.0, get_process_delta_time() * 2.0)
+	if caelan.material_override is ShaderMaterial:
+		(caelan.material_override as ShaderMaterial).set_shader_parameter("ira", ira_nivel)
+	var late := 1.0 + 0.25 * sin(Time.get_ticks_msec() / 110.0) if ira_nivel >= 1.0 else 1.0  # llena, la luz late
+	ira_luz.visible = ira_nivel > 0.01
+	ira_luz.light_energy = 2.6 * ira_nivel * late
+	ira_luz.omni_range = lerpf(1.2, 3.2, ira_nivel)
+	ira_luz.position = a_3d(arena.player, 0.7)
+	ira_chispas.emitting = ira_nivel > 0.3
+	ira_chispas.amount_ratio = ira_nivel * ira_nivel
+	ira_chispas.position = caelan.position
 	_efectos_de_caelan()
 
 
@@ -1332,15 +1387,17 @@ func _sembrar_terrones() -> void:
 	terrones.clear()
 	var alcance := ola_alcance
 	var material := _papel_material(TIERRA)
-	for fila in 3:
-		var radio := alcance * (0.38 + 0.27 * fila)
-		var cuantos := (4 + fila) * (1 if ola_mitad < PI else 2)
+	var corto := alcance < 50.0  # la lanza: un solo corro de trozos pequeños, que no tape a Caelan
+	var tam := 0.45 if corto else 1.0
+	for fila in ([2] if corto else [0, 1, 2]):
+		var radio: float = alcance * (0.38 + 0.27 * fila)
+		var cuantos: int = (4 + fila) * (1 if ola_mitad < PI else 2)
 		for k in cuantos:
 			var angulo := lerpf(-ola_mitad, ola_mitad, (k + 0.5) / cuantos) + randf_range(-0.12, 0.12)
 			var en := ola_origen + ola_rumbo.rotated(angulo) * radio
 			if arena._path_blocked(ola_origen, en):
 				continue
-			var trozo := _malla(_caja_mesh(Vector3(randf_range(0.28, 0.44), 0.22, randf_range(0.2, 0.32))), material, a_3d(en, -0.2))
+			var trozo := _malla(_caja_mesh(Vector3(randf_range(0.28, 0.44), 0.22, randf_range(0.2, 0.32)) * tam), material, a_3d(en, -0.2))
 			trozo.rotation.y = randf_range(0.0, TAU)
 			terrones.append({"pieza": trozo, "radio": radio, "suelo": _suelo_en(en), "giro": randf_range(-0.6, 0.6), "hecho": false})
 
@@ -1442,7 +1499,7 @@ func _ataques_elementales() -> void:
 		_borron(a_3d(arena.guard_wave.position, 0.2), true, Color("2a1c22"), arena.Upgrade.GUARD_WAVE_RADIUS * 2.0 * K)
 	rayos.clear_surfaces()
 	vertices_arma.clear()
-	var trazos: Array = []  # [desde, hasta, ancho_px, color]: primero todo el contorno de tinta, luego el color encima
+	var trazos: Array = arena.arma.strokes_3d(self)  # [desde, hasta, ancho_px, color]: primero todo el contorno de tinta, luego el color encima
 	for arco in arena.lightning_arcs:  # rayo quebrado: grueso al salir, afilado al llegar
 		var desde: Vector2 = arco.from
 		var hasta: Vector2 = arco.to
@@ -1746,7 +1803,7 @@ func _dibujar_textos() -> void:
 # --- Espada y estela ---
 func _mano(grip: Vector2) -> Vector3:
 	## La mano está sobre el sprite de Caelan (que mira a la cámara: plano XY), un poco por delante.
-	return a_3d(arena.player) + Vector3(grip.x * K, -grip.y * K, 0.06)
+	return a_3d(arena.player) + Vector3(grip.x * K, (arena.leap_height() - grip.y) * K, 0.06)
 
 
 func _en_suelo(direccion: Vector2, largo_px: float) -> Vector3:
@@ -1791,7 +1848,7 @@ func _estela() -> void:
 	## La misma ventana y las mismas muestras que la estela 2D, pero como una pincelada de pincel
 	## seco que barre el filo en horizontal, a la altura de la mano.
 	var paso: int = arena.arma.swing_step()
-	var transcurrido: float = arena.attack_duration - arena.attack_time
+	var transcurrido: float = arena.swing_elapsed()
 	var rumbo: float = arena.attack_direction.angle()
 	var ventana: Dictionary = arena.arma.sword_trail_window(paso, transcurrido)
 	var opacidad := float(ventana.alpha)

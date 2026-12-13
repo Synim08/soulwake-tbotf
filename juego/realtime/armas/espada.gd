@@ -65,6 +65,13 @@ const HEAVY_PREPARATION := 0.225
 const HEAVY_SWEEP_TIME := 0.185
 const HEAVY_VISUAL_RADIUS := 90.0
 
+# Torbellino (Espacio del Berserker): tres vueltas seguidas y un golpe en cada una. La pose dura las tres.
+const SPIN_STEP := 5
+const SPIN_TURNS := 3
+const SPIN_DURATION := 0.90
+const SPIN_PREPARATION := 0.06
+const SPIN_SWEEP_TIME := 0.72
+
 var light_combo_step := 0 # 0: sin combo, 1: primer ligero, 2: segundo ligero, 3: remate
 var heavy_combo_step := 0 # 0: sin pesado, 1: primer pesado, 2: segundo pesado
 var combo_queued := false # solo se permite encadenar una vez
@@ -130,6 +137,13 @@ func chain() -> bool:
 ## Mejoras de expedición que solo tienen sentido con esta arma: no se ofrecen con las demás.
 static func own_upgrades() -> Array:
 	return [Upgrade.BREAKING_CUT, Upgrade.IMPULSE, Upgrade.GALE_CUT, Upgrade.CUT_AND_PARRY]  # dependen del combo
+
+
+## El ataque de Espacio del Berserker: ritmo, pose («step»), paso de Caelan y lo que pega, con las claves de strike().
+func fury() -> Dictionary:
+	return {"name": "Torbellino", "swings": SPIN_TURNS, "duration": SPIN_DURATION / SPIN_TURNS, "impact": 0.15, "step": SPIN_STEP, "pace": 1.0,
+		"reach": 96.0, "aim": -1.0, "damage": 16, "push": 60.0, "stun": arena.HEAVY_STUN, "quick": true,
+		"fire": false, "burns": 1, "slam": false, "whirl": false}
 
 
 ## Lo que pega este golpe: alcance, cono (aim), daño base y lo propio del arma.
@@ -347,6 +361,8 @@ func _light_sprite_row_offset(pose: Dictionary, facing: Vector2, row: int) -> Ve
 
 ## Número de golpe para poses, estela y vista: 1, 2, 3 ligeros; 0 primer pesado; 4 segundo pesado.
 func swing_step() -> int:
+	if not arena.fury.is_empty():
+		return arena.fury.step
 	if arena.attack_heavy:
 		return 4 if heavy_combo_step == 2 else 0
 	return maxi(1, light_combo_step)
@@ -359,7 +375,7 @@ func finisher_pending() -> bool:
 	return light_combo_step == 2 and first_light_connected and not arena.attack_resolved
 
 func _swing_action(step: int) -> String:
-	if step == 0 or step == 4:
+	if step in [0, 4, SPIN_STEP]:
 		return "heavy"
 	return "light_second" if step == 2 else "light_first"
 
@@ -369,23 +385,27 @@ func _swing_duration(step: int) -> float:
 		2: return COMBO_SECOND_DURATION
 		3: return FINISHER_DURATION
 		4: return HEAVY_SECOND_DURATION
+		SPIN_STEP: return SPIN_DURATION
 	return 0.28
 
 func _swing_pose(step: int, elapsed: float) -> Dictionary:
 	if step == 0 or step == 4:
 		return _heavy_swing_pose(elapsed, step == 4)
+	if step == SPIN_STEP:
+		return {"blade_offset": TAU * SPIN_TURNS * clampf((elapsed - SPIN_PREPARATION) / SPIN_SWEEP_TIME, 0.0, 1.0), "extension": 1.0}
 	return _light_swing_pose(elapsed, step)
 
 func _blade_length(step: int, extension: float) -> float:
-	var full_length := 41.0 if step == 0 or step == 4 else (40.0 if step == 3 else (34.0 if step == 2 else 30.0))
+	var full_length := 41.0 if step in [0, 4, SPIN_STEP] else (40.0 if step == 3 else (34.0 if step == 2 else 30.0))
 	return lerpf(19.0, full_length, extension)
 
 ## El arma en un instante del golpe: mano (desplazamiento sobre el sprite), dirección del filo
 ## en el plano del suelo y largo. La usan la estela 2D y la vista 3D.
 func sword_sample(step: int, facing: float, sample_time: float) -> Dictionary:
 	var pose: Dictionary = _swing_pose(step, sample_time)
+	var body := facing + (float(pose.blade_offset) if step == SPIN_STEP else 0.0)  # en el giro, el cuerpo va con la hoja
 	return {
-		"grip": CaelanVisual.grip_offset(_swing_action(step), Vector2.from_angle(facing), sample_time / _swing_duration(step)),
+		"grip": CaelanVisual.grip_offset(_swing_action(step), Vector2.from_angle(body), sample_time / _swing_duration(step)),
 		"direction": Vector2.from_angle(facing + float(pose.blade_offset)),
 		"length": _blade_length(step, float(pose.extension)),
 	}
@@ -396,7 +416,7 @@ func _trail_point(origin: Vector2, facing: float, sample_time: float, step: int,
 
 ## Tramo visible de la estela (inicio, cabeza, opacidad) y su grosor.
 func sword_trail_window(step: int, elapsed: float) -> Dictionary:
-	var heavy: bool = step == 0 or step == 4
+	var heavy: bool = step in [0, 4, SPIN_STEP]
 	var second: bool = step == 2 or step == 3
 	var preparation: float = HEAVY_PREPARATION if heavy else (LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION)
 	var swing_time: float = HEAVY_SWEEP_TIME if heavy else (LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME)
@@ -407,6 +427,9 @@ func sword_trail_window(step: int, elapsed: float) -> Dictionary:
 		4:
 			preparation = HEAVY_SECOND_PREPARATION
 			swing_time = HEAVY_SECOND_SWEEP_TIME
+		SPIN_STEP:
+			preparation = SPIN_PREPARATION
+			swing_time = SPIN_SWEEP_TIME
 	var history: float = TRAIL_HEAVY_HISTORY if heavy else (TRAIL_SECOND_HISTORY if second else TRAIL_FIRST_HISTORY)
 	var fade: float = TRAIL_HEAVY_FADE if heavy else (TRAIL_SECOND_FADE if second else TRAIL_FIRST_FADE)
 	var state: Dictionary = _trail_window(elapsed, preparation, swing_time, history, fade)
