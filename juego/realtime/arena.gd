@@ -5372,6 +5372,10 @@ func _update_caelan_visual() -> void:
 	elif combat.is_drinking():
 		action = "drink"
 		progress = 1.0 - combat.drink_time / combat.drink_duration
+	elif arma.busy():  # el mazo cargando: en alto, en la pose de preparación del pesado
+		action = arma._swing_action(0)
+		facing = aim
+		progress = arma.HEAVY_PREPARATION / arma._swing_duration(0)
 	elif attack_time > 0.0:
 		action = arma._swing_action(arma.swing_step())
 		facing = caelan_view.sword_direction if arma.swing_step() == arma.SPIN_STEP else attack_direction

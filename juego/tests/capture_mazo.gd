@@ -1,6 +1,6 @@
 extends SceneTree
-## El mazo en la vista 3D: carga completa y golpe, y el límite con el golpe automático.
-## Uso (con ventana, no headless): Godot --path juego --script res://tests/capture_mazo.gd
+## El mazo a dos manos en la vista 3D: mazazo, barrido y pesado cargado, a la derecha y de frente, en tiras de 5 × 4.
+## Uso (con ventana, no headless): Godot --path juego -s res://tests/capture_mazo.gd
 
 const Campaign = preload("res://realtime/campaign.tscn")
 const Store = preload("res://realtime/expedition_store.gd")
@@ -9,53 +9,46 @@ class ScratchStore extends Store:
 	func path() -> String:
 		return "user://soulwake_mazo_capture_%d.json" % OS.get_process_id()
 
-var store := ScratchStore.new()
-var campaign
-
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 
 func _run() -> void:
-	var seeded := Store.fresh()
-	seeded.forge = true
-	seeded.mace = true
-	seeded.weapon = "mace"
-	store.write(seeded)
-	campaign = Campaign.instantiate()
-	campaign.store = store
+	var campaign = Campaign.instantiate()
+	campaign.store = ScratchStore.new()
 	root.add_child(campaign)
+	campaign.select_style("guardian")
 	campaign.layout_rng.seed = 23047
 	campaign.depart()
 	var route = campaign.route
 	var salida := ProjectSettings.globalize_path("res://../capturas/efectos/")
-	route.zone = route.Zones.FOREST
-	route._configure_zone()
-	route.combat.invulnerable = 999.0  # solo para la captura
-	route.player = Vector2(420, 360)
-	route.aim = Vector2(1, -0.35).normalized()
-	await create_timer(1.2).timeout
-	# Carga completa y soltar.
-	route.combat.stamina = route.combat.STAMINA_MAX
-	Input.action_press("heavy")
-	route.arma._begin_mace_charge()
-	create_timer(0.85).timeout.connect(func() -> void: Input.action_release("heavy"))
-	await _secuencia(salida + "mazo-carga.png", 4)
-	await create_timer(0.6).timeout
-	# Sin soltar: tiembla en el límite y el golpe sale solo.
-	route.combat.stamina = route.combat.STAMINA_MAX
-	Input.action_press("heavy")
-	route.arma._begin_mace_charge()
-	await create_timer(1.1).timeout
-	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(salida + "mazo-limite-foto.png")
-	await _secuencia(salida + "mazo-limite.png", 2)
-	Input.action_release("heavy")
-	print("capturas en ", salida)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(store.path()))
+	await create_timer(0.5).timeout
+	route.pad_aim = true
+	route.weapon = "mace"
+	for lado: Vector2 in [Vector2.RIGHT, Vector2.DOWN]:
+		var nombre := "derecha" if lado == Vector2.RIGHT else "frente"
+		route.player = Vector2(420, 380)
+		route.aim = lado
+		for index in route.enemies.size():
+			route.enemies[index].hp = 300
+			route._stun_enemy(index, 60.0)
+			route.enemies[index].position = route.player + lado * 75.0 if index == 0 else Vector2(80 + 40 * index, 80)
+		route.combat.hp = route.combat.max_hp()
+		await create_timer(0.6).timeout
+		route.combat.stamina = route.combat.STAMINA_MAX
+		route._start_attack(false)
+		await _secuencia(salida + "mazo-mazazo-%s.png" % nombre, 3)
+		route.combat.stamina = route.combat.STAMINA_MAX
+		route._start_attack(false, true)
+		await _secuencia(salida + "mazo-barrido-%s.png" % nombre, 3)
+		route.combat.stamina = route.combat.STAMINA_MAX
+		route.attack_charge = 1.0
+		route._start_attack(true, false, false, true)
+		await _secuencia(salida + "mazo-pesado-%s.png" % nombre, 3)
+		await create_timer(0.4).timeout
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(campaign.store.path()))
 	quit()
-
 
 ## 20 fotos, una cada `paso` cuadros dibujados, en una tira de 5 × 4.
 func _secuencia(ruta: String, paso: int) -> void:
@@ -64,7 +57,7 @@ func _secuencia(ruta: String, paso: int) -> void:
 		await RenderingServer.frame_post_draw
 		if cuadro % paso == 0:
 			var foto := root.get_texture().get_image()
-			foto.resize(foto.get_width() / 3, foto.get_height() / 3)
+			foto = foto.get_region(Rect2i(foto.get_width() * 3 / 8, foto.get_height() * 3 / 10, foto.get_width() / 4, foto.get_height() / 3))
 			fotos.append(foto)
 	var w := fotos[0].get_width()
 	var h := fotos[0].get_height()

@@ -1862,6 +1862,11 @@ func _test_mace_lights(arena) -> void:
 	check(is_equal_approx(before - arena.combat.stamina, 25.0 * Mazo.MACE_STAMINA_RATIO), "Mazo: el ligero cuesta más estamina")
 	var m = arena.arma
 	check(m._swing_duration(1) == Mazo.MACE_LIGHT_FIRST_DURATION and m._swing_duration(2) == Mazo.MACE_LIGHT_SECOND_DURATION, "Mazo: la pose dura lo que el golpe")
+	check(m._swing_action(1) == "mace_slam" and m._swing_action(2) == "mace_sweep" and m._swing_action(0) == "mace_heavy", "Mazo: animaciones propias")
+	var Grips = preload("res://realtime/caelan_simple_grips.gd")
+	check(m.CaelanVisual.FRAME_STARTS.has_all(["mace_slam", "mace_sweep", "mace_heavy"]) and Grips.FRAMES.has_all([&"mace_slam_right", &"mace_sweep_front", &"mace_heavy_back", &"mace_slam_left"]), "Mazo: el atlas tiene las poses a dos manos")
+	for accion in ["mace_slam", "mace_sweep", "mace_heavy"]:
+		check(arena.caelan_view.sprite.sprite_frames.get_frame_count(StringName(accion + "_right")) == m.CaelanVisual.FRAME_STARTS[accion].size(), "Mazo: %s tiene un cuadro por tramo" % accion)
 	check(m._swing_pose(1, Mazo.MACE_LIGHT_FIRST_IMPACT - Mazo.MACE_SLAM_FALL).lift > 0.9 and m._swing_pose(1, Mazo.MACE_LIGHT_FIRST_IMPACT).lift < 0.1, "Mazo: arriba antes de caer, abajo en el impacto")
 	check(m._swing_pose(0, m.HEAVY_PREPARATION).lift > 0.9 and m._swing_pose(0, arena.HEAVY_IMPACT_TIME).lift < 0.1, "Mazo: el pesado cae desde arriba")
 	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
@@ -2743,6 +2748,8 @@ func _test_mace_charge(arena) -> void:
 	arena._physics_process(0.05)
 	check(not arena.guarding, "Mazo: no se bloquea mientras carga")
 	check(absf(arena.player.distance_to(start) - arena.PLAYER_SPEED * Mazo.MACE_CHARGE_PACE * 0.05) < 0.5, "Mazo: mientras carga se anda despacio")
+	arena._update_caelan_visual()
+	check(String(arena.caelan_view.sprite.animation).begins_with("mace_heavy") and arena.caelan_view.sprite.frame == 2, "Mazo: mientras carga, Caelan lo sostiene en alto")
 	Input.action_release("guard")
 	Input.action_release("move_down")
 	# Romper la guardia o perder cancela sin golpe ni devolución.

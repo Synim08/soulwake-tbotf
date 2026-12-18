@@ -103,6 +103,18 @@ func timing(heavy: bool, second: bool, follow_up: bool) -> Array:
 	return [MACE_LIGHT_SECOND_DURATION, MACE_LIGHT_SECOND_IMPACT] if second else [MACE_LIGHT_FIRST_DURATION, MACE_LIGHT_FIRST_IMPACT]
 
 
+func _swing_action(step: int) -> String:
+	match step:
+		0: return "mace_heavy"
+		1: return "mace_slam"
+		2: return "mace_sweep"
+	return super(step)
+
+
+func _blade_length(_step: int, extension: float) -> float:
+	return lerpf(19.0, 41.0, extension)  # el mango largo no se encoge en los ligeros
+
+
 func _swing_duration(step: int) -> float:
 	match step:
 		1: return MACE_LIGHT_FIRST_DURATION
@@ -276,17 +288,19 @@ func draw_ground(_lienzo: Node2D) -> void:
 	_draw_mace_reach()
 
 
-## Mango de madera y una cabeza gorda que brilla con la carga y tiembla en el límite.
+## Mango largo a dos manos y una cabeza gorda que brilla con la carga y tiembla en el límite.
+## En el mazazo y el pesado la cabeza sube (lift) por encima de Caelan y cae de frente.
 func draw_3d(vista, mano: Vector3, dir: Vector2, view: Node2D) -> void:
-	var largo := float(view.sword_length) * 0.7
+	var largo := float(view.sword_length) * MACE_LENGTH_RATIO
 	var carga: float = mace_charge() if mace_charging else mace_stored_charge
 	var limite := clampf((mace_charge_time - MACE_CHARGE_FULL) / MACE_CHARGE_HOLD, 0.0, 1.0) if mace_charging else 0.0
+	var lift := 1.0 if mace_charging else (float(_swing_pose(swing_step(), arena.swing_elapsed()).get("lift", 0.0)) if arena.attack_time > 0.0 else 0.0)
 	var t := Time.get_ticks_msec() / 1000.0
 	var temblor: Vector3 = Vector3(sin(t * 91.0), 0.0, cos(t * 77.0)) * limite * 3.0 * vista.K
-	var punta: Vector3 = mano + vista._en_suelo(dir, largo) + temblor
+	var punta: Vector3 = mano + vista._en_suelo(dir, largo * (1.0 - lift)) + Vector3.UP * largo * lift * vista.K + temblor
 	vista._cinta(mano, punta, 4.0, Color("43302a"))
 	var lado: Vector3 = vista._en_suelo(dir.orthogonal(), 8.0)
-	var cabeza: Vector3 = punta - vista._en_suelo(dir, 4.0)
+	var cabeza: Vector3 = punta.lerp(mano, 4.0 / maxf(largo, 1.0))
 	vista._cinta(cabeza - lado, cabeza + lado, 15.0, Color("281820"))  # borde de tinta
 	vista._cinta(cabeza - lado * 0.8, cabeza + lado * 0.8, 10.0, Color("6a5a52").lerp(Color("f3e6c4") * Color(1.6, 1.6, 1.6), carga))
 
