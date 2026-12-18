@@ -557,10 +557,6 @@ func _swing_action(step: int) -> String:
 		return "heavy"
 	return "light_second" if step == 2 else "light_first"
 
-## Segundos de la pose que toca dibujar `elapsed` segundos después de empezar el golpe.
-func pose_time(_step: int, elapsed: float) -> float:
-	return elapsed
-
 func _swing_duration(step: int) -> float:
 	match step:
 		0: return 0.69

@@ -1980,7 +1980,7 @@ func swing_progress() -> float:
 
 ## Segundos de la pose que toca dibujar: los golpes de ira van a otro ritmo que la pose que usan.
 func swing_elapsed() -> float:
-	return arma.pose_time(arma.swing_step(), clampf(attack_duration - attack_time, 0.0, attack_duration)) if fury.is_empty() else swing_progress() * arma._swing_duration(fury.step)
+	return clampf(attack_duration - attack_time, 0.0, attack_duration) if fury.is_empty() else swing_progress() * arma._swing_duration(fury.step)
 
 
 ## En el aire: entre que salta y que cae el golpe. Altura en píxeles.
@@ -5355,7 +5355,7 @@ func _update_caelan_visual() -> void:
 	elif attack_time > 0.0:
 		action = arma._swing_action(arma.swing_step())
 		facing = caelan_view.sword_direction if arma.swing_step() == arma.SPIN_STEP else attack_direction
-		progress = swing_progress() if not fury.is_empty() else swing_elapsed() / arma.pose_time(arma.swing_step(), attack_duration)
+		progress = swing_progress()
 	elif pulse_time > 0.0:
 		action = "pulse"
 		facing = pulse_direction

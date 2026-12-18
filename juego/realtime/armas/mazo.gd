@@ -8,14 +8,19 @@ const Forge = preload("res://realtime/forge.gd")
 
 const CRASH_MARGIN := 14.0 # Choque: mira un poco más allá de donde llega el empujón
 const CRASH_BOUNCE := 10.0 # Choque: el empujado rebota hacia atrás
-const MACE_LIGHT_FIRST_DAMAGE := 16
+const MACE_LIGHT_FIRST_DAMAGE := 22  # antes 16: el mazazo tarda más y aplasta
 const MACE_LIGHT_SECOND_DAMAGE := 20
 const MACE_LIGHT_AIM_THRESHOLD := 0.30 # ≈ ±72°
-const MACE_LIGHT_REACH := 86.0
-const MACE_PUSH_FIRST := 22.0
+const MACE_SLAM_REACH := 105.0  # mango largo a dos manos (antes 86 los dos ligeros)
+const MACE_SLAM_AIM := 0.80  # ≈ ±37°: el mazazo cae de frente
+const MACE_SWEEP_REACH := 95.0
+const MACE_SLAM_LIGHT_STUN := 0.25  # el mazazo no empuja: aplasta
+const MACE_SLAM_STEP := 10.0  # avanza al caer
+const MACE_SLAM_FALL := 0.12  # lo que tarda en caer la cabeza desde arriba hasta el impacto
+const MACE_LENGTH_RATIO := 1.1
 const MACE_PUSH_SECOND := 48.0
-const MACE_LIGHT_FIRST_DURATION := 0.60  # 30 % más lentos que la primera prueba (0.42 y 0.48)
-const MACE_LIGHT_FIRST_IMPACT := 0.24
+const MACE_LIGHT_FIRST_DURATION := 0.75  # mazazo: casi todo es levantarlo (antes 0.60 y 0.24)
+const MACE_LIGHT_FIRST_IMPACT := 0.40
 const MACE_LIGHT_SECOND_DURATION := 0.69
 const MACE_LIGHT_SECOND_IMPACT := 0.29
 const MACE_STAMINA_RATIO := 1.35
@@ -65,6 +70,10 @@ func fury() -> Dictionary:
 
 func step(delta: float) -> void:
 	_mace_charge_step(delta)
+	if arena.fury.is_empty() and not arena.attack_heavy and light_combo_step == 1 and arena.attack_time > 0.0 and not arena.attack_resolved:
+		var elapsed: float = arena.attack_duration - arena.attack_time
+		var falling := clampf(minf(elapsed + delta, arena.attack_impact) - maxf(elapsed, arena.attack_impact - MACE_SLAM_FALL), 0.0, delta)
+		arena.player = arena._slide(arena.player, arena.attack_direction * MACE_SLAM_STEP * falling / MACE_SLAM_FALL, arena.PLAYER_RADIUS)
 	if not arena.fury.is_empty() and not arena.attack_resolved:
 		var left: float = arena.attack_impact - (arena.attack_duration - arena.attack_time)
 		var dt := clampf(left, 0.0, delta)
@@ -92,22 +101,56 @@ func timing(heavy: bool, second: bool, follow_up: bool) -> Array:
 	return [MACE_LIGHT_SECOND_DURATION, MACE_LIGHT_SECOND_IMPACT] if second else [MACE_LIGHT_FIRST_DURATION, MACE_LIGHT_FIRST_IMPACT]
 
 
-## Los ligeros reusan la pose de la espada, más corta: anticipación larga, barrido a su velocidad
-## con el impacto de la pose donde cae el daño, y recuperación estirada.
-func pose_time(step: int, elapsed: float) -> float:
-	if step != 1 and step != 2:
-		return elapsed
-	var second := step == 2
-	var mace: Array = timing(false, second, false)
-	var sword_total: float = COMBO_SECOND_DURATION if second else 0.28
-	var prep: float = LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION
-	var sweep_end: float = prep + (LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME)
-	var shift: float = float(mace[1]) - super.timing(false, second, false)[1]
-	if elapsed < prep + shift:
-		return elapsed * prep / (prep + shift)
-	if elapsed < sweep_end + shift:
-		return elapsed - shift
-	return minf(sword_total, sweep_end + (elapsed - sweep_end - shift) * (sword_total - sweep_end) / (float(mace[0]) - sweep_end - shift))
+func _swing_duration(step: int) -> float:
+	match step:
+		1: return MACE_LIGHT_FIRST_DURATION
+		2: return MACE_LIGHT_SECOND_DURATION
+	return super(step)
+
+
+## Mazazo y pesado: la cabeza sube (lift 1 = en vertical) y cae de frente en el impacto.
+## Barrido: el de vuelta de la espada, con su impacto donde cae el daño del mazo.
+func _swing_pose(step: int, elapsed: float) -> Dictionary:
+	if step == 2:
+		var pose: Dictionary = super(2, _sweep_time(elapsed))
+		pose.lift = 0.0
+		return pose
+	if step != 1 and step != 0:
+		return super(step, elapsed)
+	var impact: float = MACE_LIGHT_FIRST_IMPACT if step == 1 else arena.HEAVY_IMPACT_TIME
+	var top: float = impact - MACE_SLAM_FALL if step == 1 else HEAVY_PREPARATION
+	var lift: float
+	if elapsed < top:
+		lift = arena._light_ease(elapsed / top)
+	else:
+		lift = 1.0 - clampf((elapsed - top) / (impact - top), 0.0, 1.0)
+		lift = lift * lift  # cae acelerando
+	return {"blade_offset": 0.0, "extension": 1.0 if elapsed >= impact else 1.0 - lift * 0.4, "lift": lift}
+
+
+## Tiempo de la pose de la espada para `elapsed` segundos del barrido del mazo, con el impacto alineado.
+func _sweep_time(elapsed: float) -> float:
+	if elapsed <= MACE_LIGHT_SECOND_IMPACT:
+		return elapsed * COMBO_SECOND_IMPACT / MACE_LIGHT_SECOND_IMPACT
+	return COMBO_SECOND_IMPACT + (elapsed - MACE_LIGHT_SECOND_IMPACT) * (COMBO_SECOND_DURATION - COMBO_SECOND_IMPACT) / (MACE_LIGHT_SECOND_DURATION - MACE_LIGHT_SECOND_IMPACT)
+
+
+func _sweep_back(sword_time: float) -> float:
+	if sword_time <= COMBO_SECOND_IMPACT:
+		return sword_time * MACE_LIGHT_SECOND_IMPACT / COMBO_SECOND_IMPACT
+	return MACE_LIGHT_SECOND_IMPACT + (sword_time - COMBO_SECOND_IMPACT) * (MACE_LIGHT_SECOND_DURATION - MACE_LIGHT_SECOND_IMPACT) / (COMBO_SECOND_DURATION - COMBO_SECOND_IMPACT)
+
+
+## El mazazo y el pesado dejan onda, no estela; el barrido, la del barrido de vuelta.
+func sword_trail_window(step: int, elapsed: float) -> Dictionary:
+	if step == 0 or step == 1:
+		return {"start": 0.0, "end": 0.0, "alpha": 0.0, "thick": 0.0}
+	if step != 2:
+		return super(step, elapsed)
+	var window: Dictionary = super(2, _sweep_time(elapsed))
+	window.start = _sweep_back(window.start)
+	window.end = _sweep_back(window.end)
+	return window
 
 
 func stamina_ratio() -> float:
@@ -126,8 +169,11 @@ func strike(heavy_effects: bool) -> Dictionary:
 	var golpe := super(heavy_effects)
 	golpe.fire = false  # Fuego en el mazo: solo la carga completa
 	if not arena.attack_heavy:
-		golpe.reach = MACE_LIGHT_REACH
-		golpe.aim = MACE_LIGHT_AIM_THRESHOLD
+		var slam := light_combo_step == 1
+		golpe.reach = MACE_SLAM_REACH if slam else MACE_SWEEP_REACH
+		golpe.aim = MACE_SLAM_AIM if slam else MACE_LIGHT_AIM_THRESHOLD
+		if slam:  # la onda pequeña donde cae la cabeza; solo se ve
+			arena.mace_wave = {"position": arena.player + arena.attack_direction * MACE_SLAM_REACH * 0.8, "radius": 30.0}
 		if not heavy_effects:
 			golpe.damage = MACE_LIGHT_SECOND_DAMAGE if light_combo_step == 2 else MACE_LIGHT_FIRST_DAMAGE
 		return golpe
@@ -156,8 +202,11 @@ func knockback(index: int, heavy_effects: bool, defeated_now: Array[int]) -> voi
 	if heavy_effects:
 		super(index, heavy_effects, defeated_now)
 		return
-	var push: float = MACE_PUSH_SECOND * (2.0 if arena.weapon_addons.has("wind") else 1.0) if light_combo_step == 2 else MACE_PUSH_FIRST
-	_mace_push(index, arena.player, push, defeated_now)
+	if light_combo_step == 1:  # el mazazo aplasta: no empuja y aturde, salvo a élites y jefes
+		if not arena._elite_or_boss(index) and arena.enemies[index].hp > 0:
+			arena._stun_enemy(index, MACE_SLAM_LIGHT_STUN)
+		return
+	_mace_push(index, arena.player, MACE_PUSH_SECOND * (2.0 if arena.weapon_addons.has("wind") else 1.0), defeated_now)
 
 
 func after_hits() -> void:
