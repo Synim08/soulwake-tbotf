@@ -1007,6 +1007,7 @@ func run() -> void:
 	_test_essences(arena)
 	_test_sword_combo(arena)
 	_test_mace_lights(arena)
+	_test_mace_weight(arena)
 	_test_mace_charge(arena)
 	_test_mace_upgrades(arena)
 	_test_weapon_switch(arena)
@@ -1829,6 +1830,29 @@ func _combo_setup(arena) -> Dictionary:
 	foe.position = Vector2(295, 410)
 	foe.hp = 200
 	return foe
+
+## Peso del mazo: pausa más larga y sacudida, solo cuando conecta.
+func _test_mace_weight(arena) -> void:
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	arena._start_attack(false)
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+	check(is_equal_approx(arena.hitstop_remaining, Mazo.MACE_HITSTOP_LIGHT) and arena.shake_time > 0.0 and arena.shake_pixels == 3.0, "Mazo: el ligero que conecta pausa más y sacude")
+	arena.restart()
+	check(arena.shake_time == 0.0 and arena.shake_pixels == 0.0, "Reiniciar quita la sacudida")
+	foe = _combo_setup(arena)
+	arena.weapon = "mace"
+	foe.position = Vector2(900, 100)
+	arena._start_attack(false)
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+	check(arena.hitstop_remaining == 0.0 and arena.shake_time == 0.0, "Mazo: el mazazo que falla no pausa ni sacude")
+	foe = _mace_slam(arena, Mazo.MACE_CHARGE_FULL)
+	check(is_equal_approx(arena.hitstop_remaining, Mazo.MACE_HITSTOP_HEAVY) and arena.shake_pixels == 6.0, "Mazo: el pesado cargado pausa más y sacude más")
+	foe = _combo_setup(arena)
+	arena.weapon = "sword"
+	arena._start_attack(false)
+	arena._advance_attack(0.095)
+	check(is_equal_approx(arena.hitstop_remaining, arena.HITSTOP_LIGHT) and arena.shake_time == 0.0, "Espada: el ligero conserva su pausa y no sacude")
 
 func _test_mace_lights(arena) -> void:
 	var foe := _combo_setup(arena)

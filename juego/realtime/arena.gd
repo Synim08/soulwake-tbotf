@@ -433,6 +433,9 @@ var riposte_target := -1
 var attack_resolved := false
 var attack_charge := 0.0 # 0-1: con cuánta carga sale el pesado del mazo en curso
 var hitstop_remaining := 0.0
+var shake_time := 0.0  # sacudida de pantalla (la aplica vista_3d.gd)
+var shake_total := 0.0
+var shake_pixels := 0.0
 var ground_labels: Array[Dictionary] = []  # rótulos de suelo que la vista 3D escribe en pantalla
 var impact_sparks: Array[Dictionary] = []
 var pending_attack := ""
@@ -690,6 +693,7 @@ func _reset_positions() -> void:
 	arma.heavy_queued = false
 	arma.combo_queued = false
 	hitstop_remaining = 0.0
+	_clear_shake()
 	impact_sparks.clear()
 	projectiles.clear()
 	pending_attack = ""
@@ -1401,6 +1405,7 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	pulse_time = 0.0
 	_clear_parry()
 	hitstop_remaining = 0.0
+	_clear_shake()
 	lookout_fall_phase = ""
 	lookout_fall_time = 0.0
 	floating_text.clear()
@@ -2077,6 +2082,7 @@ func _physics_process(delta: float) -> void:
 	if paused or upgrade_pending() or spring_open or altar_open:
 		arma.cancel(true)
 		return
+	shake_time = maxf(0.0, shake_time - delta)  # también corre durante la pausa
 	# Hitstop real: la pausa de 45-60 ms no avanza ataques, IA ni movimiento.
 	if hitstop_remaining > 0.0:
 		hitstop_remaining = maxf(0.0, hitstop_remaining - delta)
@@ -2895,7 +2901,7 @@ func _resolve_attack() -> void:
 			"heavy_interrupt": interrupted,
 			"tip": tip_hit,
 		})
-		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_HEAVY if heavy_effects and not golpe.get("quick", false) else HITSTOP_LIGHT)
+		hitstop_remaining = maxf(hitstop_remaining, arma.impact_feel(heavy_effects, golpe))
 		_alert_enemy(index, exploration)
 		if exploration:
 			quiet_time = 0.0
@@ -3574,6 +3580,20 @@ func _crosses_rect(from: Vector2, to: Vector2, area: Rect2) -> bool:
 			if start >= end:
 				return false
 	return true
+
+## Sacude la pantalla `pixels` durante `seconds`; si ya sacudía más fuerte, se queda la más fuerte.
+func shake(pixels: float, seconds: float) -> void:
+	if shake_time > 0.0 and shake_pixels * shake_time / shake_total >= pixels:
+		return
+	shake_pixels = pixels
+	shake_time = seconds
+	shake_total = seconds
+
+
+func _clear_shake() -> void:
+	shake_time = 0.0
+	shake_total = 0.0
+	shake_pixels = 0.0
 
 func _slide(from: Vector2, motion: Vector2, radius: float) -> Vector2:
 	var bounds := FIELD.grow(-radius)

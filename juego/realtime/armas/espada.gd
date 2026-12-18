@@ -557,6 +557,10 @@ func _swing_action(step: int) -> String:
 		return "heavy"
 	return "light_second" if step == 2 else "light_first"
 
+## La pausa al conectar. El mazo además sacude la pantalla.
+func impact_feel(heavy_effects: bool, golpe: Dictionary) -> float:
+	return arena.HITSTOP_HEAVY if heavy_effects and not golpe.get("quick", false) else arena.HITSTOP_LIGHT
+
 func _swing_duration(step: int) -> float:
 	match step:
 		0: return 0.69

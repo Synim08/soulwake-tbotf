@@ -18,6 +18,8 @@ const MACE_SLAM_LIGHT_STUN := 0.25  # el mazazo no empuja: aplasta
 const MACE_SLAM_STEP := 10.0  # avanza al caer
 const MACE_SLAM_FALL := 0.12  # lo que tarda en caer la cabeza desde arriba hasta el impacto
 const MACE_LENGTH_RATIO := 1.1
+const MACE_HITSTOP_LIGHT := 0.08  # el mazo pesa: pausa más larga que la espada (45 y 60 ms)
+const MACE_HITSTOP_HEAVY := 0.10
 const MACE_PUSH_SECOND := 48.0
 const MACE_LIGHT_FIRST_DURATION := 0.75  # mazazo: casi todo es levantarlo (antes 0.60 y 0.24)
 const MACE_LIGHT_FIRST_IMPACT := 0.40
@@ -151,6 +153,14 @@ func sword_trail_window(step: int, elapsed: float) -> Dictionary:
 	window.start = _sweep_back(window.start)
 	window.end = _sweep_back(window.end)
 	return window
+
+
+func impact_feel(heavy_effects: bool, golpe: Dictionary) -> float:
+	if not arena.attack_heavy or not arena.fury.is_empty():
+		arena.shake(3.0, 0.12)
+		return MACE_HITSTOP_HEAVY if heavy_effects and not golpe.get("quick", false) else MACE_HITSTOP_LIGHT
+	arena.shake(lerpf(3.0, 6.0, arena.attack_charge), 0.2)
+	return MACE_HITSTOP_HEAVY
 
 
 func stamina_ratio() -> float:
