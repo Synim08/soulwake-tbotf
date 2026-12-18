@@ -754,7 +754,7 @@ func _test_altar() -> void:
 	route.combat.stamina = 10
 	route._apply_enemy_hit(route.player + Vector2.RIGHT, Vector2.RIGHT, 1, 28)
 	_check(not route.combat.pact_charged, "Una guardia rota no carga Represalia")
-	route.combat.tick(1.0)
+	route.combat.tick(route.Combat.GUARD_BREAK_TIME + 0.05)
 	route.combat.stamina = 100
 	route.guarding = true
 	route._apply_enemy_hit(route.player + Vector2.RIGHT, Vector2.RIGHT, 1, 28)

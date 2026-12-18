@@ -20,13 +20,15 @@ const BranchLayout = preload("res://realtime/branch_layout.gd")
 const EntryLayout = preload("res://realtime/entry_layout.gd")
 const SenderoEvents = preload("res://realtime/sendero_events.gd")
 const RunProgress = preload("res://realtime/run_progress.gd")
+const Slots = preload("res://realtime/run_slots.gd")
 const Forge = preload("res://realtime/forge.gd")
 const Vista3D = preload("res://realtime/vista_3d.gd")
 const WET_DURATION := 4.0
-const ICE_FREEZE_DURATION := 1.0
+const ICE_FREEZE_DURATION := 2.0
 const ICE_SLOW_DURATION := 2.0
 const ICE_SLOW_MULTIPLIER := 0.55
 const ICE_REAPPLY_DELAY := 3.0
+const ICE_REFREEZE_DELAY := 4.0 # tras congelar: deja 2 s libres entre hielo y hielo
 const ICE_SHATTER_DAMAGE_MULTIPLIER := 1.30
 const WET_RESISTANCE_REDUCTION := 10
 const FOREST_SPITTER_FIRE_RESISTANCE := 30
@@ -90,12 +92,13 @@ const SAP_BUD_ALERT_RANGE := 145.0 * DETECTION_RANGE_MULTIPLIER
 const SAP_BUD_SPEED := 170.0
 const SAP_BUD_FLEE_DURATION := 1.65
 const SAP_BUD_REST_DURATION := 1.45
-const FRIENDLY_SPIT_STUN := 0.46
 const GALE_REACH := 124.0
 const LIGHTNING_JUMP_REACH := 88.0
 const LIGHTNING_TARGET_LIMIT := 4
 const ELEMENT_FLASH_TIME := 0.24
 const FIRE_BLAST_RADIUS := 64.0
+const EMBER_SPREAD_RADIUS := 100.0 # la explosión con Brasa viajera
+const BURN_BLASTS := 2 # explosiones por cada carga que pones tú
 const PARRY_WINDOW := 0.220
 const PARRY_RECOVERY := 0.30
 const PARRY_FEEDBACK_DURATION := 0.55
@@ -105,6 +108,7 @@ const PARRY_STUN := 0.60 * PARRY_STUN_MULTIPLIER
 const PARRY_BOSS_STUN := 0.38 * PARRY_STUN_MULTIPLIER
 const PARRY_FOLLOWUP := 0.85
 const PARRY_STEP_DISTANCE := 34.0
+const RIPOSTE_DAMAGE := 20 # el premio por parar bien: un tercio de la vida del slime más duro (58), con cualquier arma
 const RIPOSTE_ADVANCE_DISTANCE := 70.5 # Amplía de 115 a 149,5 la distancia inicial de réplica.
 const RIPOSTE_AIM_THRESHOLD := 0.57 # Aproximadamente 55 grados a cada lado.
 const RIPOSTE_STOP_DISTANCE := 52.0
@@ -156,6 +160,7 @@ const RIVER_SIGN := Vector2(537, 216)
 const EDGE_SIGN := Vector2(552, 476)
 const SPRING_POINT := Vector2(642, 187)
 const ALTAR_POINT := Vector2(300, 334)
+const OBLIVION_POINT := Vector2(150, 500)  # altar del olvido, en la Entrada del bosque de prueba
 const EDGE_ENCOUNTER := Vector2(740, 520)
 const SIGN_RADIUS := 42.0
 const EXIT_RADIUS := 52.0
@@ -291,6 +296,20 @@ var branch_layout: Dictionary = {}
 var entry_layout: Dictionary = {}
 var sendero_events: Dictionary = {}
 var run_progress: Dictionary = {}
+# Rangos de las mejoras (run_slots.gd). Los «rest» son esperas; los «spent», lo ya gastado en esta sala.
+var wave_echo := 0.0  # lo que falta para la segunda onda de guardia
+var rock_rest := 0.0
+var steady_rest := 0.0
+var tide_blocks := 0
+var light_hits := 0
+var heavy_paid := 0.0  # estamina que costó el pesado en curso
+var haste_time := 0.0
+var bark_time := 0.0
+var bark_spent := false
+var skin_spent := false
+# Lo que mide el bosque de prueba en cada piso.
+var floor_time := 0.0
+var floor_damage := 0
 var counter_style := false
 var guardian_style := false  # Guardián: el bloqueo para todo el daño en 360°
 var berserker_style := false  # Berserker: sin bloqueo; la ira sube su daño y su aguante
@@ -443,6 +462,7 @@ var branch := ""
 var spring_choice := ""
 var spring_open := false
 var altar_open := false
+var altar_forget := ""  # la mejora que se va a olvidar; vacío mientras se elige cuál
 var quiet_time := COMBAT_END_DELAY
 var pulse_time := 0.0
 var pulse_direction := Vector2.RIGHT
@@ -503,9 +523,11 @@ func _ready() -> void:
 	hud.resume_requested.connect(_toggle_pause)
 	hud.restart_requested.connect(restart)
 	hud.upgrade_chosen.connect(choose_upgrade)
+	hud.reroll_requested.connect(reroll_offer)
 	hud.spring_chosen.connect(choose_spring)
 	hud.pact_accepted.connect(accept_altar_pact)
 	hud.altar_closed.connect(_close_altar)
+	hud.forget_picked.connect(pick_forgotten)
 	hud.show_damage_changed.connect(func(enabled: bool):
 		damage_numbers = enabled
 		if not enabled: floating_text.clear()
@@ -580,7 +602,6 @@ func _reset_positions() -> void:
 				kind = KIND_WEAVER
 			if added.has("prototype"):
 				spec.prototype = added.prototype
-				spec.friendly_spit_stun_immune = added.get("friendly_spit_stun_immune", false)
 				kind = added.prototype
 		elif not forest_crossing.is_empty() and index == crossing_index:
 			var spawn: Array = forest_crossing.spawns[0]
@@ -645,6 +666,9 @@ func _reset_positions() -> void:
 			kind = KIND_GUARDIAN
 		if index == Fork.EDGE_ENEMY and spitter_enabled and not _linde_is_narrow():
 			kind = KIND_SPITTER
+		if _test_floors() > 0:
+			spec = spec.duplicate()
+			spec.hp = roundi(spec.hp * (1.0 + Slots.TEST_HEALTH * _test_floors()))
 		enemies.append({
 			"kind": kind, "position": position_at, "home": position_at, "hp": spec.hp, "spec": spec,
 			"phase": "idle", "time": 0.0, "duration": 0.0, "from": position_at,
@@ -832,7 +856,9 @@ func restore_run(run: Dictionary) -> void:
 	var open_edge: bool = run.get("spitter_enabled", false) and not saved_branch_layout.is_empty() and int(saved_branch_layout.edge[0]) != 1
 	enemy_count += int(saved_events.get("enemy_prototypes", false))
 	enemy_count += SenderoEvents.paired_spitter_rooms(saved_events, open_edge, has_trial, has_ascent).size()
-	if not combat.restore(run.combat, enemy_count, campaign_route):
+	var saved_progress: Dictionary = run.get("run_progress", {})
+	var bonus := Slots.bonus_health(saved_progress) if saved_progress.has("ranks") else 0
+	if not combat.restore(run.combat, enemy_count, campaign_route, bonus):
 		return
 	layout_seed = int(run.get("layout_seed", -1))
 	zone = run.get("zone", "")
@@ -848,7 +874,9 @@ func restore_run(run: Dictionary) -> void:
 	branch_layout = run.get("branch_layout", {})
 	entry_layout = run.get("entry_layout", {})
 	sendero_events = run.get("sendero_events", {}).duplicate(true)
-	run_progress = run.get("run_progress", {}).duplicate(true)
+	run_progress = saved_progress.duplicate(true)
+	if _slots():
+		_refresh_vitals()
 	counter_style = run.get("counter_style", false)
 	guardian_style = run.get("guardian_style", false)
 	berserker_style = run.get("berserker_style", false)
@@ -999,7 +1027,6 @@ func _setup_sendero_enemies() -> void:
 		if prototypes and room == Zones.CROSSING:
 			encounter_enemy.prototype = &"beetle"
 			encounter_enemy.hp = SenderoEvents.BEETLE_HP
-			encounter_enemy.friendly_spit_stun_immune = true
 		sendero_enemies.append(encounter_enemy)
 	for room: String in [Zones.GROVE, Zones.STONES]:
 		var plan: Dictionary = sendero_rooms[room]
@@ -1173,7 +1200,17 @@ func _configure_zone() -> void:
 func _fork_available() -> bool:
 	return campaign_route and combat.status == "active" and _first_group_defeated() and not run_upgrade.is_empty() and _exit_open()
 
+func _can_explore() -> bool:
+	return _fork_available() or (ascent_practice and _exit_open())
+
 func _interact_fork() -> bool:
+	if _oblivion_here() and player.distance_to(_oblivion_point()) <= SIGN_RADIUS and not combat.is_drinking():
+		if not Slots.altar_ready(run_progress) or run_progress.choices.is_empty():
+			combat.message = "El altar ya ha olvidado por ti." if not Slots.altar_ready(run_progress) else "Aún no tienes nada que olvidar."
+			_sync()
+			return true
+		_open_altar()
+		return true
 	if zone == Zones.ENTRY and not forest_room.is_empty():
 		if player.distance_to(_entry_gate()) <= SIGN_RADIUS:
 			return _enter_zone(Zones.FOREST)
@@ -1217,12 +1254,7 @@ func _interact_fork() -> bool:
 		_sync()
 		return true
 	if zone == Zones.THRESHOLD and combat.pact.is_empty() and player.distance_to(ALTAR_POINT) <= SIGN_RADIUS and not combat.is_drinking():
-		altar_open = true
-		pending_attack = ""
-		pending_time = 0.0
-		potion_buffer = 0.0
-		arma.combo_queued = false
-		_sync()
+		_open_altar()
 		return true
 	if zone in [Zones.RIVER, Zones.EDGE]:
 		if trial_enabled and player.distance_to(_ruins_gate()) <= SIGN_RADIUS:
@@ -1333,6 +1365,11 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	var previous_zone := zone
 	var previous_player := player
 	var previous_checkpoint := checkpoint
+	var previous_progress := run_progress
+	var previous_hp := combat.hp
+	if destination == Zones.SLOPE and _slots() and int(run_progress.floor) == 1:  # las Laderas son el piso 2
+		run_progress = Slots.next_floor(run_progress)
+		_refresh_vitals()
 	zone = destination
 	player = arrival
 	checkpoint = player
@@ -1344,6 +1381,10 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 		zone = previous_zone
 		player = previous_player
 		checkpoint = previous_checkpoint
+		if run_progress != previous_progress:
+			run_progress = previous_progress
+			_refresh_vitals()
+			combat.hp = previous_hp
 		_sync()
 		return false
 	_configure_zone()
@@ -1438,6 +1479,65 @@ func choose_spring(choice: String) -> bool:
 	_sync()
 	return true
 
+func _open_altar() -> void:
+	altar_open = true
+	pending_attack = ""
+	pending_time = 0.0
+	potion_buffer = 0.0
+	arma.combo_queued = false
+	_sync()
+
+func _oblivion_here() -> bool:
+	return _slots() and zone == (Zones.ENTRY if ascent_practice else Zones.LOOKOUT) and Slots.has_altar(run_progress)
+
+func _oblivion_point() -> Vector2:
+	return OBLIVION_POINT if zone == Zones.ENTRY else Zones.LOOKOUT_ALTAR
+
+## Elige la mejora que se va a olvidar; vacío vuelve a la lista. Nada cambia hasta elegir la carta nueva.
+func pick_forgotten(id: String) -> void:
+	if altar_open and _oblivion_here() and (id.is_empty() or run_progress.choices.has(id)):
+		altar_forget = id
+		_sync()
+
+## [de la especialización, del arma, generales]: las nuevas de las que puede salir una carta, llevando solo `choices`.
+func _slot_pools(choices: Array) -> Array:
+	var pools := RunProgress.pools(choices, counter_style, guardian_style, int(run_progress.v), weapon_addons, weapon, berserker_style)
+	var of_weapon: Array = Armas.SCRIPTS[weapon].own_upgrades()
+	var mine: Array = (pools[0] + pools[1]).filter(func(id: String) -> bool: return of_weapon.has(id))
+	var others := pools.map(func(pool: Array) -> Array: return pool.filter(func(id: String) -> bool: return not mine.has(id)))
+	return [others[0], mine, others[1] + Upgrade.DEFENSE_NAMES.keys().filter(func(id: String) -> bool: return not choices.has(id))]
+
+func _altar_offer() -> Array:
+	if altar_forget.is_empty():
+		return []
+	var pools := _slot_pools(_without(run_progress.choices, altar_forget))
+	for pool: Array in pools:
+		pool.erase(altar_forget)
+	return Slots.altar_offer(layout_seed, run_progress, pools)
+
+func _without(choices: Array, id: String) -> Array:
+	return choices.filter(func(other: String) -> bool: return other != id)
+
+## Las que se quedan sin su elemento al olvidar `id`: hoy se podrían ofrecer y sin ella no.
+func _left_dormant(id: String) -> Array:
+	return _without(run_progress.choices, id).filter(func(other: String) -> bool:
+		var rest := _without(run_progress.choices, other)
+		var before := _slot_pools(rest)
+		var after := _slot_pools(_without(rest, id))
+		return before.any(func(pool: Array) -> bool: return pool.has(other)) and not after.any(func(pool: Array) -> bool: return pool.has(other)))
+
+func _swap_upgrade(choice: String) -> bool:
+	if not _oblivion_here() or not Slots.altar_ready(run_progress) or not _altar_offer().has(choice):
+		return false
+	var forgotten := altar_forget
+	altar_forget = ""  # guardar puede refrescar la interfaz, y la olvidada ya no está
+	if not _commit_slots(func() -> void: Slots.swap(run_progress, forgotten, choice)):
+		pick_forgotten(forgotten)
+		return false
+	combat.message = "Olvidas %s. Ahora llevas %s." % [Upgrade.display_name(forgotten), Upgrade.display_name(choice)]
+	_close_altar()
+	return true
+
 func accept_altar_pact() -> bool:
 	if not altar_open or zone != Zones.THRESHOLD or not combat.pact.is_empty():
 		return false
@@ -1455,6 +1555,7 @@ func accept_altar_pact() -> bool:
 
 func _close_altar() -> void:
 	altar_open = false
+	altar_forget = ""
 	_sync()
 
 func _first_group_defeated() -> bool:
@@ -1463,7 +1564,7 @@ func _first_group_defeated() -> bool:
 func upgrade_pending() -> bool:
 	if not campaign_route or combat.status != "active":
 		return false
-	return _story_upgrade_pending() or RunProgress.has_offer(run_progress)
+	return _story_upgrade_pending() or _has_level_offer()
 
 func _story_upgrade_pending() -> bool:
 	if zone == Zones.TRIAL:
@@ -1472,15 +1573,82 @@ func _story_upgrade_pending() -> bool:
 
 func _current_upgrade_offer() -> Array:
 	if _level_offer_pending():
+		if _slots():
+			return _slot_offer()
 		return RunProgress.offer(layout_seed, run_progress.choices, counter_style, int(run_progress.v), run_progress.get("ice_trial", false), guardian_style, weapon_addons, weapon, berserker_style)
 	return Upgrade.offer_for_seed(layout_seed, run_upgrade) if zone == Zones.TRIAL else upgrade_offer
 
 func _level_offer_pending() -> bool:
-	return not _story_upgrade_pending() and RunProgress.has_offer(run_progress)
+	return not _story_upgrade_pending() and _has_level_offer()
+
+## Las mejoras van por huecos y rangos (run_slots.gd) en vez de acumularse.
+func _slots() -> bool:
+	return run_progress.has("ranks")
+
+## Pisos de prueba por encima del primero: lo que se endurecen los enemigos. En la campaña, ninguno.
+func _test_floors() -> int:
+	return int(run_progress.floor) - 1 if _slots() and ascent_practice else 0
+
+## Cambia las mejoras y lo guarda; si el guardado falla, lo deshace.
+func _commit_slots(change: Callable) -> bool:
+	var before := run_progress.duplicate(true)
+	var old_hp := combat.hp
+	change.call()
+	_refresh_vitals()
+	_save()
+	if save_error.is_empty():
+		return true
+	run_progress = before
+	_refresh_vitals()
+	combat.hp = old_hp
+	_sync()
+	return false
+
+func _has_level_offer() -> bool:
+	if _slots():
+		return int(run_progress.level) < int(run_progress.earned) and not _slot_offer().is_empty()
+	return RunProgress.has_offer(run_progress)
+
+func _slot_offer() -> Array:
+	return Slots.offer(layout_seed, run_progress, _slot_pools(run_progress.choices))
+
+func reroll_offer() -> void:
+	if _slots() and _level_offer_pending() and int(run_progress.rerolls) > 0 and _commit_slots(func() -> void: Slots.reroll(run_progress, _slot_offer())):
+		_sync()
+
+func _rank(id: String) -> int:
+	return int(run_progress.get("ranks", {}).get(id, 1)) if _level_upgrade(id) else 0
+
+## Vida máxima, poción y Segundo latido según las mejoras que se llevan. Lo que sube la máxima también cura.
+func _refresh_vitals() -> void:
+	var before := combat.max_hp()
+	combat.bonus_hp = Slots.bonus_health(run_progress)
+	combat.hp = mini(combat.hp + maxi(0, combat.max_hp() - before), combat.max_hp())  # olvidar Corteza la baja
+	combat.steady_drink = _rank(Upgrade.FIRM_SIP) >= 1
+	combat.drink_duration = Combat.POTION_DRINK_TIME * (0.7 if _rank(Upgrade.FIRM_SIP) >= 2 else 1.0)
+	combat.second_beat = Slots.second_beat(run_progress, combat.max_hp())
+
+## Lo que pasa de un piso de prueba al siguiente.
+func carry_from(before: Node2D) -> void:
+	for field in ["hp", "mana", "potions", "charge", "pact", "pact_charged", "bonus_hp"]:
+		combat.set(field, before.combat.get(field))
+	run_upgrade = before.run_upgrade
+	second_upgrade = before.second_upgrade
+	light_hits = before.light_hits
 
 func choose_upgrade(choice: String) -> bool:
+	if altar_open:
+		return _swap_upgrade(choice)
 	if not upgrade_pending() or not _current_upgrade_offer().has(choice):
 		return false
+	if _level_offer_pending() and _slots():
+		if not _commit_slots(func() -> void: Slots.choose(run_progress, choice)):
+			return false
+		var rank := _rank(choice)
+		var lograda := Upgrade.synergy_completed(run_progress.choices, choice) if rank == 1 else ""
+		combat.message = Upgrade.display_name(choice) + (" · rango %d." % rank if rank > 1 else (" · Sinergia: %s." % lograda if not lograda.is_empty() else " activa."))
+		_sync()
+		return true
 	if _level_offer_pending():
 		run_progress.choices.append(choice)
 		_save()
@@ -1534,14 +1702,14 @@ func _collect_experience() -> void:
 			remaining.append(drop)
 	if collected == 0:
 		return
-	var previous_drops: Array = run_progress.drops
-	var previous_xp := int(run_progress.xp)
+	var before := run_progress.duplicate(true)
 	run_progress.drops = remaining
-	run_progress.xp = previous_xp + collected
+	run_progress.xp = int(before.xp) + collected
+	if _slots():
+		Slots.collect(run_progress, int(before.xp))
 	_save()
 	if not save_error.is_empty():
-		run_progress.drops = previous_drops
-		run_progress.xp = previous_xp
+		run_progress = before
 	else:
 		combat.message = "+%d EXP" % collected
 		if _level_offer_pending():
@@ -1614,7 +1782,10 @@ func _input(event: InputEvent) -> void:
 
 func _toggle_pause() -> void:
 	if altar_open:
-		_close_altar()
+		if altar_forget.is_empty():
+			_close_altar()
+		else:
+			pick_forgotten("")
 		return
 	if spring_open:
 		spring_open = false
@@ -1657,7 +1828,19 @@ func _probar_efectos_elementales() -> void:
 func _guard_pace() -> float:
 	if not guardian_style:
 		return 0.58
-	return Upgrade.WALL_STEP_PACE if _level_upgrade(Upgrade.WALL_STEP) else GUARDIAN_PACE
+	return [GUARDIAN_PACE, Upgrade.WALL_STEP_PACE, 0.85, 0.85][_rank(Upgrade.WALL_STEP)]
+
+
+## Paso de muralla, rango 3: avanzar bloqueando aparta a los que se tocan.
+func _wall_push(step: Vector2) -> void:
+	if not guardian_style or not guarding or step.is_zero_approx() or _rank(Upgrade.WALL_STEP) < 3:
+		return
+	for index in enemies.size():
+		var enemy := enemies[index]
+		if not _enemy_available(index) or _elite_or_boss(index) or enemy.phase in ["air", "dash"]:
+			continue
+		if player.distance_to(enemy.position) <= PLAYER_RADIUS + ENEMY_RADIUS + 4.0 and step.dot(player.direction_to(enemy.position)) > 0.0:
+			enemy.position = _slide(enemy.position, step * 1.5, ENEMY_RADIUS)
 
 
 ## Al soltar el bloqueo: con Onda de guardia, si se paró algún golpe, empuja a los cercanos y corta sus ataques.
@@ -1665,18 +1848,28 @@ func _guard_released() -> void:
 	var paradas := guard_parries
 	guard_parries = 0
 	if paradas > 0 and _level_upgrade(Upgrade.SHIELD_BASH):
-		shield_bash_time = Upgrade.SHIELD_BASH_WINDOW
+		shield_bash_time = Upgrade.SHIELD_BASH_WINDOW if _rank(Upgrade.SHIELD_BASH) < 2 else 2.5
 	if paradas <= 0 or guard_wave_cooldown > 0.0 or not _level_upgrade(Upgrade.GUARD_WAVE):
 		return
 	guard_wave_cooldown = Upgrade.GUARD_WAVE_COOLDOWN
-	guard_wave = {"position": player}
-	var empuje := Upgrade.GUARD_WAVE_PUSH * (Upgrade.GALE_WAVE_MULTIPLIER if _synergy("Onda de vendaval") else 1.0)
+	_burst_guard_wave()
+	if _rank(Upgrade.GUARD_WAVE) >= 3:
+		wave_echo = 0.5
+
+
+func _burst_guard_wave() -> void:
+	var fuerza := 1.4 if _rank(Upgrade.GUARD_WAVE) >= 2 else 1.0
+	var radio := Upgrade.GUARD_WAVE_RADIUS * fuerza
+	guard_wave = {"position": player, "radius": radio}
+	var empuje := Upgrade.GUARD_WAVE_PUSH * fuerza * (Upgrade.GALE_WAVE_MULTIPLIER if _synergy("Onda de vendaval") else 1.0)
 	for index in enemies.size():
 		var enemy := enemies[index]
-		if _enemy_available(index) and _enemy_in_zone(index) and player.distance_to(enemy.position) <= Upgrade.GUARD_WAVE_RADIUS:
+		if _enemy_available(index) and _enemy_in_zone(index) and player.distance_to(enemy.position) <= radio:
 			enemy.position = _slide(enemy.position, player.direction_to(enemy.position) * empuje, ENEMY_RADIUS)
 			if _synergy("Onda de ascuas"):
 				_apply_burn(index)
+				if combat.status != "active":
+					return
 			if _synergy("Onda helada") and wet_enemies.has(index):
 				_apply_ice(index)
 			elif _synergy("Onda de marea"):
@@ -1696,24 +1889,24 @@ func _stun_enemy(index: int, time: float) -> void:
 
 
 ## Muro de viento: el proyectil parado sale hacia el enemigo más cercano a la vista.
-func _deflect_shot(at: Vector2) -> void:
+func _deflect_shot(at: Vector2, skip: int = -1) -> void:
 	var target := -1
 	var best := Upgrade.WIND_WALL_REACH
 	for index in enemies.size():
 		var to: Vector2 = enemies[index].position
-		if _enemy_available(index) and enemies[index].hp > 0 and at.distance_to(to) < best and not _path_blocked(at, to):
+		if index != skip and _enemy_available(index) and enemies[index].hp > 0 and at.distance_to(to) < best and not _path_blocked(at, to):
 			best = at.distance_to(to)
 			target = index
 	if target >= 0:
-		projectiles.append({"position": at, "direction": at.direction_to(enemies[target].position), "time": SPIT_LIFETIME, "deflected": true})
+		projectiles.append({"position": at, "direction": at.direction_to(enemies[target].position), "time": SPIT_LIFETIME, "deflected": true, "skip": skip})
 
 
-func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2) -> bool:
+func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2, skip: int) -> bool:
 	var length := from.distance_to(to)
 	var nearest := INF
 	var victim := -1
 	for index in enemies.size():
-		if not _enemy_available(index) or enemies[index].hp <= 0:
+		if index == skip or not _enemy_available(index) or enemies[index].hp <= 0:
 			continue
 		var distance := _spit_contact_distance(from, direction, length, enemies[index].position, ENEMY_RADIUS + SPIT_RADIUS)
 		if distance < nearest:
@@ -1722,13 +1915,15 @@ func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2) -> boo
 	if victim == -1:
 		return false
 	var defeated_now: Array[int] = []
-	_damage_enemy_with_element(victim, SPIT_DAMAGE, &"viento", defeated_now)
+	_damage_enemy_with_element(victim, roundi(SPIT_DAMAGE * (1.5 if _rank(Upgrade.WIND_WALL) >= 2 else 1.0)), &"viento", defeated_now)
 	if (_synergy("Viento de brasas") or _synergy("Devolución ardiente")) and enemies[victim].hp > 0:
 		_apply_burn(victim)
 	if enemies[victim].hp > 0:
 		arma.on_deflect_hit(victim)
 	impact_sparks.append({"position": enemies[victim].position, "time": HIT_FLASH_DURATION})
 	_finish_element_damage(defeated_now)
+	if skip < 0 and _rank(Upgrade.WIND_WALL) >= 3 and combat.status == "active":
+		_deflect_shot(enemies[victim].position, victim)
 	return true
 
 
@@ -1785,7 +1980,7 @@ func swing_progress() -> float:
 
 ## Segundos de la pose que toca dibujar: los golpes de ira van a otro ritmo que la pose que usan.
 func swing_elapsed() -> float:
-	return clampf(attack_duration - attack_time, 0.0, attack_duration) if fury.is_empty() else swing_progress() * arma._swing_duration(fury.step)
+	return arma.pose_time(arma.swing_step(), clampf(attack_duration - attack_time, 0.0, attack_duration)) if fury.is_empty() else swing_progress() * arma._swing_duration(fury.step)
 
 
 ## En el aire: entre que salta y que cae el golpe. Altura en píxeles.
@@ -1798,7 +1993,7 @@ func leap_height() -> float:
 ## Aguante de roca: bloqueando sin moverse se recupera estamina.
 func _rock_stamina(delta: float, moved: float) -> void:
 	if guardian_style and guarding and moved < 0.5 and _level_upgrade(Upgrade.ROCK_STAMINA):
-		combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Upgrade.ROCK_STAMINA_RATE * delta)
+		combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Upgrade.ROCK_STAMINA_RATE * (1.5 if _rank(Upgrade.ROCK_STAMINA) >= 2 else 1.0) * delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1821,8 +2016,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pulse"):
 		_queue_attack("pulse")
 	elif exploration and event.is_action_pressed("exit_route"):
-		var can_explore := _fork_available() or (ascent_practice and _exit_open())
-		if not can_explore or not _interact_fork():
+		if not _can_explore() or not _interact_fork():
 			_try_exit()
 
 func _queue_attack(action: String) -> bool:
@@ -1839,7 +2033,7 @@ func _queue_attack(action: String) -> bool:
 	if combat.is_drinking() and combat.drink_time > DRINK_INPUT_WINDOW:
 		return false
 	# No aceptar un tercer ligero ni borrar otra acción pendiente por esta pulsación inválida.
-	if action == "light" and attack_time > 0.0 and (arma.light_combo_step == 3 or (arma.light_combo_step == 2 and not arma.finisher_ready() and not arma.finisher_pending())):
+	if action == "light" and attack_time > 0.0 and ((arma.light_combo_step == 3 and not arma.link_ready() and not arma.link_pending()) or (arma.light_combo_step == 2 and not arma.finisher_ready() and not arma.finisher_pending())):
 		return false
 	potion_buffer = 0.0
 	# El pesado posterior reemplaza incluso un segundo ligero ya preparado.
@@ -1907,6 +2101,17 @@ func _physics_process(delta: float) -> void:
 	guarding = not arma.busy() and not counter_style and not berserker_style and Input.is_action_pressed("guard") and attack_time <= 0.0 and pulse_time <= 0.0 and combat.can_block()
 	_advance_rage(delta)
 	guard_wave_cooldown = maxf(0.0, guard_wave_cooldown - delta)
+	rock_rest = maxf(0.0, rock_rest - delta)
+	steady_rest = maxf(0.0, steady_rest - delta)
+	haste_time = maxf(0.0, haste_time - delta)
+	bark_time = maxf(0.0, bark_time - delta)
+	floor_time += delta
+	if wave_echo > 0.0:
+		wave_echo = maxf(0.0, wave_echo - delta)
+		if wave_echo == 0.0:
+			_burst_guard_wave()
+			if combat.status != "active":
+				return
 	shield_bash_time = maxf(0.0, shield_bash_time - delta)
 	for marcado: int in duel_marks.keys():
 		duel_marks[marcado] -= delta
@@ -1915,7 +2120,9 @@ func _physics_process(delta: float) -> void:
 	if was_guarding and not guarding:
 		_guard_released()
 	var was_drinking := combat.is_drinking()
-	var stamina_multiplier := Upgrade.SECOND_WIND_MULTIPLIER if _level_upgrade(Upgrade.SECOND_WIND) else 1.0
+	var stamina_multiplier: float = [1.0, Upgrade.SECOND_WIND_MULTIPLIER, 1.35, 1.35][_rank(Upgrade.SECOND_WIND)]
+	if _rank(Upgrade.SECOND_WIND) >= 3 and combat.stamina < Combat.STAMINA_MAX * 0.25:
+		stamina_multiplier *= 2.0
 	if berserker_style:
 		stamina_multiplier *= BERSERKER_STAMINA
 	if rage >= RAGE_MAX:
@@ -1927,7 +2134,9 @@ func _physics_process(delta: float) -> void:
 	_buffered_attack_step(delta)
 	var pace := PLAYER_SPEED
 	if _level_upgrade(Upgrade.QUICK_STEP):
-		pace *= Upgrade.QUICK_STEP_MULTIPLIER
+		pace *= Upgrade.QUICK_STEP_MULTIPLIER if _rank(Upgrade.QUICK_STEP) == 1 else 1.14
+	if haste_time > 0.0:
+		pace *= 1.2
 	if combat.is_drinking(): pace *= DRINK_MOVE_MULTIPLIER
 	elif arma.busy(): pace *= arma.pace()
 	elif guarding: pace *= _guard_pace()
@@ -1946,10 +2155,11 @@ func _physics_process(delta: float) -> void:
 	# antes de separaciones o retrocesos causados por los enemigos.
 	var moved_distance: float = player.distance_to(before_movement)
 	_rock_stamina(delta, moved_distance)
+	_wall_push(player - before_movement)
 	visual_movement = before_movement.direction_to(player)
 	guard_visual_time = minf(GUARD_RAISE_TIME, guard_visual_time + delta) if guarding else 0.0
 	guard_visual_distance = fposmod(guard_visual_distance + moved_distance, 56.0) if guarding else 0.0
-	if leap_height() <= 0.0:
+	if leap_height() <= 0.0 and not arma.passing():
 		_separate_player()
 	_advance_attack(delta)
 	if combat.status == "active" and hitstop_remaining <= 0.0:
@@ -2245,7 +2455,7 @@ func _start_pulse() -> bool:
 		return false
 	var cost := Fork.SAP_PULSE_COST if _edge_reward() else Combat.PULSE_COST
 	if _level_upgrade(Upgrade.EFFICIENT_PULSE):
-		cost = maxf(0.0, cost - Upgrade.EFFICIENT_PULSE_DISCOUNT)
+		cost = maxf(0.0, cost - (Upgrade.EFFICIENT_PULSE_DISCOUNT if _rank(Upgrade.EFFICIENT_PULSE) == 1 else 8.0))
 	if not combat.spend_pulse(cost):
 		if combat.mana < cost:
 			combat.message = "Maná insuficiente para el pulso."
@@ -2276,6 +2486,7 @@ func _start_pulse() -> bool:
 		if rune_direction.length() <= PULSE_REACH and aim.dot(rune_direction.normalized()) >= 0.5 and not _path_blocked(player, Zones.LOOKOUT_RUNE):
 			lookout_niche_open = true
 			opened_niche = true
+	var reached := 0
 	for index in enemies.size():
 		var enemy := enemies[index]
 		if not _enemy_available(index) or not _pulse_reaches(origin, enemy.position):
@@ -2283,10 +2494,16 @@ func _start_pulse() -> bool:
 		if not _beetle_guard_blocking(index, origin).is_empty():
 			combat.message = "Las placas bloquean el pulso."
 			continue
+		reached += 1
 		if water:
-			wet_enemies[index] = WET_DURATION
-		if embers and burns.has(index):
-			_apply_burn(index)
+			if _rank(Upgrade.WATER_PULSE) >= 3 and wet_enemies.has(index) and not chilled_enemies.has(index):
+				_apply_ice(index, true)
+			else:
+				wet_enemies[index] = WET_DURATION if _rank(Upgrade.WATER_PULSE) == 1 else 6.0
+		if embers and (burns.has(index) or _rank(Upgrade.EMBER_PULSE) >= 3):
+			var loads := 2 if burns.has(index) and _rank(Upgrade.EMBER_PULSE) >= 2 else 1
+			for _load in loads:
+				_apply_burn(index)
 			if combat.status != "active":
 				return true
 		if enemy.hp <= 0:
@@ -2300,6 +2517,8 @@ func _start_pulse() -> bool:
 			enemy.time = HEAVY_STUN
 			enemy.duration = HEAVY_STUN
 			combat.message = "Salto interrumpido."
+	if reached >= 2 and _rank(Upgrade.EFFICIENT_PULSE) >= 3:
+		combat.gain_mana(cost / 2.0)
 	if _upgrade_is_charged(Upgrade.SAP_ECHO):
 		combat.message = "Eco listo: tu próximo ligero se potencia."
 	_save()
@@ -2404,11 +2623,13 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	var heavy_cost := Upgrade.IMPULSE_HEAVY_COST if impulse else Combat.HEAVY_COST
 	if heavy and follow_up:
 		heavy_cost = Combat.HEAVY_COST * arma.HEAVY_SECOND_COST_RATIO
-	heavy_cost = arma.heavy_cost(heavy_cost)
+	heavy_cost = arma.heavy_cost(heavy_cost, follow_up)
 	var endurance := Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0
 	endurance *= arma.stamina_ratio()
 	if not prepaid and not combat.spend_attack(heavy, heavy_cost * endurance, Combat.LIGHT_COST * endurance):
 		return false
+	if heavy and not prepaid:
+		heavy_paid = heavy_cost * endurance
 	attack_has_echo = not heavy and _upgrade_is_charged(Upgrade.SAP_ECHO)
 	var spent_upgrade := impulse or attack_has_echo
 	if spent_upgrade:
@@ -2548,12 +2769,16 @@ func _resolve_attack() -> void:
 		mace_wave = {"position": player, "radius": golpe.reach}
 	var reach: float = golpe.reach
 	var damage: int = golpe.damage  # el de los ataques de ira es fijo: seis lanzas sumarían seis veces cada mejora
+	if attack_riposte and not heavy_effects:
+		damage = RIPOSTE_DAMAGE
 	if raging:
 		pass
 	elif heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
-		damage += Upgrade.HEAVY_EDGE_DAMAGE
+		damage += Upgrade.HEAVY_EDGE_DAMAGE * mini(2, _rank(Upgrade.HEAVY_EDGE))
 	elif not heavy_effects and _level_upgrade(Upgrade.LIGHT_EDGE):
-		damage += Upgrade.LIGHT_EDGE_DAMAGE
+		damage += Upgrade.LIGHT_EDGE_DAMAGE * mini(2, _rank(Upgrade.LIGHT_EDGE))
+		if _rank(Upgrade.LIGHT_EDGE) >= 3 and light_hits % 4 == 3:
+			damage *= 2
 	if heavy_effects and grove_cache_found and not raging:
 		damage += Upgrade.ROOT_EDGE_DAMAGE
 	if weapon_addons.has("edge") and not raging:  # Filo: lo mismo que Filo ligero o Peso contundente
@@ -2595,8 +2820,8 @@ func _resolve_attack() -> void:
 	var burned: Array[int] = []
 	var defeated_now: Array[int] = []
 	var only := -1  # golpe de un solo objetivo: el más cercano que alcanza
-	if golpe.get("single", false):
-		var nearest := INF
+	var nearest := INF  # con la lanza, también para saber quién va detrás del primero
+	if golpe.get("single", false) or golpe.get("pierce", 0) > 0:
 		for index in enemies.size():
 			var at: Vector2 = enemies[index].position
 			if _enemy_available(index) and enemies[index].hp > 0 and player.distance_to(at) < nearest 					and _sweep_contacts(at, reach, aim_threshold, ENEMY_RADIUS) and not _path_blocked(player, at):
@@ -2625,6 +2850,8 @@ func _resolve_attack() -> void:
 		golpe.damage = damage
 		var base: int = arma.damage_at(golpe, player.distance_to(enemy.position))
 		var tip_hit := base > damage  # solo Punta certera sube el daño por la distancia
+		if player.distance_to(enemy.position) > nearest:
+			base += golpe.get("pierce", 0)
 		var dealt := maxi(1, roundi(base * STONE_ARMOR_RATIO)) if armored else base
 		if duel_marks.has(index):
 			dealt = roundi(dealt * Upgrade.DUEL_MARK_MULTIPLIER)
@@ -2635,7 +2862,7 @@ func _resolve_attack() -> void:
 			dealt = roundi(dealt * ICE_SHATTER_DAMAGE_MULTIPLIER)
 			chilled_enemies[index].time = 0.0
 		if not raging:
-			dealt = roundi(dealt * (1.0 + RAGE_DAMAGE * rage / RAGE_MAX))
+			dealt = roundi(arma.against(index, dealt, heavy_effects) * (1.0 + RAGE_DAMAGE * rage / RAGE_MAX))
 		var sturdy: bool = raging and (golpe.stun <= 0.0 or _elite_or_boss(index))  # los ataques de ira no empujan ni aturden a élites y jefes; las lanzas, a nadie
 		var applied := mini(enemy.hp, dealt)
 		if armored:
@@ -2652,10 +2879,12 @@ func _resolve_attack() -> void:
 					enemy.position = _slide(enemy.position, player.direction_to(enemy.position) * golpe.push, ENEMY_RADIUS)
 			else:
 				arma.knockback(index, heavy_effects, defeated_now)
-			if golpe.whirl and player.distance_to(old_position) >= reach * 0.5:
+			if golpe.whirl and (player.distance_to(old_position) >= reach * 0.5 or _rank(Upgrade.WHIRL) >= 2):
 				var pulled := _slide(enemy.position, enemy.position.direction_to(player) * enemy.position.distance_to(player) * Upgrade.WHIRL_PULL, ENEMY_RADIUS)
 				whirl_trails.append({"from": enemy.position, "to": pulled, "time": WHIRL_TRAIL_TIME})
 				enemy.position = pulled
+				if _rank(Upgrade.WHIRL) >= 3 and enemy.hp > 0 and not chilled_enemies.has(index):
+					_apply_ice(index, true)
 		if enemy.phase == "air":
 			# Evita que la interpolación del salto borre el retroceso al cuadro siguiente.
 			enemy.from += enemy.position - old_position
@@ -2675,6 +2904,8 @@ func _resolve_attack() -> void:
 			enemy.phase = "stun"
 			enemy.time = Upgrade.CUT_STUN if cut_interrupts else golpe.stun
 			enemy.duration = enemy.time
+		if bash and _rank(Upgrade.SHIELD_BASH) >= 3 and not _elite_or_boss(index) and enemy.phase != "air":
+			_stun_enemy(index, HEAVY_STUN)
 		var damage_color := Color("efb4ec") if retaliation else (Color("9ce3d2") if echo else (Color.WHITE if tip_hit else Color("f7da9a")))
 		_float_damage(enemy.position, applied, Color("c8f0ff") if shatters_ice else damage_color)
 		if enemy.hp == 0:
@@ -2725,6 +2956,10 @@ func _resolve_attack() -> void:
 			if rage >= Upgrade.RELENTLESS_RAGE and _level_upgrade(Upgrade.RELENTLESS):
 				combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Upgrade.RELENTLESS_STAMINA)
 			_gain_rage(RAGE_HEAVY if attack_heavy else RAGE_LIGHT)
+		if not heavy_effects:
+			light_hits += 1
+		if attack_heavy and not raging and not defeated_now.is_empty() and _rank(Upgrade.HEAVY_EDGE) >= 3:
+			combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + heavy_paid)
 		arma.second_light_connected = light_second and not attack_heavy
 		combo_connected = not attack_heavy and arma.light_combo_step == arma.combo_step()
 		arma.after_hits()
@@ -2792,7 +3027,11 @@ func _register_defeats(defeated_now: Array[int]) -> bool:
 			var at: Vector2 = enemies[index].position
 			run_progress.drops.append([index, at.x, at.y, zone])
 	if _level_upgrade(Upgrade.SAVIA_HUNTER):
-		combat.gain_mana(defeated_now.size() * Upgrade.SAVIA_HUNTER_MANA)
+		combat.gain_mana(defeated_now.size() * (Upgrade.SAVIA_HUNTER_MANA if _rank(Upgrade.SAVIA_HUNTER) == 1 else 5.0))
+		if _rank(Upgrade.SAVIA_HUNTER) >= 3:
+			combat.hp = mini(combat.max_hp(), combat.hp + defeated_now.size())
+	if _rank(Upgrade.QUICK_STEP) >= 3:
+		haste_time = 3.0
 	if zone == Zones.RIDGE and _ram_index() in defeated_now:
 		_finish_route("won")
 		return true
@@ -2821,6 +3060,9 @@ func _register_defeats(defeated_now: Array[int]) -> bool:
 
 
 func _configure_fire_trial() -> void:
+	bark_spent = false
+	skin_spent = false
+	wave_echo = 0.0
 	attack_has_embers = false
 	fire_grass.clear()
 	fire_water = Vector2.INF
@@ -2876,27 +3118,34 @@ func _apply_burn(index: int) -> void:
 	var effect: Dictionary = burns.get(index, {"stacks": 0, "tick": BURN_TICK})
 	effect.stacks = mini(int(effect.stacks) + 1, FIRE_STACK_LIMIT)
 	effect.time = BURN_DURATION
+	effect.blasts = BURN_BLASTS
 	burns[index] = effect
 	_try_burn_blast(index)
 
 func _try_burn_blast(index: int) -> void:
 	if combat.status != "active" or not burns.has(index) or burn_blast_cooldowns.has(index):
 		return
-	if int(burns[index].stacks) < FIRE_STACK_LIMIT:
+	if int(burns[index].stacks) < FIRE_STACK_LIMIT or int(burns[index].get("blasts", BURN_BLASTS)) <= 0:
 		return
+	burns[index].blasts = int(burns[index].get("blasts", BURN_BLASTS)) - 1
 	burn_blast_cooldowns[index] = BURN_BLAST_COOLDOWN
+	var spread := _level_upgrade(Upgrade.EMBER_SPREAD)
+	var radius := FIRE_BLAST_RADIUS if not spread else EMBER_SPREAD_RADIUS * (1.5 if _rank(Upgrade.EMBER_SPREAD) >= 3 else 1.0)
 	var at: Vector2 = enemies[index].position
 	fire_blasts.append({"position": at, "time": 0.28})
 	var defeated_now: Array[int] = []
-	var spread := _level_upgrade(Upgrade.EMBER_SPREAD)
 	for nearby in enemies.size():
 		if not _enemy_available(nearby):
 			continue
 		var target: Vector2 = enemies[nearby].position
-		if at.distance_to(target) <= FIRE_BLAST_RADIUS and not _path_blocked(at, target):
+		if at.distance_to(target) <= radius and not _path_blocked(at, target):
 			_damage_enemy_with_element(nearby, 10, ELEMENT_FIRE, defeated_now)
-			if spread and nearby != index and enemies[nearby].hp > 0 and not burns.has(nearby):
-				burns[nearby] = {"stacks": 1, "tick": BURN_TICK, "time": BURN_DURATION}
+			if spread and nearby != index and enemies[nearby].hp > 0:
+				# A quien ya arde le renueva el tiempo sin quitarle cargas. No le devuelve explosiones:
+				# si no, dos enemigos con tres cargas se prenderían entre sí sin fin.
+				var burn: Dictionary = burns.get_or_add(nearby, {"stacks": 0, "tick": BURN_TICK})
+				burn.stacks = maxi(int(burn.stacks), mini(2, _rank(Upgrade.EMBER_SPREAD)))
+				burn.time = BURN_DURATION
 	_finish_element_damage(defeated_now)
 
 func _elemental_resistance(index: int, element: StringName) -> int:
@@ -2929,7 +3178,10 @@ func _finish_element_damage(defeated_now: Array[int]) -> void:
 		_sync()
 
 func _resolve_gale_cut(aim_threshold: float) -> void:
-	gale_flash = {"position": player, "angle": attack_direction.angle(), "time": ELEMENT_FLASH_TIME}
+	var wide := _rank(Upgrade.GALE_CUT) >= 3
+	if wide:
+		aim_threshold = cos(minf(PI, acos(aim_threshold) * 2.0))
+	gale_flash = {"position": player, "angle": attack_direction.angle(), "time": ELEMENT_FLASH_TIME, "reach": _gale_reach(), "wide": wide}
 	for index in enemies.size():
 		if _enemy_available(index) and _gale_reaches(index, aim_threshold):
 			gale_marks[index] = GALE_ESSENCE_WINDOW
@@ -2970,9 +3222,12 @@ func _resolve_gale_cut(aim_threshold: float) -> void:
 		if not chilled_enemies.has(index) and _gale_reaches(index, aim_threshold):
 			_apply_ice(index)
 
+func _gale_reach() -> float:
+	return GALE_REACH * (1.5 if _rank(Upgrade.GALE_CUT) >= 2 else 1.0)
+
 func _gale_reaches(index: int, aim_threshold: float) -> bool:
 	var at: Vector2 = enemies[index].position
-	return player.distance_to(at) <= GALE_REACH and attack_direction.dot(player.direction_to(at)) >= aim_threshold and not _path_blocked(player, at) and _beetle_guard_blocking(index, player).is_empty()
+	return player.distance_to(at) <= _gale_reach() and attack_direction.dot(player.direction_to(at)) >= aim_threshold and not _path_blocked(player, at) and _beetle_guard_blocking(index, player).is_empty()
 
 func _elite_or_boss(index: int) -> bool:
 	return _is_stone_sentinel(index) or _is_lookout_watch(index) or (campaign_route and (index == BOSS_INDEX or zone == Zones.RIDGE))
@@ -2982,15 +3237,15 @@ func _apply_ice(index: int, slow_only := false) -> void:
 	wet_enemies.erase(index)
 	chilled_enemies[index] = {
 		"time": ICE_FREEZE_DURATION if freezes else ICE_SLOW_DURATION,
-		"lock": ICE_REAPPLY_DELAY,
+		"lock": ICE_REFREEZE_DELAY if freezes else ICE_REAPPLY_DELAY,
 		"rate": 0.0 if freezes else ICE_SLOW_MULTIPLIER,
 	}
 	_alert_enemy(index, exploration)
 	quiet_time = 0.0
 
-## Ritmo del enemigo: el hielo y las grietas del Temblor lo frenan.
+## Ritmo del enemigo: el hielo, las grietas del Temblor y las puntas con Lastre lo frenan.
 func _enemy_time_rate(index: int) -> float:
-	return _enemy_ice_rate(index) * (Upgrade.TREMOR_SLOW if _in_tremor(index) else 1.0)
+	return arma.enemy_pace(index) * _enemy_ice_rate(index) * (Upgrade.TREMOR_SLOW if _in_tremor(index) else 1.0)
 
 func _in_tremor(index: int) -> bool:
 	return not tremor.is_empty() and Vector2(enemies[index].position).distance_to(tremor.position) <= float(tremor.radius)
@@ -3006,9 +3261,18 @@ func _advance_tremor(delta: float) -> void:
 	if tremor.time <= 0.0:
 		tremor = {}
 		return
+	tremor.tick = float(tremor.get("tick", 1.0)) - delta
+	var bites: bool = tremor.tick <= 0.0 and _rank(Upgrade.TREMOR) >= 3
+	if tremor.tick <= 0.0:
+		tremor.tick += 1.0
+	var bitten: Array[int] = []
 	for index in enemies.size():
 		if not _enemy_available(index) or enemies[index].hp <= 0 or not _in_tremor(index):
 			continue
+		if bites:
+			_damage_enemy_with_element(index, 3, &"tierra", bitten)
+			if enemies[index].hp <= 0:
+				continue
 		if _heavy_interrupts(enemies[index]):
 			_stun_enemy(index, float(tremor.stun))
 			impact_sparks.append({"position": enemies[index].position, "time": INTERRUPT_FLASH_DURATION, "heavy_interrupt": true})
@@ -3018,6 +3282,8 @@ func _advance_tremor(delta: float) -> void:
 				_apply_burn(index)
 			if weapon_addons.has("water"):
 				wet_enemies[index] = WET_DURATION
+	if bites:
+		_finish_element_damage(bitten)
 
 func _enemy_ice_rate(index: int) -> float:
 	var effect: Dictionary = chilled_enemies.get(index, {})
@@ -3393,7 +3659,7 @@ func _step_enemies(frame_delta: float, player_step: Vector2 = Vector2.ZERO) -> v
 					var facing := Vector2(enemy.position).direction_to(player)
 					if facing != Vector2.ZERO:
 						enemy.facing = facing
-				var can_attack := not attack_busy or (spit and not _attack_slot_taken(true))
+				var can_attack := (not attack_busy or (spit and not _attack_slot_taken(true))) and (spit or stone or not arma.pins(index))
 				if distance < attack_range and can_attack:
 					if spit:
 						if _path_blocked(enemy.position, player, SPIT_RADIUS):
@@ -4280,31 +4546,6 @@ func _spit_contact_distance(from: Vector2, direction: Vector2, length: float, ce
 	var contact := from + direction * distance
 	return INF if _path_blocked(from, contact, SPIT_RADIUS) or _path_blocked(contact, center) else distance
 
-func _slime_spit_hits_jumper(from: Vector2, to: Vector2, direction: Vector2) -> bool:
-	var length := from.distance_to(to)
-	var nearest := _spit_contact_distance(from, direction, length, player, PLAYER_RADIUS + SPIT_RADIUS)
-	var victim := -1
-	for index in enemies.size():
-		if not _enemy_available(index) or enemies[index].phase == "air":
-			continue
-		if not _is_slime_jumper(index) and enemies[index].spec.get("prototype", &"") != &"beetle":
-			continue
-		var distance := _spit_contact_distance(from, direction, length, enemies[index].position, ENEMY_RADIUS + SPIT_RADIUS)
-		if distance < nearest:
-			nearest = distance
-			victim = index
-	if victim == -1:
-		return false
-	var enemy := enemies[victim]
-	if not enemy.spec.get("friendly_spit_stun_immune", false):
-		enemy.phase = "stun"
-		enemy.time = FRIENDLY_SPIT_STUN
-		enemy.duration = FRIENDLY_SPIT_STUN
-	if enemy.phase != "beetle_guard":
-		enemy.position = _slide(enemy.position, direction * 16.0, ENEMY_RADIUS)
-	impact_sparks.append({"position": enemy.position, "time": HIT_FLASH_DURATION})
-	return true
-
 func _step_projectiles(delta: float) -> void:
 	for index in range(projectiles.size() - 1, -1, -1):
 		var shot := projectiles[index]
@@ -4314,15 +4555,12 @@ func _step_projectiles(delta: float) -> void:
 		var to := from + direction * speed * minf(delta, shot.time)
 		shot.time -= delta
 		if shot.get("deflected", false):
-			if _deflected_shot_hits(from, to, direction) or shot.time <= 0.0 or not FIELD.has_point(to) or _path_blocked(from, to, SPIT_RADIUS):
+			if _deflected_shot_hits(from, to, direction, shot.get("skip", -1)) or shot.time <= 0.0 or not FIELD.has_point(to) or _path_blocked(from, to, SPIT_RADIUS):
 				projectiles.remove_at(index)
 				if combat.status != "active":
 					return
 			else:
 				shot.position = to
-			continue
-		if shot.get("slime_spit", false) and _slime_spit_hits_jumper(from, to, direction):
-			projectiles.remove_at(index)
 			continue
 		var contact := Geometry2D.get_closest_point_to_segment(player, from, to)
 		if player.distance_to(contact) <= PLAYER_RADIUS + SPIT_RADIUS and not _path_blocked(from, contact, SPIT_RADIUS) and not _path_blocked(contact, player):
@@ -4477,14 +4715,42 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		return
 	var facing := aim.dot(to_source) >= 0.5
 	if _level_upgrade(Upgrade.STEADY_GUARD):
-		guard_cost *= Upgrade.STEADY_GUARD_MULTIPLIER
+		guard_cost *= Upgrade.STEADY_GUARD_MULTIPLIER if _rank(Upgrade.STEADY_GUARD) == 1 else 0.65
 	if projectile and guardian_style:
 		guard_cost *= GUARDIAN_PROJECTILE_COST_RATIO
 	if guardian_style:
 		guard_cost *= arma.guard_cost_ratio()
+	var blocking := guarding and (facing or guardian_style) and combat.can_block()
+	var free_block := false
+	var held := false
+	damage = arma.soften(damage)
+	if _slots():
+		var above := _test_floors()
+		damage = _softened(roundi(damage * (1.0 + Slots.TEST_DAMAGE * above)))
+		guard_cost *= 1.0 + Slots.TEST_GUARD * above
+		free_block = blocking and steady_rest <= 0.0 and _rank(Upgrade.STEADY_GUARD) >= 3
+		if free_block:
+			guard_cost = 0.0
+		held = blocking and rock_rest <= 0.0 and _rank(Upgrade.ROCK_STAMINA) >= 3 and combat.stamina <= guard_cost * Combat.BLOCK_STAMINA_RATIO
+		if held:
+			guard_cost = maxf(0.0, combat.stamina - 1.0) / Combat.BLOCK_STAMINA_RATIO
 	var result: Dictionary = combat.receive_hit(_raged_damage(damage), guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return
+	if free_block:
+		steady_rest = 4.0
+	if held:
+		rock_rest = 10.0
+	if _slots() and int(result.damage) > 0:
+		floor_damage += int(result.damage)
+		skin_spent = true
+		if _rank(Upgrade.BARK) >= 3 and not bark_spent and combat.hp < combat.max_hp() * 0.3:
+			bark_spent = true
+			bark_time = 4.0
+		if result.saved:
+			run_progress.beat_floor = int(run_progress.floor)
+	if int(result.damage) > 0:
+		arma.on_hurt()
 	_gain_rage(RAGE_HURT)
 	if parry_time > 0.0 and int(result.damage) > 0:
 		parry_time = 0.0
@@ -4497,12 +4763,32 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 			var mojado := wet_enemies.has(atacante)
 			if _level_upgrade(Upgrade.GUARD_EMBERS):
 				_apply_burn(atacante)
+				if _rank(Upgrade.GUARD_EMBERS) >= 2:
+					_apply_burn(atacante)
+				if _rank(Upgrade.GUARD_EMBERS) >= 3:
+					for vecino in _near(enemies[atacante].position, 70.0):
+						if vecino != atacante:
+							_apply_burn(vecino)
+				if combat.status != "active":
+					return
 			if mojado and _synergy("Escudo de vapor") and not _elite_or_boss(atacante):
 				_stun_enemy(atacante, Upgrade.STEAM_STUN)
 			if mojado and _level_upgrade(Upgrade.FROST_SHIELD) and not chilled_enemies.has(atacante):
-				_apply_ice(atacante, true)
-			if _level_upgrade(Upgrade.TIDE_WALL) and not chilled_enemies.has(atacante):
-				wet_enemies[atacante] = WET_DURATION
+				_apply_ice(atacante, _rank(Upgrade.FROST_SHIELD) < 3)
+				if _rank(Upgrade.FROST_SHIELD) >= 2 and _enemy_ice_rate(atacante) > 0.0:
+					chilled_enemies[atacante].time *= 2.0
+					chilled_enemies[atacante].lock = maxf(chilled_enemies[atacante].lock, chilled_enemies[atacante].time)
+			if _level_upgrade(Upgrade.TIDE_WALL):
+				for mojable in _near(enemies[atacante].position, 70.0) if _rank(Upgrade.TIDE_WALL) >= 2 else [atacante]:
+					if not chilled_enemies.has(mojable):
+						wet_enemies[mojable] = WET_DURATION
+				tide_blocks += 1
+				if _rank(Upgrade.TIDE_WALL) >= 3 and tide_blocks % 3 == 0:
+					guard_wave = {"position": player, "radius": Upgrade.GUARD_WAVE_RADIUS}
+					for empujado in _near(player, Upgrade.GUARD_WAVE_RADIUS):
+						enemies[empujado].position = _slide(enemies[empujado].position, player.direction_to(enemies[empujado].position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
+						if not chilled_enemies.has(empujado):
+							wet_enemies[empujado] = WET_DURATION
 		elif projectile and _level_upgrade(Upgrade.WIND_WALL):
 			_deflect_shot(center)
 	if _has_upgrade(Upgrade.RESONANT_GUARD) and result.blocked and not result.broken and combat.status == "active":
@@ -4533,6 +4819,17 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		return
 	_save()
 	_sync()
+
+func _near(at: Vector2, radius: float) -> Array:
+	return range(enemies.size()).filter(func(i: int) -> bool: return _enemy_available(i) and enemies[i].hp > 0 and at.distance_to(enemies[i].position) <= radius)
+
+## Piel curtida, Corteza y Trago firme sobre un golpe que aún no se sabe si se para.
+func _softened(damage: int) -> int:
+	damage -= mini(2, _rank(Upgrade.TOUGH_SKIN))
+	for half: bool in [_rank(Upgrade.TOUGH_SKIN) >= 3 and not skin_spent, bark_time > 0.0, combat.is_drinking() and _rank(Upgrade.FIRM_SIP) >= 3]:
+		if half:
+			damage = roundi(damage * 0.5)
+	return maxi(1, damage)
 
 func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 	if not counter_style or parry_time <= 0.0 or combat.status != "active" or combat.invulnerable > 0.0:
@@ -4648,13 +4945,22 @@ func _sync() -> void:
 		if not run_progress.is_empty():
 			hud_state["run_progress"] = {
 				"xp": int(run_progress.xp),
-				"next": RunProgress.next_threshold(run_progress.choices),
+				"next": Slots.next_threshold(run_progress) if _slots() else RunProgress.next_threshold(run_progress.choices),
 				"choices": run_progress.choices.duplicate(),
+				"level": int(run_progress.get("level", run_progress.choices.size())),
 				"level_pending": _level_offer_pending(),
 			}
+			if _slots():
+				hud_state.run_progress.merge({"ranks": run_progress.ranks.duplicate(), "slots": Slots.slots(run_progress.floor),
+					"rerolls": int(run_progress.rerolls), "floor": int(run_progress.floor)})
 		hud_state["grove_cache_found"] = grove_cache_found
 		hud_state["spring_open"] = spring_open
 		hud_state["altar_open"] = altar_open
+		if altar_open and _oblivion_here():
+			hud_state["oblivion"] = {"forget": altar_forget, "offer": _altar_offer()}
+			if not altar_forget.is_empty():
+				hud_state.oblivion.merge({"rank": Slots.altar_rank(run_progress, altar_forget),
+					"synergies": Upgrade.synergies_with(run_progress.choices, altar_forget), "dormant": _left_dormant(altar_forget)})
 		hud_state["pact"] = combat.pact
 		hud_state["pact_charged"] = combat.pact_charged
 		hud_state["sap_pulse"] = _edge_reward()
@@ -4672,7 +4978,7 @@ func _sync() -> void:
 ## Solo lo necesario para jugar: vida, estamina, maná y pociones; dónde estás y si quedan
 ## enemigos; si puedes retirarte; y qué llevas en riesgo. El resto se quitó de la pantalla.
 func _compact_hud_state(s: Dictionary) -> Dictionary:
-	var place: String = Zones.NAMES.get(zone, "Sendero")
+	var place: String = ("Piso %d · " % int(run_progress.floor) if _slots() and ascent_practice else "") + Zones.NAMES.get(zone, "Sendero")
 	var total := int(s.get("enemy_total", 0))
 	var alive := int(s.get("enemies_alive", 0))
 	var save_problem := str(s.get("save_error", ""))
@@ -4685,7 +4991,7 @@ func _compact_hud_state(s: Dictionary) -> Dictionary:
 		"hp": s.hp, "max_hp": s.max_hp, "sp": s.stamina, "max_sp": s.max_stamina,
 		"mp": s.mana, "max_mp": s.max_mana, "rage": rage, "max_rage": RAGE_MAX if berserker_style else 0.0, "potions": s.potions,
 		"potion_enabled": combat.status == "active",
-		"level_text": "" if run_progress.is_empty() else "Nv. %d" % (run_progress.choices.size() + 1),
+		"level_text": "" if run_progress.is_empty() else "Nv. %d" % (int(run_progress.get("level", run_progress.choices.size())) + 1),
 		"objective": save_problem if not save_problem.is_empty() else place,
 		"progress": "%d/%d" % [total - alive, total] if total > 0 else "",
 		"hostile": total > 0 and not bool(s.get("exit_open", true)),
@@ -4811,6 +5117,8 @@ func _draw_interrupt_crack(position_at: Vector2, opacity: float, split: float = 
 		lienzo.draw_polyline(plate, Color(0.15, 0.10, 0.08, opacity), 1.5)
 
 func _draw_fork() -> void:
+	if _oblivion_here():
+		_draw_altar(_oblivion_point(), Slots.altar_ready(run_progress), "Altar del olvido", "Altar del olvido · agotado")
 	if zone == Zones.ENTRY and not forest_room.is_empty():
 		_draw_route_marker(_entry_gate(), "Seguir por el Sendero", Color("edbe78"))
 		return
@@ -4823,7 +5131,7 @@ func _draw_fork() -> void:
 		_draw_route_marker(_forest_gate(Fork.RIVER), Zones.NAMES[next_room], Color("edbe78"))
 		return
 	if zone == Zones.THRESHOLD:
-		_draw_altar()
+		_draw_altar(ALTAR_POINT, combat.pact.is_empty(), "Altar de sacrificio", "Altar · Pacto sellado")
 		if ascent_enabled and ascent_gate_open:
 			var open := _guardian_cleared()
 			var caption := "Subir a las Laderas" if open else "Subida · despeja el Umbral"
@@ -4928,16 +5236,14 @@ func _draw_lookout_cache() -> void:
 		var label_at := at + Vector2(-90, -20)
 		_ground_text(label_at, hint, HORIZONTAL_ALIGNMENT_CENTER, 180, 15, Color("efd28b"))
 
-func _draw_altar() -> void:
-	var available := combat.pact.is_empty()
+func _draw_altar(at: Vector2, available: bool, title: String, spent: String) -> void:
 	var glow := Color("dfa1d6") if available else Color("938498")
-	var at := ALTAR_POINT
 	lienzo.draw_rect(Rect2(at + Vector2(-24, 7), Vector2(48, 12)), Color("22252b"))
 	lienzo.draw_rect(Rect2(at + Vector2(-18, -10), Vector2(36, 19)), Color("41404a"))
 	lienzo.draw_rect(Rect2(at + Vector2(-21, -15), Vector2(42, 7)), Color("63606b"))
 	lienzo.draw_rect(Rect2(at + Vector2(-5, -7), Vector2(10, 9)), Color("272934"))
 	lienzo.draw_rect(Rect2(at + Vector2(-2, -6), Vector2(4, 7)), glow)
-	var caption := "E / A · Altar de sacrificio" if available else "Altar · Pacto sellado"
+	var caption := ("E / A · " if _can_explore() else "") + title if available else spent
 	var label_at := at + Vector2(-110, -42)
 	_ground_text(label_at, caption, HORIZONTAL_ALIGNMENT_CENTER, 220, 15, glow)
 
@@ -4958,7 +5264,7 @@ func _draw_route_marker(point: Vector2, text: String, ink: Color, usable: bool =
 		lienzo.draw_rect(Rect2(foot - Vector2(2, 10), Vector2(4, 12)), Color("5f4e3c"))
 		lienzo.draw_rect(Rect2(point - Vector2(10, 11), Vector2(20, 15)), Color("1c3029"))
 		lienzo.draw_rect(Rect2(point - Vector2(10, 11), Vector2(20, 15)), ink, false, 2.0)
-	if usable and player.distance_to(point) <= SIGN_RADIUS and (_fork_available() or (ascent_practice and _exit_open())):
+	if usable and player.distance_to(point) <= SIGN_RADIUS and _can_explore():
 		text = "E / A · " + text
 	var width := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var label_position := Vector2(clampf(point.x - width / 2.0, 8.0, 1144.0 - width), point.y - 18.0)
@@ -5045,11 +5351,11 @@ func _update_caelan_visual() -> void:
 		progress = 1.0 - combat.guard_break / Combat.GUARD_BREAK_TIME
 	elif combat.is_drinking():
 		action = "drink"
-		progress = 1.0 - combat.drink_time / Combat.POTION_DRINK_TIME
+		progress = 1.0 - combat.drink_time / combat.drink_duration
 	elif attack_time > 0.0:
 		action = arma._swing_action(arma.swing_step())
 		facing = caelan_view.sword_direction if arma.swing_step() == arma.SPIN_STEP else attack_direction
-		progress = swing_progress()
+		progress = swing_progress() if not fury.is_empty() else swing_elapsed() / arma.pose_time(arma.swing_step(), attack_duration)
 	elif pulse_time > 0.0:
 		action = "pulse"
 		facing = pulse_direction
@@ -5102,7 +5408,7 @@ func _draw_player() -> void:
 			lienzo.draw_arc(p, 30.0, 0.0, TAU, 48,
 				Color(1.0, 0.86, 0.55, alpha), 4.0, true)
 		if combat.is_drinking():
-			var progress := 1.0 - combat.drink_time / Combat.POTION_DRINK_TIME
+			var progress := 1.0 - combat.drink_time / combat.drink_duration
 			lienzo.draw_arc(p, 32.0, -PI / 2.0, -PI / 2.0 + TAU * progress, 30, Color("c1e9d0"), 3.0, true)
 		elif guarding:
 			var angle := aim.angle()

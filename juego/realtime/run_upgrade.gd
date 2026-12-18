@@ -112,7 +112,32 @@ const LEVEL_NAMES := {
 	TREMOR: "Temblor",
 	SPEAR_TIP: "Punta certera",  # de la lanza: detrás de las del mazo, por lo mismo
 	PIERCE: "Atravesar",
+	LIVING_CHAIN: "Cadena viva",  # la tanda de las armas: al final, por lo mismo
+	WEAK_POINT: "Punto débil",
+	DOUBLE_CUT: "Doble tajo",
+	FENCER_STEP: "Paso de esgrima",
+	SHOT_CUTTER: "Corta-proyectiles",
+	DEEP_TIPS: "Puntas hondas",
+	BALLAST: "Lastre",
+	HARVEST: "Cosecha",
+	RETURN_EDGE: "Vuelta afilada",
+	IRON_BODY: "Cuerpo de hierro",
+	AVALANCHE: "Avalancha",
 }
+const LIVING_CHAIN := "living_chain"
+const WEAK_POINT := "weak_point"
+const DOUBLE_CUT := "double_cut"
+const FENCER_STEP := "fencer_step"
+const SHOT_CUTTER := "shot_cutter"
+const SWORD_V13 := [LIVING_CHAIN, WEAK_POINT, DOUBLE_CUT, FENCER_STEP, SHOT_CUTTER]
+const DEEP_TIPS := "deep_tips"
+const BALLAST := "ballast"
+const HARVEST := "harvest"
+const RETURN_EDGE := "return_edge"
+const SPEAR_V13 := [DEEP_TIPS, BALLAST, HARVEST, RETURN_EDGE]
+const IRON_BODY := "iron_body"
+const AVALANCHE := "avalanche"
+const MACE_V13 := [IRON_BODY, AVALANCHE]
 const CRASH := "crash"
 const INERTIA := "inertia"
 const WHIRL := "whirl"
@@ -121,6 +146,54 @@ const MACE_PARRY := "mace_parry"
 const SPEAR_TIP := "spear_tip"
 const PIERCE := "pierce"
 const SPEAR_PARRY := "spear_parry"
+const BARK := "bark"
+const TOUGH_SKIN := "tough_skin"
+const FIRM_SIP := "firm_sip"
+const SECOND_BEAT := "second_beat"
+const DEFENSE_NAMES := {BARK: "Corteza", TOUGH_SKIN: "Piel curtida", FIRM_SIP: "Trago firme", SECOND_BEAT: "Segundo latido"}
+## Lo que añaden los rangos 2 y 3; se suman a lo anterior. Los usa arena.gd con _rank().
+const RANKS := {
+	GUARD_EMBERS: ["El atacante recibe dos cargas de quemadura.", "Además, quema a los enemigos pegados al atacante."],
+	WALL_STEP: ["Bloqueando te mueves al 85 % de tu velocidad.", "Además, avanzar bloqueando aparta a los que tocas."],
+	GUARD_WAVE: ["La onda llega y empuja un 40 % más.", "Además, medio segundo después sale una segunda onda."],
+	ROCK_STAMINA: ["Bloqueando sin moverte recuperas 15 de estamina por segundo.", "Además, si un golpe fuera a romperte la guardia, aguantas. Una vez cada 10 s."],
+	TIDE_WALL: ["Moja también a los que rodean al atacante.", "Además, cada tres golpes parados sale una ola que moja y empuja."],
+	FROST_SHIELD: ["La ralentización dura el doble.", "Congela en vez de ralentizar. A élites y jefes los sigue ralentizando."],
+	WIND_WALL: ["El proyectil desviado hace un 50 % más de daño.", "Además, sigue hacia un segundo enemigo."],
+	SHIELD_BASH: ["Tienes 2,5 s para usar el golpe tras soltar el bloqueo.", "Además, aturde a quien alcanza."],
+	LIGHT_EDGE: ["+4 de daño en los ataques ligeros.", "Además, cada cuarto ligero acertado hace el doble de daño."],
+	HEAVY_EDGE: ["+8 de daño en los ataques pesados.", "Además, derrotar a alguien con un pesado devuelve su estamina."],
+	QUICK_STEP: ["Te mueves un 14 % más rápido.", "Además, derrotar a un enemigo te acelera otro 20 % durante 3 s."],
+	STEADY_GUARD: ["Los bloqueos consumen un 35 % menos de estamina.", "Además, el primer golpe que paras no cuesta nada. Espera de 4 s."],
+	EFFICIENT_PULSE: ["El pulso cuesta 8 puntos menos de maná.", "Además, si alcanza a dos o más enemigos devuelve la mitad de su coste."],
+	SECOND_WIND: ["Regeneras estamina un 35 % más rápido.", "Además, por debajo de un cuarto de la barra se regenera al doble."],
+	SAVIA_HUNTER: ["Recuperas 5 de maná al derrotar a un enemigo.", "Además, recuperas 1 de vida."],
+	EMBER_PULSE: ["R añade dos cargas a los enemigos que ya están ardiendo.", "Además, R prende a los que aún no arden."],
+	EMBER_SPREAD: ["Los enemigos prendidos por la explosión empiezan con dos cargas.", "Además, la explosión alcanza un 50 % más lejos."],
+	WATER_PULSE: ["R moja a los enemigos durante 6 s.", "Además, ralentiza a los que ya estaban mojados."],
+	GALE_CUT: ["La ráfaga llega un 50 % más lejos.", "Además, abarca el doble de ancho."],
+	CRASH: ["El choque hace +14 de daño.", "Además, golpea a los que estén al lado."],
+	INERTIA: ["El siguiente pesado empieza con media carga.", "También la da un pesado con carga completa que acierta."],
+	WHIRL: ["Atrae a los enemigos de toda el área.", "Además, los atraídos quedan ralentizados."],
+	TREMOR: ["Las grietas duran 5 s.", "Además, el suelo agrietado daña a quien lo pisa."],
+	SPEAR_TIP: ["La punta hace +6 de daño.", "Además, ese golpe clava dos puntas."],
+	PIERCE: ["La tercera estocada hace +3 de daño a los que haya detrás del primero.", "Además, atraviesan todas las estocadas."],
+	LIVING_CHAIN: ["Cada remate seguido suma +3 de daño a tus ligeros, hasta +9.", "Además, cada tercer remate seguido hace el doble de daño."],
+	WEAK_POINT: ["Con un enemigo marcado, el pesado cuesta la mitad de estamina.", "Además, si lo derrota, la marca pasa al enemigo más cercano."],
+	DOUBLE_CUT: ["El segundo pesado no cuesta estamina.", "Además, si aciertan los dos, el aturdimiento dura el doble."],
+	FENCER_STEP: ["El remate llega el doble de lejos.", "Además, atraviesas al enemigo y quedas a su espalda."],
+	SHOT_CUTTER: ["También los destruyen los pesados, y cada proyectil cortado devuelve 10 de estamina.", "Además, el proyectil vuelve por donde vino."],
+	DEEP_TIPS: ["Las puntas duran 10 s en vez de 6.", "Además, arrancar 6 o más a un enemigo lo aturde."],
+	BALLAST: ["Cada punta lo frena un 8 %.", "Además, con 6 puntas no puede saltar, salvo élites y jefes."],
+	HARVEST: ["Cada punta arrancada devuelve 5 de estamina.", "Además, arrancar 4 o más a la vez cura 1 de vida."],
+	RETURN_EDGE: ["Las puntas que vuelven hacen el doble de daño.", "Además, dejan una punta clavada en cada enemigo que cruzan."],
+	IRON_BODY: ["Cargando el pesado recibes un 50 % menos de daño.", "Además, cada golpe que recibes añade un tercio de carga."],
+	AVALANCHE: ["El golpe de los caídos llega un 50 % más lejos.", "Además, los que mueren así también golpean."],
+	BARK: ["+12 de vida máxima.", "Además, al bajar del 30 % de vida recibes la mitad de daño durante 4 s. Una vez por sala."],
+	TOUGH_SKIN: ["Cada golpe que recibes te hace 2 de daño menos (mínimo 1).", "Además, el primer golpe que te hiere en cada sala hace la mitad."],
+	FIRM_SIP: ["Además, bebes un 30 % más rápido.", "Además, mientras bebes recibes la mitad de daño."],
+	SECOND_BEAT: ["Un golpe mortal te deja con un 25 % de la vida. Una vez por expedición.", "Además, se recarga cada tres pisos."],
+}
 const SPEAR_UPGRADES := [SPEAR_TIP, PIERCE, SPEAR_PARRY]
 const SPEAR_TIP_DAMAGE := 3
 const SPEAR_TIP_FROM := 2.0 / 3.0  # el último tercio del alcance
@@ -170,8 +243,13 @@ static func synergy_completed(choices: Array, choice: String) -> String:
 			nombres.append(nombre)
 	return ", ".join(nombres)
 
+## Sinergias que se pierden al dejar `id`.
+static func synergies_with(choices: Array, id: String) -> Array:
+	return SYNERGIES.keys().filter(func(nombre: String) -> bool:
+		return SYNERGIES[nombre].has(id) and SYNERGIES[nombre].all(func(pieza: String) -> bool: return choices.has(pieza)))
+
 static func display_name(id: String) -> String:
-	for nombres in [NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES, BERSERKER_NAMES]:
+	for nombres in [NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES, BERSERKER_NAMES, DEFENSE_NAMES]:
 		if nombres.has(id):
 			return nombres[id]
 	return id
@@ -193,7 +271,7 @@ static func description(id: String) -> String:
 		SIDESTEP_PARRY: return "Tras un parry, mantén una dirección lateral y usa un ligero para dar un paso y cortar."
 		EMBER_HEAVY: return "Tras un parry, tu siguiente pesado aplica quemadura y prende la hierba a su alcance. Con la lanza, arrancar puntas con el parry también quema."
 		EMBER_PULSE: return "R añade una carga a los enemigos que ya están ardiendo."
-		EMBER_SPREAD: return "La explosión de quemadura prende a los enemigos cercanos que aún no arden."
+		EMBER_SPREAD: return "La explosión de quemadura llega más lejos, prende a los cercanos y renueva a los que ya arden."
 		GALE_CUT: return "El segundo ligero lanza una ráfaga. Si alcanza fuego en un enemigo, genera una descarga que salta entre enemigos mojados."
 		WATER_PULSE: return "R moja a los enemigos durante 4 s y apaga las llamas del suelo a su alcance."
 		GUARD_EMBERS: return "Al parar un golpe cuerpo a cuerpo, el atacante recibe una carga de quemadura."
@@ -220,5 +298,20 @@ static func description(id: String) -> String:
 		SPEAR_TIP: return "La estocada que acierta con el último tercio de la lanza hace +%d de daño." % SPEAR_TIP_DAMAGE
 		PIERCE: return "La tercera estocada atraviesa: alcanza a todos los enemigos de su línea, no solo al primero."
 		SPEAR_PARRY: return "Un parry con la lanza aleja al atacante hasta la punta."
+		LIVING_CHAIN: return "Tras acertar el remate, el combo sigue desde el segundo ligero."
+		WEAK_POINT: return "El remate marca al enemigo 4 s: tu próximo pesado le hace un 50 % más de daño."
+		DOUBLE_CUT: return "El segundo pesado hace +10 de daño a quien ya recibió el primero."
+		FENCER_STEP: return "El remate te lleva hasta el enemigo al que apuntas."
+		SHOT_CUTTER: return "Tus ligeros destruyen los proyectiles que tocan."
+		DEEP_TIPS: return "Caben 9 puntas en cada enemigo en vez de 6."
+		BALLAST: return "Cada punta clavada frena un 5 % al enemigo, hasta la mitad. A élites y jefes los frena la mitad."
+		HARVEST: return "Cada punta que arrancas devuelve 3 de estamina."
+		RETURN_EDGE: return "Las puntas arrancadas hieren a los enemigos que cruzan al volver a tu mano."
+		IRON_BODY: return "Mientras cargas el pesado recibes un 30 % menos de daño."
+		AVALANCHE: return "Quien muere por tu pesado golpea a los enemigos que tiene cerca, con la mitad de daño."
+		BARK: return "+6 de vida máxima."
+		TOUGH_SKIN: return "Cada golpe que recibes te hace 1 de daño menos (mínimo 1)."
+		FIRM_SIP: return "Un golpe ya no te corta la poción."
+		SECOND_BEAT: return "Un golpe mortal te deja con 1 de vida. Una vez por expedición."
 		REMOTE_PULSE: return "Tras un parry cuerpo a cuerpo, el pulso sale del atacante en la dirección que apuntes."
 	return ""

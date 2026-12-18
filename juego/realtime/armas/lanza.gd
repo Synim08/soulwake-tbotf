@@ -42,9 +42,18 @@ const SLAM_LIFT := 26.0 # solo dibujo: lo que sube la base antes de golpear el s
 const SLAM_LENGTH := 62.0
 const SLAM_HOLD := 0.14 # lo que se queda plantada
 const REAP_TIME := 0.22 # lo que tardan las puntas en volver a la mano
+const DEEP_TIP_LIMIT := 9 # Puntas hondas
+const DEEP_TIP_TIME := 10.0
+const DEEP_TIP_STUN := 1.0
+const FULL_TIPS := 6 # las que piden los rangos 3 de Puntas hondas y Lastre
+const BALLAST_LIMIT := 0.5
+const HARVEST_HEAL := 4
+const RETURN_DAMAGE := 3 # Vuelta afilada: por cada punta que lo cruza
+const RETURN_WIDTH := 10.0
 
 var tips := {} # índice de enemigo -> {count, time}
 var flights: Array[Dictionary] = [] # solo dibujo: {from, to, count, time, total}; to INF, vuelve a Caelan
+var tip_landed := false  # el último golpe medido acertó con la punta
 var slammed := false # solo dibujo: el último golpe arrancó puntas
 var hop_left := 0.0 # lo que queda del salto atrás
 var hop_direction := Vector2.ZERO
@@ -53,7 +62,7 @@ var hop_direction := Vector2.ZERO
 ## Las suyas y las del combo de la espada que le saltan en la tercera estocada (combo_step);
 ## Corte de vendaval no, porque su Viento alarga la estocada.
 static func own_upgrades() -> Array:
-	return Upgrade.SPEAR_UPGRADES + [Upgrade.BREAKING_CUT, Upgrade.IMPULSE, Upgrade.CUT_AND_PARRY]
+	return Upgrade.SPEAR_UPGRADES + Upgrade.SPEAR_V13 + [Upgrade.BREAKING_CUT, Upgrade.IMPULSE, Upgrade.CUT_AND_PARRY]
 
 
 func timing(heavy: bool, second: bool, follow_up: bool) -> Array:
@@ -80,7 +89,7 @@ func fury() -> Dictionary:
 func on_hit(index: int) -> void:
 	if arena.attack_heavy and arena.fury.is_empty():
 		return
-	_nail(index, 1)
+	_nail(index, 2 if tip_landed and arena._rank(Upgrade.SPEAR_TIP) >= 3 else 1)
 
 
 ## Muro de viento: la bola devuelta lleva las puntas clavadas y se las deja a quien alcanza.
@@ -90,7 +99,23 @@ func on_deflect_hit(index: int) -> void:
 
 
 func _nail(index: int, count: int) -> void:
-	tips[index] = {"count": mini(tips.get(index, {"count": 0}).count + count, TIP_LIMIT), "time": TIP_TIME}
+	tips[index] = {"count": mini(tips.get(index, {"count": 0}).count + count, _tip_limit()), "time": DEEP_TIP_TIME if arena._rank(Upgrade.DEEP_TIPS) >= 2 else TIP_TIME}
+
+
+func _tip_limit() -> int:
+	return DEEP_TIP_LIMIT if arena._level_upgrade(Upgrade.DEEP_TIPS) else TIP_LIMIT
+
+
+## Lastre.
+func enemy_pace(index: int) -> float:
+	if not tips.has(index) or not arena._level_upgrade(Upgrade.BALLAST):
+		return 1.0
+	var slow := minf(BALLAST_LIMIT, tips[index].count * (0.05 if arena._rank(Upgrade.BALLAST) == 1 else 0.08))
+	return 1.0 - slow * (0.5 if arena._elite_or_boss(index) else 1.0)
+
+
+func pins(index: int) -> bool:
+	return tips.has(index) and tips[index].count >= FULL_TIPS and arena._rank(Upgrade.BALLAST) >= 3 and not arena._elite_or_boss(index)
 
 
 ## El pesado y el parry arrancan todas las puntas. La ira sube su daño; las mejoras no, que se sumarían por cada punta.
@@ -99,23 +124,39 @@ func reap(defeated_now: Array[int], parry: bool = false) -> Array[int]:
 	var reached: Array[int] = []
 	if not parry and not slammed:
 		return reached
+	var raged: float = 1.0 + arena.RAGE_DAMAGE * arena.rage / arena.RAGE_MAX
+	var ripped := 0
+	var crossed := {} # enemigo -> puntas que lo cruzan al volver
 	for index: int in tips:
 		var enemy: Dictionary = arena.enemies[index]
 		if not arena._enemy_available(index):
 			continue
 		flights.append({"from": enemy.position, "to": Vector2.INF, "count": tips[index].count, "time": REAP_TIME, "total": REAP_TIME})
+		ripped += tips[index].count
+		if arena._level_upgrade(Upgrade.RETURN_EDGE):
+			for other in arena.enemies.size():
+				var at: Vector2 = arena.enemies[other].position
+				if other != index and arena._enemy_available(other) and at.distance_to(Geometry2D.get_closest_point_to_segment(at, enemy.position, arena.player)) <= arena.ENEMY_RADIUS + RETURN_WIDTH:
+					crossed[other] = crossed.get(other, 0) + tips[index].count
 		if enemy.hp <= 0:
 			continue
-		var applied: int = mini(enemy.hp, roundi(tips[index].count * TIP_DAMAGE * (1.0 + arena.RAGE_DAMAGE * arena.rage / arena.RAGE_MAX)))
-		enemy.hp -= applied
-		enemy.hit_flash = arena.HIT_FLASH_DURATION
-		arena.impact_sparks.append({"position": enemy.position, "time": arena.HIT_FLASH_DURATION})
-		arena._alert_enemy(index, arena.exploration)
-		arena._float_damage(enemy.position + Vector2(0, -16), applied, Color.WHITE)  # encima del número del barrido
-		if enemy.hp == 0:
-			defeated_now.append(index)
+		_wound(index, roundi(tips[index].count * TIP_DAMAGE * raged), defeated_now)
+		if enemy.hp > 0 and tips[index].count >= FULL_TIPS and arena._rank(Upgrade.DEEP_TIPS) >= 3 and enemy.phase != "air" and not arena._elite_or_boss(index):
+			arena._stun_enemy(index, DEEP_TIP_STUN)
 		reached.append(index)
 	tips.clear()
+	for index: int in crossed:
+		if arena.enemies[index].hp <= 0:
+			continue
+		_wound(index, roundi(crossed[index] * RETURN_DAMAGE * mini(2, arena._rank(Upgrade.RETURN_EDGE)) * raged), defeated_now)
+		if not reached.has(index):
+			reached.append(index)
+		if arena.enemies[index].hp > 0 and arena._rank(Upgrade.RETURN_EDGE) >= 3:
+			_nail(index, 1)
+	if ripped > 0 and arena._level_upgrade(Upgrade.HARVEST):
+		arena.combat.stamina = minf(arena.combat.STAMINA_MAX, arena.combat.stamina + ripped * (3.0 if arena._rank(Upgrade.HARVEST) == 1 else 5.0))
+		if ripped >= HARVEST_HEAL and arena._rank(Upgrade.HARVEST) >= 3:
+			arena.combat.hp = mini(arena.combat.max_hp(), arena.combat.hp + 1)
 	return reached
 
 
@@ -124,7 +165,7 @@ func _ripping() -> bool:
 	return arena.attack_heavy and arena.fury.is_empty() and not tips.is_empty()
 
 
-func heavy_cost(cost: float) -> float:
+func heavy_cost(cost: float, _follow_up: bool = false) -> float:
 	return cost if tips.is_empty() else minf(cost, TIP_HEAVY_COST)
 
 
@@ -152,7 +193,8 @@ func strike(heavy_effects: bool) -> Dictionary:
 		golpe.damage = SPEAR_FINISHER_DAMAGE if finisher else (SPEAR_SECOND_DAMAGE if light_combo_step == 2 else SPEAR_FIRST_DAMAGE)
 	golpe.fire = arena.weapon_addons.has("fire") and finisher
 	golpe.close = SPEAR_CLOSE
-	golpe.single = not arena.attack_riposte and not (finisher and arena._level_upgrade(Upgrade.PIERCE))  # Atravesar
+	golpe.single = not arena.attack_riposte and not ((finisher or arena._rank(Upgrade.PIERCE) >= 3) and arena._level_upgrade(Upgrade.PIERCE))  # Atravesar
+	golpe.pierce = 3 if arena._rank(Upgrade.PIERCE) >= 2 and not golpe.single else 0
 	golpe.tip = -1.0  # Punta certera: desde esta distancia pega más; -1, nunca
 	if arena._level_upgrade(Upgrade.SPEAR_TIP):
 		golpe.tip = 0.0 if arena.attack_riposte and arena._synergy("Parada a la punta") else golpe.reach * Upgrade.SPEAR_TIP_FROM
@@ -161,8 +203,9 @@ func strike(heavy_effects: bool) -> Dictionary:
 
 func damage_at(golpe: Dictionary, distance: float) -> int:
 	var tip: float = golpe.get("tip", -1.0)
-	if tip >= 0.0 and distance >= tip:
-		return golpe.damage + Upgrade.SPEAR_TIP_DAMAGE
+	tip_landed = tip >= 0.0 and distance >= tip
+	if tip_landed:
+		return golpe.damage + Upgrade.SPEAR_TIP_DAMAGE * mini(2, arena._rank(Upgrade.SPEAR_TIP))
 	return roundi(golpe.damage * SPEAR_CLOSE_RATIO) if distance < golpe.get("close", 0.0) else golpe.damage
 
 
@@ -366,7 +409,7 @@ func strokes_3d(vista) -> Array:
 			continue
 		var center: Vector3 = vista.cuerpos[index].position
 		for k in int(tips[index].count):
-			var out := Vector3.UP.rotated(Vector3.BACK, (2.5 - k) * 0.36)
+			var out := Vector3.UP.rotated(Vector3.BACK, ((_tip_limit() - 1) * 0.5 - k) * 0.36)
 			strokes.append([center + out * 0.38 + Vector3(0, 0, 0.08), center + out * 0.75 + Vector3(0, 0, 0.08), 2.0, bone])
 	if arena.guardian_style:
 		for shot: Dictionary in arena.projectiles:

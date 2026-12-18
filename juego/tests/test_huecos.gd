@@ -1,0 +1,745 @@
+extends SceneTree
+## Huecos, rangos y bosque de prueba (run_slots.gd).
+
+const Campaign = preload("res://realtime/campaign.tscn")
+const Slots = preload("res://realtime/run_slots.gd")
+const RunProgress = preload("res://realtime/run_progress.gd")
+const Upgrade = preload("res://realtime/run_upgrade.gd")
+const Store = preload("res://realtime/expedition_store.gd")
+const Estilos = preload("res://realtime/estilos.gd")
+
+class TestStore extends Store:
+	var fail := false
+
+	func path() -> String:
+		return "user://soulwake_huecos_test_%d.json" % OS.get_process_id()
+
+	func write(state: Dictionary) -> bool:
+		if fail:
+			last_error = "Escritura de prueba interrumpida."
+			return false
+		return super.write(state)
+
+var checks := 0
+var failures := 0
+var campaign
+var arena
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _check(condition: bool, detail: String) -> void:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error(detail)
+
+func _run() -> void:
+	_test_rules()
+	campaign = Campaign.instantiate()
+	campaign.forest_test_visible = true
+	root.add_child(campaign)
+	await process_frame
+	var village: Dictionary = campaign.state.duplicate(true)
+	_test_offers()
+	_test_defense()
+	_test_guard_ranks()
+	_test_attack_ranks()
+	_test_pulse_ranks()
+	_test_mace_and_spear()
+	_test_weapon_offers()
+	_test_sword_cards()
+	_test_spear_cards()
+	_test_mace_cards()
+	_test_oblivion()
+	await _test_floors()
+	_check(campaign.state == village, "La prueba no toca la partida")
+	await _test_campaign()
+	print("Huecos y rangos: %d comprobaciones, %d fallos." % [checks, failures])
+	quit(1 if failures else 0)
+
+func _test_rules() -> void:
+	_check(Slots.levels_before(11) == 23, "Diez pisos dan 23 niveles")
+	_check([1, 2, 3, 5, 7, 9, 10].map(Slots.slots) == [4, 4, 5, 6, 7, 8, 8], "Los huecos se abren tras los pisos 2, 4, 6 y 8")
+	var levelled: Array = Upgrade.LEVEL_NAMES.keys() + Upgrade.GUARDIAN_NAMES.keys() + Upgrade.DEFENSE_NAMES.keys()
+	_check(levelled.all(func(id: String) -> bool: return Upgrade.RANKS.get(id, []).size() == 2 and not Upgrade.description(id).is_empty()), "Toda mejora que le sale al Guardián tiene tres rangos")
+	for weapon: String in ["sword", "mace", "spear"]:
+		for roll in 200:
+			var progress := Slots.fresh(RunProgress.VERSION, 10)
+			progress.rerolls = 99
+			while int(progress.level) < 23:
+				var pools := RunProgress.pools(progress.choices, false, true, RunProgress.VERSION, [], weapon)
+				pools[1] += Upgrade.DEFENSE_NAMES.keys().filter(func(id: String) -> bool: return not progress.choices.has(id))
+				var cards := Slots.offer(roll, progress, pools)
+				var full: bool = progress.choices.size() == 8
+				var unique := {}
+				for id in cards:
+					unique[id] = true
+				if unique.size() != cards.size() or (not full and cards.size() != 3) or cards.is_empty() or cards.any(func(id: String) -> bool: return progress.choices.has(id) != full):
+					_check(false, "Oferta mala: %s %d %s" % [weapon, roll, cards])
+					break
+				if cards != Slots.offer(roll, progress, pools):
+					_check(false, "La oferta no es estable")
+				Slots.choose(progress, cards[roll % cards.size()])
+			if progress.ranks.values().max() > 3:
+				_check(false, "Un rango pasa de 3")
+	var two := Slots.fresh(RunProgress.VERSION, 1)
+	var pools := RunProgress.pools([], false, true, RunProgress.VERSION, [], "sword")
+	var first := Slots.offer(7, two, pools)
+	_check(Slots.reroll(two, first), "Queda un cambio")
+	var second := Slots.offer(7, two, pools)
+	_check(second.all(func(id: String) -> bool: return not first.has(id)), "Cambiar las cartas no repite ninguna")
+	Slots.reroll(two, second)
+	_check(not Slots.reroll(two, second) and two.rerolls == 0, "Con cero cambios no hace nada")
+	var beat := Slots.fresh(RunProgress.VERSION, 4)
+	beat.ranks[Upgrade.SECOND_BEAT] = 1
+	_check(Slots.second_beat(beat, 40) == 1, "Segundo latido deja con 1")
+	beat.ranks[Upgrade.SECOND_BEAT] = 3
+	_check(Slots.second_beat(beat, 40) == 10, "A rango 2 deja con un cuarto")
+	beat.beat_floor = 4
+	beat.floor = 6
+	_check(Slots.second_beat(beat, 40) == 0, "Aún no han pasado tres pisos")
+	beat.floor = 7
+	_check(Slots.second_beat(beat, 40) == 10, "Se recarga cada tres pisos")
+
+func _open(floor_number: int, ranks: Dictionary = {}, weapon: String = "sword") -> void:
+	if is_instance_valid(campaign.route):
+		campaign.remove_child(campaign.route)
+		campaign.route.free()
+		campaign.route = null
+	campaign.returning = false
+	campaign.layout_rng.seed = 5
+	campaign.start_forest_test(floor_number)
+	arena = campaign.route
+	arena.set_physics_process(false)
+	arena.weapon = weapon
+	arena.run_progress.level = arena.run_progress.earned
+	arena.run_progress.choices = ranks.keys()
+	arena.run_progress.ranks = ranks
+	arena.route_obstacles.clear()
+	arena._refresh_vitals()
+	arena.player = Vector2(500, 400)
+	for index in arena.enemies.size():
+		arena.enemies[index].position = Vector2(900, 650)
+		arena.enemies[index].phase = "chase"
+
+func _foe(index: int, at: Vector2, hp: int = 200) -> Dictionary:
+	arena.enemies[index].position = at
+	arena.enemies[index].hp = hp
+	return arena.enemies[index]
+
+func _hit(foe: Dictionary, damage: int = 10, cost: float = 20.0, guarding := false) -> void:
+	arena.combat.invulnerable = 0.0
+	arena.guarding = guarding
+	arena._apply_enemy_hit(foe.position, arena.player.direction_to(foe.position), damage, cost, false, foe)
+
+func _strike(heavy := false, step := 1) -> void:
+	arena.attack_direction = Vector2.RIGHT
+	arena.attack_heavy = heavy
+	arena.arma.light_combo_step = 0 if heavy else step
+	arena._resolve_attack()
+	arena.hitstop_remaining = 0.0
+
+func _test_offers() -> void:
+	campaign.layout_rng.seed = 5
+	campaign.start_forest_test(1)
+	arena = campaign.route
+	arena.set_physics_process(false)
+	_check(arena.guardian_style and arena.zone == arena.Zones.ENTRY and not arena.upgrade_pending(), "El piso 1 empieza en la entrada y sin niveles")
+	arena.run_progress.xp = 4
+	arena.run_progress.drops = [[0, arena.player.x, arena.player.y, arena.zone]]
+	arena._collect_experience()
+	_check(arena.upgrade_pending() and arena._current_upgrade_offer().size() == 3, "El quinto cristal abre una oferta de tres")
+	var cards: Array = arena._current_upgrade_offer()
+	arena.hud.reroll_requested.emit()
+	_check(arena._current_upgrade_offer() != cards and arena.run_progress.rerolls == 1, "El botón cambia las cartas y gasta un uso")
+	arena._sync()
+	arena.choose_upgrade(arena._current_upgrade_offer()[0])
+	_check(not arena.upgrade_pending() and arena.run_progress.ranks.values() == [1], "Elegir llena un hueco a rango 1")
+	_open(4)
+	arena.run_progress.level = 0
+	_check(arena.run_progress.earned == 9 and arena.combat.max_hp() == 47 and arena.combat.hp == 47, "El piso 4 empieza con 9 niveles y 47 de vida")
+	_check(arena.enemies[0].spec.hp == roundi(arena.ENEMIES[0].hp * 1.6), "Los enemigos del piso 4 tienen un 60 % más de vida")
+	while arena.upgrade_pending():
+		var offered: Array = arena._current_upgrade_offer()
+		arena._sync()
+		arena.choose_upgrade(offered[0])
+	var total: int = arena.run_progress.ranks.values().reduce(func(a: int, b: int) -> int: return a + b)
+	_check(arena.run_progress.choices.size() == 5 and total == 9, "Nueve niveles: cinco huecos llenos y cuatro subidas")
+
+func _test_defense() -> void:
+	_open(1, {Upgrade.BARK: 2})
+	_check(arena.combat.max_hp() == 50 and arena.combat.hp == 50, "Corteza 2 sube la vida máxima y la cura")
+	arena.combat.accept_retaliation_pact()
+	_check(arena.combat.max_hp() == 40, "El pacto quita un 20 % de la máxima que tengas")
+	_open(1, {Upgrade.BARK: 3})
+	var foe := _foe(0, Vector2(540, 400))
+	arena.combat.hp = 20
+	_hit(foe)
+	_check(arena.combat.hp == 10 and arena.bark_time > 0.0, "Corteza 3 salta al bajar del 30 %")
+	_hit(foe)
+	_check(arena.combat.hp == 5, "Y deja el daño a la mitad")
+	_open(1, {Upgrade.TOUGH_SKIN: 3})
+	foe = _foe(0, Vector2(540, 400))
+	_hit(foe)
+	_hit(foe)
+	_check(arena.combat.hp == 38 - 4 - 8, "Piel curtida 3: la mitad el primero y dos menos cada uno")
+	_open(1, {Upgrade.FIRM_SIP: 3})
+	foe = _foe(0, Vector2(540, 400))
+	arena.combat.hp = 20
+	arena.combat.drink()
+	_hit(foe)
+	_check(arena.combat.hp == 15 and arena.combat.is_drinking() and arena.combat.drink_time < 0.35, "Trago firme 3: bebe antes, no se corta y recibe la mitad")
+	_open(1, {Upgrade.SECOND_BEAT: 2})
+	foe = _foe(0, Vector2(540, 400))
+	_hit(foe, 99)
+	_check(arena.combat.status == "active" and arena.combat.hp == 10 and arena.run_progress.beat_floor == 1, "Segundo latido salva del golpe mortal")
+	arena._refresh_vitals()
+	_hit(foe, 99)
+	_check(arena.combat.status == "lost", "Solo una vez")
+	_open(4)
+	foe = _foe(0, Vector2(540, 400))
+	_hit(foe)
+	_check(arena.combat.hp == 47 - 12, "En el piso 4 los golpes hacen un 24 % más")
+
+func _test_guard_ranks() -> void:
+	_open(1, {Upgrade.GUARD_EMBERS: 3, Upgrade.TIDE_WALL: 3})
+	var foe := _foe(0, Vector2(540, 400))
+	_foe(1, Vector2(580, 400))
+	_hit(foe, 10, 5.0, true)
+	_check(arena.burns[0].stacks == 2 and arena.burns[1].stacks == 1, "Escudo de ascuas 3: dos cargas y quema al de al lado")
+	_check(arena.wet_enemies.has(0) and arena.wet_enemies.has(1), "Muralla de marea 2 moja a los que rodean")
+	arena.burns.clear()
+	_hit(foe, 10, 5.0, true)
+	arena.burns.clear()
+	var before: float = arena.enemies[1].position.x
+	arena.player = Vector2(500, 400)  # cada golpe parado lo empuja un poco
+	_hit(foe, 10, 5.0, true)
+	_check(arena.enemies[1].position.x > before, "Muralla de marea 3: el tercer golpe parado suelta la ola")
+	_open(1, {Upgrade.FROST_SHIELD: 3})
+	foe = _foe(0, Vector2(540, 400))
+	arena.wet_enemies[0] = 4.0
+	_hit(foe, 10, 5.0, true)
+	_check(arena._enemy_ice_rate(0) == 0.0, "Escudo escarchado 3 congela")
+	_open(1, {Upgrade.FROST_SHIELD: 2})
+	foe = _foe(0, Vector2(540, 400))
+	arena.wet_enemies[0] = 4.0
+	_hit(foe, 10, 5.0, true)
+	_check(arena.chilled_enemies[0].time == 4.0 and arena.chilled_enemies[0].lock >= 4.0, "Escudo escarchado 2 dura el doble")
+	_open(1, {Upgrade.ROCK_STAMINA: 3})
+	foe = _foe(0, Vector2(540, 400))
+	arena.combat.stamina = 10.0
+	_hit(foe, 10, 60.0, true)
+	_check(arena.combat.guard_break == 0.0 and arena.combat.stamina > 0.0 and arena.combat.hp == 38, "Aguante de roca 3 salva la guardia")
+	_hit(foe, 10, 60.0, true)
+	_check(arena.combat.guard_break > 0.0, "Pero no dos veces seguidas")
+	_open(1, {Upgrade.STEADY_GUARD: 3})
+	foe = _foe(0, Vector2(540, 400))
+	_hit(foe, 10, 50.0, true)
+	_check(arena.combat.stamina == 100.0, "Guardia firme 3: el primer golpe no cuesta")
+	_hit(foe, 10, 50.0, true)
+	_check(is_equal_approx(arena.combat.stamina, 100.0 - 50.0 * 0.65 * 0.6), "Guardia firme 2: un 35 % menos")
+	_open(1, {Upgrade.GUARD_WAVE: 3})
+	foe = _foe(0, Vector2(615, 400))
+	arena.guard_parries = 1
+	arena._guard_released()
+	_check(foe.position.x > 660.0 and arena.wave_echo > 0.0, "Onda de guardia 3 llega más lejos y deja otra en camino")
+	_open(1, {Upgrade.SHIELD_BASH: 3})
+	foe = _foe(0, Vector2(540, 400))
+	arena.guard_parries = 1
+	arena._guard_released()
+	_check(arena.shield_bash_time == 2.5, "Golpe de escudo 2 da 2,5 s")
+	_strike()
+	_check(foe.phase == "stun", "Golpe de escudo 3 aturde")
+	_open(1, {Upgrade.WIND_WALL: 3})
+	_foe(0, Vector2(600, 400))
+	_foe(1, Vector2(700, 400))
+	arena._deflect_shot(Vector2(520, 400))
+	for _frame in 120:
+		arena._step_projectiles(1.0 / 60.0)
+	_check(arena.enemies[0].hp == 200 - 11 and arena.enemies[1].hp == 200 - 11 and arena.projectiles.is_empty(), "Muro de viento 3 alcanza a dos, con la mitad más de daño")
+	_open(1, {Upgrade.WALL_STEP: 3})
+	foe = _foe(0, Vector2(535, 400))
+	arena.guarding = true
+	arena._wall_push(Vector2(4, 0))
+	_check(foe.position.x > 535.0 and arena._guard_pace() == 0.85, "Paso de muralla 3 aparta al avanzar")
+
+func _test_attack_ranks() -> void:
+	_open(1)
+	var foe := _foe(0, Vector2(540, 400))
+	_strike()
+	var light: int = 200 - int(foe.hp)
+	_open(1, {Upgrade.LIGHT_EDGE: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	for _swing in 3:
+		foe.position = Vector2(540, 400)
+		_strike()
+	_check(foe.hp == 900 - 3 * (light + 4), "Filo ligero 2: +4")
+	foe.position = Vector2(540, 400)
+	_strike()
+	_check(foe.hp == 900 - 5 * (light + 4), "Filo ligero 3: el cuarto hace el doble")
+	_open(1, {Upgrade.HEAVY_EDGE: 3, Upgrade.QUICK_STEP: 3, Upgrade.SAVIA_HUNTER: 3})
+	_foe(0, Vector2(540, 400), 1)
+	arena.combat.hp = 20
+	arena.combat.stamina = 10.0
+	arena.heavy_paid = 50.0
+	_strike(true)
+	_check(arena.combat.stamina == 60.0, "Peso contundente 3 devuelve la estamina al derrotar")
+	_check(arena.haste_time == 3.0 and arena.combat.hp == 21, "Paso ágil 3 acelera y Cazador de savia 3 cura")
+	_open(1, {Upgrade.GALE_CUT: 2, Upgrade.EMBER_SPREAD: 3})
+	_foe(0, Vector2(670, 400))
+	_foe(1, Vector2(755, 400))
+	arena.wet_enemies[0] = 4.0
+	_strike(false, 2)
+	_check(arena.chilled_enemies.has(0), "Corte de vendaval 2 llega más lejos")
+	for _load in 3:
+		arena._apply_burn(0)
+	_check(arena.burns.has(1) and arena.burns[1].stacks == 2, "Brasa viajera 3: más lejos y con dos cargas")
+	_open(1, {Upgrade.EMBER_SPREAD: 1})
+	_foe(0, Vector2(600, 400), 900)
+	_foe(1, Vector2(695, 400), 900)
+	for _load in 3:
+		arena._apply_burn(1)
+	arena.burns[1].time = 0.5
+	for _load in 3:
+		arena._apply_burn(0)
+	_check(arena.burns[1].stacks == 3 and arena.burns[1].time == 3.0, "Brasa viajera renueva al que ya ardía y conserva sus cargas")
+	for _step in 120:
+		arena._step_fire(0.1)
+	_check(arena.burns.is_empty(), "Dos enemigos juntos no se renuevan sin fin")
+
+func _test_pulse_ranks() -> void:
+	_open(1, {Upgrade.EMBER_PULSE: 3, Upgrade.WATER_PULSE: 3, Upgrade.EFFICIENT_PULSE: 3})
+	_foe(0, Vector2(560, 400))
+	_foe(1, Vector2(560, 430))
+	arena.aim = Vector2.RIGHT
+	arena.wet_enemies[0] = 4.0
+	arena._start_pulse()
+	_check(arena.burns.has(0) and arena.burns.has(1), "Pulso de ascuas 3 prende a quien no ardía")
+	_check(arena.chilled_enemies.has(0) and arena.wet_enemies.get(1, 0.0) == 6.0, "Pulso de marea 3 frena a los mojados y moja 6 s")
+	_check(is_equal_approx(arena.combat.mana, 100.0 - 17.0 / 2.0), "Pulso eficiente 3 devuelve la mitad al alcanzar a dos")
+	_open(1, {Upgrade.EMBER_PULSE: 2})
+	_foe(0, Vector2(560, 400))
+	arena.aim = Vector2.RIGHT
+	arena._apply_burn(0)
+	arena.pulse_time = 0.0
+	arena._start_pulse()
+	_check(arena.fire_blasts.size() == 1, "Pulso de ascuas 2 pone dos cargas y explota")
+
+func _test_weapon_offers() -> void:
+	for weapon: String in ["sword", "spear", "mace"]:
+		_open(1, {}, weapon)
+		var pools: Array = arena._slot_pools([])
+		_check(pools[1].size() >= 5 and pools[0].size() >= 6 and not pools[2].is_empty() and pools[1].all(func(id: String) -> bool: return not pools[0].has(id) and not pools[2].has(id)), "Tres grupos sin repetir: " + weapon)
+		var counts := [0, 0, 0, 0]  # ofertas con 0, 1, 2 y 3 cartas del arma
+		for roll in 600:
+			counts[Slots.offer(roll, arena.run_progress, pools).filter(func(id: String) -> bool: return pools[1].has(id)).size()] += 1
+		_check(counts.min() > 0 and counts[0] < 270, "Al azar: de ninguna a tres cartas del arma, %s %s" % [weapon, counts])
+		arena.run_progress.v = RunProgress.SLOTS_VERSION
+		_check(not arena._slot_pools([])[1].any(func(id: String) -> bool: return id in Upgrade.SWORD_V13 + Upgrade.SPEAR_V13 + Upgrade.MACE_V13), "Las expediciones de antes no reciben las nuevas")
+
+## Juega `actions` seguidas, con la entrada ya pulsada; a quien recibe los golpes se le sujeta en su sitio.
+func _combo(actions: Array, hold: Dictionary = {}) -> Array:
+	var steps := []
+	arena.aim = Vector2.RIGHT
+	arena.combat.stamina = 100.0
+	for action: String in actions:
+		var waited := 0
+		while not arena._queue_attack(action) and waited < 120:
+			_tick(hold)
+			waited += 1
+		waited = 0
+		while not arena.pending_attack.is_empty() and waited < 120:
+			arena.pending_time = 0.2
+			_tick(hold)
+			waited += 1
+		while arena.arma.combo_queued or arena.arma.heavy_queued:
+			_tick(hold)
+		steps.append(arena.arma.swing_step() if arena.attack_time > 0.0 else -1)
+	while arena.attack_time > 0.0:
+		_tick(hold)
+	return steps
+
+func _tick(hold: Dictionary) -> void:
+	arena.hitstop_remaining = 0.0
+	arena.arma.step(1.0 / 60.0)
+	arena._buffered_attack_step(1.0 / 60.0)
+	arena._advance_attack(1.0 / 60.0)
+	for index in hold:
+		arena.enemies[index].position = hold[index]
+
+func _test_sword_cards() -> void:
+	var spot := {0: Vector2(545, 400)}
+	var loss := func(ranks: Dictionary, actions: Array) -> int:
+		_open(1, ranks)
+		_foe(0, spot[0], 900)
+		for action_group: Array in actions:
+			_combo(action_group, spot)
+		return 900 - int(arena.enemies[0].hp)
+	_open(1)
+	_foe(0, spot[0], 900)
+	_check(_combo(["light", "light", "light", "light"], spot) == [1, 2, 3, 1], "Sin Cadena viva el remate cierra el combo")
+	_open(1, {Upgrade.LIVING_CHAIN: 1})
+	_foe(0, spot[0], 900)
+	arena.combat.stamina = 100.0
+	_check(_combo(["light", "light", "light"], spot) == [1, 2, 3], "Cadena viva empieza igual")
+	_check(_combo(["light", "light"], spot) == [2, 3], "Tras el remate sigue desde el segundo, también con el margen de después")
+	_check(_combo(["light"], {}) == [2] and arena.arma.links == 2, "Y cuenta los remates seguidos")
+	var chain := [["light", "light", "light"], ["light", "light"], ["light", "light"]]
+	var plain: int = loss.call({Upgrade.LIVING_CHAIN: 1}, chain)
+	_check(loss.call({Upgrade.LIVING_CHAIN: 2}, chain) == plain + 3 * 2 + 6 * 2, "Cadena viva 2 suma 3 por remate seguido")
+	_check(loss.call({Upgrade.LIVING_CHAIN: 3}, chain) == plain + 18 + 24, "Cadena viva 3: el tercer remate, el doble")
+	# Punto débil
+	_open(1, {Upgrade.WEAK_POINT: 3})
+	_foe(0, spot[0], 73)  # 12 + 15 + 18 del combo y 28 del pesado: solo lo derrota el 50 % de más
+	arena.enemies[0].hp = 80
+	_foe(1, Vector2(700, 400))
+	_combo(["light", "light", "light"], spot)
+	_check(arena.arma.marks.has(0) and arena.arma.heavy_cost(50.0) == 25.0, "Punto débil marca y abarata el pesado")
+	_combo(["heavy"], spot)
+	_check(arena.enemies[0].hp == 0 and arena.arma.marks.has(1) and not arena.arma.marks.has(0), "El pesado derrota al marcado y la marca pasa al más cercano")
+	arena.arma.step(5.0)
+	_check(arena.arma.marks.is_empty() and arena.arma.heavy_cost(50.0) == 50.0, "La marca caduca")
+	# Doble tajo
+	var heavies: int = loss.call({}, [["heavy", "heavy"]])
+	_check(loss.call({Upgrade.DOUBLE_CUT: 1}, [["heavy", "heavy"]]) == heavies + 10, "Doble tajo: +10 el segundo")
+	_open(1, {Upgrade.DOUBLE_CUT: 3})
+	_foe(0, spot[0], 900)
+	_combo(["heavy"], spot)
+	arena._queue_attack("heavy")
+	arena.combat.stamina = 0.0
+	arena._buffered_attack_step(0.01)
+	_check(arena.attack_time > 0.0 and arena.arma.swing_step() == 4, "Doble tajo 2: el segundo sale sin estamina")
+	while not arena.attack_resolved:
+		_tick(spot)
+	_check(arena.enemies[0].phase == "stun" and arena.enemies[0].time > 1.0, "Doble tajo 3 aturde más")
+	# Paso de esgrima
+	for rank in [1, 2, 3]:
+		_open(1, {Upgrade.FENCER_STEP: rank})
+		_foe(0, Vector2(670, 400), 900)
+		arena.arma.late_time = 0.1
+		arena.arma.late_light = 2
+		_combo(["light"])
+		_check((arena.enemies[0].hp < 900) == (rank >= 2), "Paso de esgrima %d: con rango 2 llega a 170" % rank)
+		_check((arena.player.x > arena.enemies[0].position.x) == (rank == 3), "Solo el rango 3 atraviesa (%d)" % rank)
+	# Corta-proyectiles
+	for rank in [0, 1, 2, 3]:
+		_open(1, {Upgrade.SHOT_CUTTER: rank} if rank > 0 else {})
+		arena.projectiles = [{"position": Vector2(545, 400), "direction": Vector2.LEFT, "time": 1.0}] as Array[Dictionary]
+		_combo(["light"])
+		_check(arena.projectiles.size() == (0 if rank in [1, 2] else 1) and (rank < 3 or (arena.projectiles[0].deflected and arena.projectiles[0].direction == Vector2.RIGHT)), "Corta-proyectiles %d" % rank)
+		_check(arena.combat.stamina == (85.0 if rank >= 2 else 75.0), "Cortar devuelve estamina desde el rango 2 (%d)" % rank)
+		arena.projectiles = [{"position": Vector2(545, 400), "direction": Vector2.LEFT, "time": 1.0}] as Array[Dictionary]
+		_combo(["heavy"])
+		_check(arena.projectiles.size() == (0 if rank == 2 else 1), "Los pesados cortan desde el rango 2 (%d)" % rank)
+
+func _test_spear_cards() -> void:
+	_open(1, {Upgrade.DEEP_TIPS: 3, Upgrade.HARVEST: 3}, "spear")
+	var foe := _foe(0, Vector2(590, 400), 900)
+	for _tip in 12:
+		arena.arma._nail(0, 1)
+	_check(arena.arma.tips[0].count == 9 and arena.arma.tips[0].time == 10.0, "Puntas hondas: nueve y 10 s")
+	arena.combat.stamina = 10.0
+	arena.combat.hp = 20
+	_strike(true)
+	_check(foe.hp == 900 - 72 and foe.phase == "stun", "Arrancar seis o más aturde")
+	_check(arena.combat.stamina == 55.0 and arena.combat.hp == 21, "Cosecha 3: 5 por punta y 1 de vida")
+	_open(1, {Upgrade.BALLAST: 3}, "spear")
+	foe = _foe(0, Vector2(590, 400))
+	arena.arma._nail(0, 2)
+	_check(is_equal_approx(arena._enemy_time_rate(0), 0.84) and arena._enemy_time_rate(1) == 1.0 and not arena.arma.pins(0), "Lastre frena por punta, solo a quien las lleva")
+	arena.arma._nail(0, 4)
+	_check(arena._is_slime_jumper(0) and arena.arma.pins(0) and arena._enemy_time_rate(0) >= 0.5, "Con seis no puede saltar y nunca baja de la mitad")
+	arena.heavy_hint_seen = true  # si no, el primer aviso de salto lo apunta en la campaña
+	for loaded: bool in [true, false]:
+		if not loaded:
+			arena.arma.tips.clear()
+		foe.position = Vector2(590, 400)
+		foe.phase = "chase"
+		foe.alert = true
+		for _frame in 20:
+			arena._step_enemies(1.0 / 60.0)
+		_check((foe.phase == "chase") == loaded, "Saltador %s" % ("sujeto" if loaded else "libre"))
+	for rank in [1, 2, 3]:
+		_open(1, {Upgrade.RETURN_EDGE: rank}, "spear")
+		foe = _foe(0, Vector2(700, 400))
+		var between := _foe(1, Vector2(600, 405))
+		var aside: Dictionary = _foe(range(2, arena.enemies.size()).filter(func(i: int) -> bool: return arena._enemy_available(i))[0], Vector2(600, 500))
+		arena.arma._nail(0, 3)
+		_strike(true)
+		_check(foe.hp == 200 - 24 and between.hp == 200 - 9 * mini(rank, 2) and aside.hp == 200, "Vuelta afilada %d hiere solo al que cruza" % rank)
+		_check(arena.arma.tips.has(1) == (rank == 3) and not arena.arma.tips.has(0), "Y a rango 3 le deja una punta (%d)" % rank)
+
+func _test_mace_cards() -> void:
+	var third: int = range(2, arena.enemies.size()).filter(func(i: int) -> bool: return arena._enemy_available(i))[0]
+	for rank in [0, 1, 2, 3]:
+		_open(1, {Upgrade.IRON_BODY: rank} if rank > 0 else {}, "mace")
+		var foe := _foe(0, Vector2(540, 400))
+		arena.arma.mace_charging = true
+		_hit(foe)
+		_check(arena.combat.hp == 38 - [10, 7, 5, 5][rank], "Cuerpo de hierro %d" % rank)
+		_check(is_equal_approx(arena.arma.mace_charge(), 1.0 / 3.0 if rank == 3 else 0.0), "Solo a rango 3 el golpe carga (%d)" % rank)
+		arena.arma.mace_charging = false
+		_hit(foe)
+		_check(arena.combat.hp == 28 - [10, 7, 5, 5][rank], "Sin cargar no protege (%d)" % rank)
+	for rank in [0, 1, 2, 3]:
+		_open(1, {Upgrade.AVALANCHE: rank} if rank > 0 else {}, "mace")
+		_foe(0, Vector2(540, 400), 1)
+		_foe(1, Vector2(650, 400), 5)  # fuera del pesado sin carga, a 110 del primero
+		_foe(third, Vector2(760, 400), 5)  # a 110 del segundo
+		arena.attack_charge = 0.0
+		var alive: Array = arena._near(arena.player, 400.0)
+		_strike(true)
+		var fallen := alive.filter(func(i: int) -> bool: return arena.enemies[i].hp == 0)
+		_check(fallen == [[0], [0], [0, 1], [0, 1, third]][rank], "Avalancha %d: %s de %s" % [rank, fallen, alive])
+
+func _test_mace_and_spear() -> void:
+	_open(1, {Upgrade.TREMOR: 3, Upgrade.INERTIA: 3, Upgrade.WHIRL: 3}, "mace")
+	var foe := _foe(0, Vector2(545, 400), 400)
+	arena.attack_charge = 1.0
+	_strike(true)
+	_check(arena.tremor.time == 5.0 and arena.chilled_enemies.has(0), "Temblor 2 dura 5 s y Remolino 3 frena también a los de cerca")
+	_check(arena.arma.mace_stored_charge == 0.5, "Inercia 3: el pesado cargado guarda media carga")
+	var before: int = foe.hp
+	arena._advance_tremor(1.1)
+	_check(foe.hp == before - 3, "Temblor 3 daña a quien pisa")
+	_open(1, {Upgrade.CRASH: 3}, "mace")
+	for added in arena.sendero_enemies:
+		added.zone = arena.zone  # en la entrada solo hay dos enemigos
+	var extra: int = arena._sendero_first_enemy()
+	var group := [0, 1, extra]
+	_foe(group[0], Vector2(540, 400))
+	_foe(group[1], Vector2(590, 400))
+	_foe(group[2], Vector2(560, 455))
+	var crashed: Array[int] = []
+	arena.arma._mace_push(group[0], arena.player, 60.0, crashed)
+	_check(group.all(func(i: int) -> bool: return arena.enemies[i].hp == 186), "Choque 3 golpea a los dos y al de al lado")
+	_open(1, {Upgrade.SPEAR_TIP: 3, Upgrade.PIERCE: 3}, "spear")
+	_foe(0, Vector2(540, 400))
+	_foe(1, Vector2(590, 400))
+	arena.attack_direction = Vector2.RIGHT
+	_strike()
+	var near: int = 200 - int(arena.enemies[0].hp)
+	_check(near > 0 and 200 - int(arena.enemies[1].hp) == near + 6 + 3, "Atravesar 3 con la primera estocada: punta +6 y detrás +3")
+	_check(arena.arma.tips[0].count == 1 and arena.arma.tips[1].count == 2, "Punta certera 3 clava dos")
+
+func _test_oblivion() -> void:
+	_open(3, {Upgrade.GUARD_WAVE: 3})
+	arena.player = arena.OBLIVION_POINT
+	arena._interact_fork()
+	_check(not arena.altar_open, "El piso 3 no tiene altar del olvido")
+	_open(4)
+	arena.player = arena.OBLIVION_POINT
+	_check(arena._interact_fork() and not arena.altar_open, "Sin mejoras no hay nada que olvidar")
+	_open(4, {Upgrade.TIDE_WALL: 3, Upgrade.GUARD_WAVE: 1, Upgrade.FROST_SHIELD: 2, Upgrade.BARK: 3})
+	arena.player = arena.OBLIVION_POINT
+	arena._interact_fork()
+	_check(arena.altar_open and not arena.choose_upgrade(Upgrade.SHIELD_BASH), "El altar se abre y sin elegir qué olvidar no da nada")
+	var before: Dictionary = arena.run_progress.duplicate(true)
+	arena.hud.forget_picked.emit(Upgrade.GUARD_WAVE)
+	var cards: Array = arena._altar_offer()
+	_check(cards.size() == 3 and not cards.any(func(id: String) -> bool: return before.choices.has(id)), "Tres cartas que no llevas, tampoco la olvidada")
+	arena._toggle_pause()
+	_check(arena.altar_open and arena.altar_forget.is_empty(), "Esc vuelve a la lista")
+	arena.pick_forgotten(Upgrade.BARK)
+	_check(arena._altar_offer() == cards, "Mirar otra mejora no baraja las cartas")
+	arena._toggle_pause()
+	arena._toggle_pause()
+	_check(not arena.altar_open and arena.run_progress == before, "Irse no gasta nada")
+	_check(arena._left_dormant(Upgrade.TIDE_WALL) == [Upgrade.FROST_SHIELD] and arena._left_dormant(Upgrade.GUARD_WAVE).is_empty(), "Avisa de lo que se queda sin agua")
+	_check(Upgrade.synergies_with(before.choices, Upgrade.TIDE_WALL) == ["Onda de marea"], "Avisa de las sinergias que se pierden")
+	arena._interact_fork()
+	arena.pick_forgotten(Upgrade.BARK)
+	var card: String = arena._altar_offer()[0]
+	arena.hud.upgrade_chosen.emit(card)
+	_check(not arena.altar_open and arena.run_progress.ranks.get(card) == 2 and not arena.run_progress.ranks.has(Upgrade.BARK) and arena.run_progress.choices.size() == 4, "La nueva entra con un rango menos")
+	_check(arena.combat.max_hp() == 47 and arena.combat.hp == 47, "Olvidar Corteza baja la vida máxima")
+	arena._interact_fork()
+	_check(not arena.altar_open, "Solo se usa una vez por piso")
+	_open(2, {Upgrade.GUARD_WAVE: 1})
+	arena.run_upgrade = Upgrade.IMPULSE
+	arena.player = arena.OBLIVION_POINT
+	var key := InputEventAction.new()
+	key.action = "exit_route"
+	key.pressed = true
+	arena.quiet_time = 0.0
+	arena._unhandled_input(key)
+	_check(not arena.altar_open, "En combate, la tecla no abre el altar")
+	arena.quiet_time = arena.COMBAT_END_DELAY
+	arena._unhandled_input(key)
+	_check(arena.altar_open, "Fuera de combate, la tecla abre el altar")
+	_check(Slots.altar_ready(Slots.next_floor(Slots.next_floor(arena.run_progress))), "Dos pisos después hay otro")
+	_open(2, {Upgrade.GUARD_WAVE: 1})
+	arena.player = arena.OBLIVION_POINT
+	arena._interact_fork()
+	arena.pick_forgotten(Upgrade.GUARD_WAVE)
+	card = arena._altar_offer()[0]
+	arena.choose_upgrade(card)
+	_check(arena.run_progress.ranks == {card: 1}, "Con rango 1, la nueva entra a rango 1")
+
+var store := TestStore.new()
+
+func _open_campaign() -> void:
+	if is_instance_valid(campaign):
+		root.remove_child(campaign)
+		campaign.queue_free()
+	campaign = Campaign.instantiate()
+	campaign.store = store
+	campaign.ascent_in_expeditions = true  # las Laderas siguen apartadas del juego
+	root.add_child(campaign)
+	campaign.layout_rng.seed = 5
+
+func _resume() -> void:
+	_open_campaign()
+	campaign.depart()
+	arena = campaign.route
+	arena.set_physics_process(false)
+
+func _kill(index: int) -> void:
+	arena.enemies[index].hp = 0
+	arena.combat.mark_defeated(index, arena.enemies.size(), false)
+	arena.run_progress.drops.append([index, arena.player.x, arena.player.y, arena.zone])
+
+func _kill_room() -> void:
+	for index in arena.enemies.size():
+		if arena._enemy_available(index):
+			_kill(index)
+	arena.quiet_time = arena.COMBAT_END_DELAY
+
+## Reanudar no puede cambiar nada: ni las cartas, ni los usos, ni la vida.
+func _check_resumed(step: String) -> void:
+	arena._save()
+	var progress: Dictionary = arena.run_progress.duplicate(true)
+	var cards: Array = arena._current_upgrade_offer()
+	var health := [arena.combat.hp, arena.combat.max_hp(), arena.combat.second_beat]
+	_check(arena.save_error.is_empty(), "%s: se guarda" % step)
+	_resume()
+	_check(arena.run_progress == progress and arena._current_upgrade_offer() == cards, "%s: reanudar conserva mejoras, usos y cartas" % step)
+	_check([arena.combat.hp, arena.combat.max_hp(), arena.combat.second_beat] == health, "%s: y la vida" % step)
+
+func _test_campaign() -> void:
+	_open_campaign()
+	var state: Dictionary = campaign.state.duplicate(true)
+	campaign.depart()
+	_check(not campaign.route.run_progress.has("ranks"), "El Guerrero base sigue con las ofertas de antes")
+	state.style = Estilos.GUARDIAN
+	_check(store.write(state), "Se puede preparar la partida")
+	_resume()
+	var zones = arena.Zones
+	_check(arena._slots() and not arena.ascent_practice and arena.run_progress.floor == 1, "La expedición del Guardián sale con huecos y rangos")
+	_kill_room()
+	arena.choose_upgrade(arena.upgrade_offer[0])
+	arena._collect_experience()
+	arena._enter_zone(zones.FOREST)
+	_kill_room()
+	arena._collect_experience()
+	_check(arena.run_progress.earned == 1 and arena._current_upgrade_offer().size() == 3, "Cinco cristales abren tres cartas")
+	_check(store.read().active_run.run_progress.earned == 1, "El nivel se guarda con el cristal que lo da")
+	_check_resumed("Oferta pendiente")
+	var first: Array = arena._current_upgrade_offer()
+	store.fail = true
+	arena.reroll_offer()
+	_check(arena._current_upgrade_offer() == first and arena.run_progress.rerolls == 2, "Si no se guarda, el cambio de cartas se deshace")
+	_check(not arena.choose_upgrade(first[0]) and arena.run_progress.ranks.is_empty() and arena.upgrade_pending(), "Y la elección también")
+	store.fail = false
+	arena.reroll_offer()
+	_check(arena.run_progress.rerolls == 1 and arena._current_upgrade_offer() != first, "El cambio de cartas gasta un uso")
+	_check_resumed("Cartas cambiadas")
+	arena.choose_upgrade(arena._current_upgrade_offer()[0])
+	for room: String in [zones.GROVE, zones.CROSSING, zones.STONES]:
+		arena._enter_zone(room)
+		_kill_room()
+	# dos niveles más, con las cartas que interesan a la prueba
+	arena.run_progress.choices = [Upgrade.TIDE_WALL, Upgrade.BARK, Upgrade.SECOND_BEAT]
+	arena.run_progress.ranks = {Upgrade.TIDE_WALL: 1, Upgrade.BARK: 1, Upgrade.SECOND_BEAT: 1}
+	arena.run_progress.drops = []
+	arena.run_progress.merge({"xp": 15, "earned": 3, "level": 3}, true)
+	arena._refresh_vitals()
+	_check(arena.combat.max_hp() == 44 and arena.combat.hp == 44, "Corteza sube la vida en la campaña")
+	_check_resumed("Sendero")
+	arena._choose_branch(arena.Fork.RIVER)
+	_kill_room()
+	arena._enter_zone(zones.THRESHOLD)
+	_kill_room()
+	arena.run_progress.beat_floor = 1
+	arena.run_progress.drops = []
+	arena._refresh_vitals()
+	_check_resumed("Segundo latido gastado")
+	var hp_before: int = arena.enemies[arena._ram_index()].hp
+	store.fail = true
+	_check(not arena._enter_zone(zones.SLOPE) and arena.run_progress.floor == 1 and arena.combat.max_hp() == 44, "Si no se guarda, no se sube de piso")
+	store.fail = false
+	_check(arena._enter_zone(zones.SLOPE), "El guardián abre las Laderas")
+	_check(arena.run_progress.floor == 2 and arena.run_progress.earned == 4 and arena.run_progress.rerolls == 2 and arena.combat.max_hp() == 47 and arena.combat.hp == 47, "Las Laderas son el piso 2: un nivel, un cambio de cartas y 3 de vida")
+	_check_resumed("Laderas")
+	_check(arena.enemies[arena._ram_index()].hp == hp_before and arena._test_floors() == 0, "Los enemigos de la campaña no se endurecen por el piso")
+	arena.choose_upgrade(arena._current_upgrade_offer()[0])
+	_check(arena.run_progress.choices.size() == 4, "El cuarto hueco se llena al llegar")
+	_kill_room()
+	arena._collect_experience()
+	while arena.upgrade_pending():
+		_check(arena._current_upgrade_offer().all(func(id: String) -> bool: return arena.run_progress.choices.has(id)), "Con los huecos llenos, las cartas suben rangos")
+		arena.choose_upgrade(arena._current_upgrade_offer()[0])
+	arena._enter_zone(zones.LOOKOUT)
+	_kill_room()
+	arena._collect_experience()
+	while arena.upgrade_pending():
+		arena.choose_upgrade(arena._current_upgrade_offer()[0])
+	_check(arena.run_progress.level == 6, "Sendero y Laderas dan seis niveles")
+	_check_resumed("Mirador")
+	_kill_room()
+	_check(arena._clear_terrain_position(zones.LOOKOUT_ALTAR, arena.PLAYER_RADIUS) == zones.LOOKOUT_ALTAR, "Se llega al altar del Mirador")
+	arena.player = zones.LOOKOUT_ALTAR
+	arena._interact_fork()
+	_check(arena.altar_open, "El Mirador tiene altar del olvido")
+	arena.pick_forgotten(Upgrade.BARK)
+	var card: String = arena._altar_offer()[0]
+	var before: Dictionary = arena.run_progress.duplicate(true)
+	store.fail = true
+	_check(not arena.choose_upgrade(card) and arena.run_progress == before and arena.altar_open, "Si no se guarda, no se olvida nada")
+	store.fail = false
+	_check(arena.choose_upgrade(card) and arena.run_progress.altar_floor == 2, "El altar cambia la mejora")
+	_check_resumed("Altar usado")
+	arena.player = zones.LOOKOUT_ALTAR
+	arena.quiet_time = arena.COMBAT_END_DELAY
+	arena._interact_fork()
+	_check(not arena.altar_open, "Reanudar no devuelve el uso del altar")
+	for cheat: Dictionary in [{"rerolls": 9}, {"level": 2}, {"floor": 1}, {"earned": 9}, {"altar_floor": 5}, {"v": 11}, {"choices": []}, {"ranks": {}}]:
+		var forged: Dictionary = store.read()
+		forged.active_run.run_progress.merge(cheat, true)
+		_check(not store.write(forged), "El guardado rechaza cuentas imposibles: %s" % cheat)
+	var old: Dictionary = store.read()
+	old.active_run = {}
+	store.write(old)
+	_resume()
+	arena.run_progress = {"v": 11, "xp": 0, "choices": [], "drops": []}
+	arena._save()
+	_kill_room()
+	arena.choose_upgrade(arena.upgrade_offer[0])
+	arena._enter_zone(zones.FOREST)
+	_kill_room()
+	arena._collect_experience()
+	_resume()
+	_check(not arena._slots() and arena.upgrade_pending() and arena._current_upgrade_offer().size() == 2, "Una expedición empezada antes termina con sus ofertas")
+	for file: String in [store.path(), store.path() + ".bak"]:
+		if FileAccess.file_exists(file):
+			DirAccess.remove_absolute(file)
+
+func _test_floors() -> void:
+	_open(2, {Upgrade.LIGHT_EDGE: 2})
+	arena.combat.hp = 20
+	arena.combat.mana = 33.0
+	arena.combat.accept_retaliation_pact()
+	arena.run_upgrade = Upgrade.IMPULSE
+	var seed_before: int = arena.layout_seed
+	arena._finish_route("won")
+	await process_frame
+	await process_frame
+	var next = campaign.route
+	_check(next != arena and next.run_progress.floor == 3 and next.run_progress.earned == 7 and next.layout_seed != seed_before, "Vencer al guardián abre otro bosque")
+	_check(next.run_progress.ranks == {Upgrade.LIGHT_EDGE: 2} and next.run_upgrade == Upgrade.IMPULSE and next.combat.mana == 33.0, "Se conservan mejoras, rangos y maná")
+	_check(next.combat.max_hp() == roundi(44 * 0.8) and next.combat.hp >= 22, "El jefe da vida máxima y la cura, también con el pacto")
+	_check(next.run_progress.rerolls == 4, "Y un cambio de cartas")
+	next._finish_route("lost")
+	for _frame in 4:
+		await process_frame

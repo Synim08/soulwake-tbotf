@@ -6,11 +6,14 @@ signal restart_requested
 signal show_damage_changed(enabled: bool)
 signal show_charge_numbers_changed(enabled: bool)
 signal upgrade_chosen(choice: String)
+signal reroll_requested
+signal forget_picked(id: String)
 signal spring_chosen(choice: String)
 signal pact_accepted
 signal altar_closed
 
 const Upgrade = preload("res://realtime/run_upgrade.gd")
+const Slots = preload("res://realtime/run_slots.gd")
 const Fork = preload("res://realtime/route_fork.gd")
 const Combat = preload("res://realtime/combat_state.gd")
 const PIXEL_FONT = preload("res://hud/assets/fonts/PixelifySans-Variable.ttf")
@@ -49,6 +52,7 @@ var _location: Label
 var _message: Label
 var _active_upgrade: Label
 var _overlay: ColorRect
+const MODAL := Rect2(316, 174, 520, 414)
 var _modal_title: Label
 var _modal_note: Label
 var _resume: Button
@@ -56,10 +60,14 @@ var _restart: Button
 var _damage_option: CheckButton
 var _charge_option: CheckButton
 var _upgrade_choices: Control
+var _modal: Panel
+var _reroll: Button  # solo con huecos y rangos
 var _upgrade_cards: Dictionary = {}
 var _spring_choices: Control
 var _first_spring: Button
 var _altar_choices: Control
+var _oblivion_list: Control  # altar del olvido: lo que llevas, para elegir qué olvidar
+var _oblivion_back: Button
 var _decline_pact: Button
 var _resonant_hint: Label  # estos dos hablan de bloquear, y el Berserker no bloquea
 var _pact_hint: Label
@@ -145,7 +153,8 @@ func _build_overlay() -> void:
 	_overlay.color = Color(0.06, 0.05, 0.045, 0.76)  # penumbra neutra, como la HUD; antes tiraba a verde
 	_put(_overlay, self, Rect2(0, 0, 1152, 768))
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	var container := _panel(_overlay, "Modal", Rect2(316, 174, 520, 414))
+	var container := _panel(_overlay, "Modal", MODAL)
+	_modal = container
 	_modal_title = _label(container, "", Rect2(24, 21, 472, 42), 36, GOLD, PIXEL_FONT)
 	_modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modal_note = _label(container, "", Rect2(34, 68, 452, 58), 19, INK)
@@ -168,7 +177,7 @@ func _build_overlay() -> void:
 	_restart.pressed.connect(_on_restart)
 	_upgrade_choices = Control.new()
 	_put(_upgrade_choices, container, Rect2(0, 0, 520, 414))
-	var choices := Upgrade.NAMES.merged(Upgrade.LEVEL_NAMES).merged(Upgrade.COUNTER_NAMES).merged(Upgrade.GUARDIAN_NAMES).merged(Upgrade.BERSERKER_NAMES)
+	var choices := Upgrade.NAMES.merged(Upgrade.LEVEL_NAMES).merged(Upgrade.COUNTER_NAMES).merged(Upgrade.GUARDIAN_NAMES).merged(Upgrade.BERSERKER_NAMES).merged(Upgrade.DEFENSE_NAMES)
 	for id: String in choices:
 		var card := Control.new()
 		_put(card, _upgrade_choices, Rect2(0, 0, 520, 414))
@@ -176,6 +185,17 @@ func _build_overlay() -> void:
 		choice.pressed.connect(upgrade_chosen.emit.bind(id))
 		_upgrade_cards[id] = card
 	_resonant_hint = _upgrade_cards[Upgrade.RESONANT_GUARD].get_child(1)
+	_reroll = _button(_upgrade_choices, "Reroll", "", Rect2(128, 488, 264, 40))
+	_reroll.pressed.connect(reroll_requested.emit)
+	_oblivion_back = _button(_upgrade_choices, "OblivionBack", "Volver", Rect2(128, 488, 264, 40))
+	_oblivion_back.pressed.connect(func(): forget_picked.emit(""))
+	_oblivion_list = Control.new()
+	_put(_oblivion_list, container, Rect2(0, 0, 520, 560))
+	for slot in Slots.MAX_SLOTS:
+		var held := _button(_oblivion_list, "Forget%d" % slot, "", Rect2(58, 132 + slot * 43, 404, 38))
+		held.pressed.connect(func(): forget_picked.emit(_state.run_progress.choices[slot]))
+	var leave := _button(_oblivion_list, "Leave", "No olvidar nada", Rect2(128, 488, 264, 40))
+	leave.pressed.connect(func(): altar_closed.emit())
 	_spring_choices = Control.new()
 	_put(_spring_choices, container, Rect2(0, 0, 520, 414))
 	_first_spring = _choice_button(_spring_choices, Fork.HEALTH, "Recuperar vida", "Restaura hasta %d PV." % Fork.SPRING_HEALTH, 0)
@@ -194,17 +214,18 @@ func _build_overlay() -> void:
 func _choice_button(parent: Control, id: String, title: String, hint: String, index: int) -> Button:
 	var top := 142.0 + index * 112.0
 	var choice := _button(parent, id, title, Rect2(58, top, 404, 46))
-	var description := _label(parent, hint, Rect2(58, top + 49, 404, 49), 16, MUTED)
+	var description := _label(parent, hint, Rect2(20, top + 49, 480, 62), 15, MUTED)  # caben tres líneas
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	description.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	return choice
 
 func sync(state: Dictionary) -> void:
 	var changed_save_error: bool = _state.get("save_error", "") != state.get("save_error", "")
 	var changed_upgrade_prompt: bool = _state.get("upgrade_pending", false) != state.get("upgrade_pending", false)
-	var changed_offer: bool = _state.get("upgrade_offer", Upgrade.LEGACY_OFFER) != state.get("upgrade_offer", Upgrade.LEGACY_OFFER)
+	var changed_offer: bool = _state.get("upgrade_offer", Upgrade.LEGACY_OFFER) != state.get("upgrade_offer", Upgrade.LEGACY_OFFER) or _state.get("run_progress", {}).get("level", 0) != state.get("run_progress", {}).get("level", 0)
 	var changed_spring_prompt: bool = _state.get("spring_open", false) != state.get("spring_open", false)
-	var changed_altar_prompt: bool = _state.get("altar_open", false) != state.get("altar_open", false)
+	var changed_altar_prompt: bool = _state.get("altar_open", false) != state.get("altar_open", false) or _state.get("oblivion", {}) != state.get("oblivion", {})
 	_state = state
 	var new_status := str(state.get("status", "active"))
 	var changed_status := _status != new_status
@@ -257,7 +278,7 @@ func sync(state: Dictionary) -> void:
 			var next := int(progress.next)
 			var exp := "%d/%d EXP" % [int(progress.xp), next] if next > 0 else "Nivel máx."
 			var activity := "En calma" if state.get("exit_open", false) else "En combate"
-			_enemies.text = "%d/%d enemigos · %s · Nv. %d · %s" % [alive, total, activity, progress.choices.size() + 1, exp]
+			_enemies.text = "%d/%d enemigos · %s · Nv. %d · %s" % [alive, total, activity, progress.level + 1, exp]
 	var save_error := str(state.get("save_error", ""))
 	_message.text = str(state.get("message", "")) if save_error.is_empty() else save_error
 	var upgrade: String = state.get("upgrade", "")
@@ -356,9 +377,12 @@ func _refresh_overlay() -> void:
 	_overlay.show()
 	if not was_visible:
 		preload("res://realtime/sonido.gd").tocar(self, "pagina-abrir", -6.0)
-	_upgrade_choices.visible = upgrade_prompt
+	var oblivion: Dictionary = _state.get("oblivion", {}) if altar_prompt else {}
+	var forget: String = oblivion.get("forget", "")
+	_upgrade_choices.visible = upgrade_prompt or not forget.is_empty()
+	_oblivion_list.visible = not oblivion.is_empty() and forget.is_empty()
 	_spring_choices.visible = spring_prompt
-	_altar_choices.visible = altar_prompt
+	_altar_choices.visible = altar_prompt and oblivion.is_empty()
 	_restart.visible = not choosing
 	if choosing:
 		_resume.hide()
@@ -366,9 +390,27 @@ func _refresh_overlay() -> void:
 		_charge_option.hide()
 		var options := _upgrade_choices
 		var first: Button
+		var ranked := false
 		var prompt_note := "Se aplica solo durante esta expedición."
 		_modal_title.text = "Elige una mejora"
-		if altar_prompt:
+		if not oblivion.is_empty():
+			var progress: Dictionary = _state.run_progress
+			_modal_title.text = "Altar del olvido"
+			if forget.is_empty():
+				options = _oblivion_list
+				first = _oblivion_list.get_node("Leave")
+				prompt_note = "Olvida una mejora y elige otra con un rango menos. Solo una vez."
+				for slot in Slots.MAX_SLOTS:
+					var held: Button = _oblivion_list.get_child(slot)
+					held.visible = slot < progress.choices.size()
+					if held.visible:
+						held.text = "%s · rango %d" % [Upgrade.display_name(progress.choices[slot]), progress.ranks[progress.choices[slot]]]
+			else:
+				first = _oblivion_back
+				prompt_note = _forget_warning(oblivion)
+				_show_cards(oblivion.offer)
+				_label_swap(oblivion, progress)
+		elif altar_prompt:
 			options = _altar_choices
 			first = _decline_pact
 			_modal_title.text = "Pacto de represalia"
@@ -385,22 +427,27 @@ func _refresh_overlay() -> void:
 			var offer: Array = _state.get("upgrade_offer", Upgrade.LEGACY_OFFER)
 			var progress: Dictionary = _state.get("run_progress", {})
 			if progress.get("level_pending", false):
-				_modal_title.text = "Nivel %d · elige mejora" % (progress.choices.size() + 2)
+				_modal_title.text = "Nivel %d · elige mejora" % (progress.level + 2)
 			elif _state.get("zone") == "trial":
 				_modal_title.text = "Elige tu segunda mejora"
-			for id: String in _upgrade_cards:
-				var card: Control = _upgrade_cards[id]
-				var slot := offer.find(id)
-				card.visible = slot >= 0
-				card.position.y = 112.0 * maxi(slot, 0)
+			_show_cards(offer)
 			first = _upgrade_cards[offer[0]].get_node(NodePath(offer[0]))
+			ranked = progress.get("level_pending", false) and progress.has("ranks")
+			if ranked:
+				prompt_note = "Huecos %d/%d%s" % [progress.choices.size(), progress.slots, " · sube de rango una que ya llevas." if progress.choices.size() >= progress.slots else " · elige una nueva."]
+				_label_ranks(offer, progress)
+		_reroll.visible = ranked
+		_oblivion_back.visible = not forget.is_empty()
+		Encuadre.anclar(_modal, Rect2(316, 92, 520, 560) if ranked or not oblivion.is_empty() else MODAL)
 		_modal_note.text = str(_state.get("save_error", ""))
+		_modal_note.add_theme_font_size_override("font_size", 19 if forget.is_empty() else 13)  # el aviso del altar puede ser largo
 		if _modal_note.text.is_empty():
 			_modal_note.text = prompt_note
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused == null or not options.is_ancestor_of(focused):
 			first.grab_focus()
 		return
+	Encuadre.anclar(_modal, MODAL)
 	_resume.visible = not finished
 	_damage_option.visible = not finished
 	_charge_option.visible = not finished
@@ -418,6 +465,10 @@ func _refresh_overlay() -> void:
 		if practice:
 			_modal_title.text = "Fin de la prueba"
 			_modal_note.text = "Volviendo al pueblo."
+			var floor_number := int(_state.get("run_progress", {}).get("floor", 0))
+			if floor_number > 0 and outcome == "won" and floor_number < 10:
+				_modal_title.text = "Piso %d superado" % floor_number
+				_modal_note.text = "+3 de vida máxima. Sigue el piso %d." % (floor_number + 1)
 			_restart.hide()
 	elif _status == "won":
 		_modal_title.text = "Salida alcanzada" if _state.get("exploration", false) else "Claro despejado"
@@ -444,6 +495,47 @@ func _refresh_overlay() -> void:
 		var focused := get_viewport().gui_get_focus_owner()
 		if not was_visible or focused == null or not _overlay.is_ancestor_of(focused):
 			_resume.grab_focus()
+
+func _show_cards(offer: Array) -> void:
+	for id: String in _upgrade_cards:
+		var card: Control = _upgrade_cards[id]
+		var slot := offer.find(id)
+		card.visible = slot >= 0
+		card.position.y = 112.0 * maxi(slot, 0)
+		card.get_child(1).add_theme_font_size_override("font_size", 15)
+
+func _forget_warning(oblivion: Dictionary) -> String:
+	var note := "Olvidas %s." % Upgrade.display_name(oblivion.forget)
+	if not oblivion.synergies.is_empty():
+		note += " Pierdes: %s." % ", ".join(oblivion.synergies)
+	if not oblivion.dormant.is_empty():
+		note += " Quedan sin su elemento: %s." % ", ".join(oblivion.dormant.map(Upgrade.display_name))
+	return note
+
+## Una carta nueva puede llegar ya a rango 2: cuenta entonces lo de los dos rangos.
+func _label_swap(oblivion: Dictionary, progress: Dictionary) -> void:
+	var kept: Array = progress.choices.filter(func(id: String) -> bool: return id != oblivion.forget)
+	for id: String in oblivion.offer:
+		_label_card(id, oblivion.rank, kept)
+		if oblivion.rank > 1:
+			var text: Label = _upgrade_cards[id].get_child(1)
+			text.text = text.text.replace(Upgrade.RANKS[id][0], Upgrade.description(id) + " " + Upgrade.RANKS[id][0])
+			text.add_theme_font_size_override("font_size", 13)
+
+## Cada carta dice su rango, qué gana y si completa una sinergia.
+func _label_ranks(offer: Array, progress: Dictionary) -> void:
+	for id: String in offer:
+		_label_card(id, int(progress.ranks.get(id, 0)) + 1, progress.choices)
+	_reroll.text = "Cambiar cartas (%d)" % progress.rerolls
+	_reroll.disabled = int(progress.rerolls) <= 0
+
+func _label_card(id: String, rank: int, held: Array) -> void:
+	var card: Control = _upgrade_cards[id]
+	var synergy := Upgrade.synergy_completed(held + [id], id) if not held.has(id) else ""
+	card.get_child(0).text = Upgrade.display_name(id) + ("" if rank == 1 else " · rango %d" % rank)
+	card.get_child(1).text = Upgrade.description(id) if rank == 1 else Upgrade.RANKS[id][rank - 2]
+	if not synergy.is_empty():
+		card.get_child(1).text += " Sinergia: %s." % synergy
 
 func _on_restart() -> void:
 	if _status in ["won", "lost"] or _confirm_restart:

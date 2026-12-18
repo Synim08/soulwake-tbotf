@@ -319,14 +319,14 @@ func _check_forest_duo(route, first: int, ranged: int) -> void:
 	var origin := Vector2(500, 360)
 	jumper.position = origin + Vector2(35, 0)
 	route.player = origin + Vector2(100, 0)
-	var hp_before: int = jumper.hp
-	jumper.phase = "air"
-	_check(not route._slime_spit_hits_jumper(origin, route.player, Vector2.RIGHT), "El proyectil pasa bajo un saltador en el aire.")
+	var caelan_hp: int = route.combat.hp
 	jumper.phase = "recover"
 	route.projectiles.clear()
 	route.projectiles.append({"position": origin, "direction": Vector2.RIGHT, "time": 1.0, "slime_spit": true})
 	route._step_projectiles(0.35)
-	_check(route.projectiles.is_empty() and jumper.phase == "stun" and jumper.hp == hp_before and jumper.position.x > origin.x + 35, "El saltador en tierra intercepta el disparo y retrocede sin perder vida.")
+	_check(route.projectiles.is_empty() and jumper.phase == "recover" and jumper.position == origin + Vector2(35, 0) and route.combat.hp < caelan_hp, "El disparo atraviesa al saltador sin tocarlo y alcanza a Caelan.")
+	route.combat.hp = caelan_hp
+	route.combat.invulnerable = 0.0
 	var old_water: Vector2 = route.fire_water
 	route.fire_water = jumper.position
 	spitter.position = route.fire_water + Vector2(65, 0)
@@ -806,7 +806,6 @@ func _test_enemy_prototypes() -> void:
 	beetle.phase = "chase"
 	route._step_beetle(beetle_index, 0.01, false)
 	_check(beetle.phase == "beetle_guard" and not route._beetle_guard_blocking(shooter_index, route.player).is_empty(), "El escarabajo planta las placas al interponerse.")
-	_check(route._slime_spit_hits_jumper(spitter.position, route.player, Vector2.LEFT) and beetle.phase == "beetle_guard", "Las placas interceptan un escupitajo.")
 	var spitter_hp: int = spitter.hp
 	route.player = Vector2(422, 450)
 	route.attack_direction = Vector2.RIGHT
@@ -840,9 +839,6 @@ func _test_enemy_prototypes() -> void:
 	route.player = Vector2(370, 450)
 	route.attack_direction = Vector2.RIGHT
 	route._begin_beetle_headbutt(beetle)
-	var headbutt_time: float = beetle.time
-	var health_before_spit: int = beetle.hp
-	_check(route._slime_spit_hits_jumper(spitter.position, route.player, Vector2.LEFT) and beetle.phase == "beetle_tell" and beetle.time == headbutt_time and beetle.hp == health_before_spit, "La coraza intercepta el escupitajo sin que el cabezazo se interrumpa.")
 	var beetle_hp: int = route.combat.hp
 	_check(route._start_parry(), "Caelan puede parar el cabezazo.")
 	route._step_beetle(beetle_index, 0.57, false)

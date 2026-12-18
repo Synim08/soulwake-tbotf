@@ -275,8 +275,9 @@ func _plan_sendero() -> Dictionary:
 func _construir_sala() -> void:
 	var solidos: Array[Rect2] = arena._solid_terrain()
 	var eventos: Dictionary = arena.sendero_events
-	var clave := "%s|%s|%s|%s|%s|%s|%s" % [arena.zone, arena.layout_seed, solidos, eventos.get("mojon_open", false),
-		eventos.get("niche_used", false), arena.grove_trunk_broken, arena.grove_cache_found]
+	var altar: bool = arena.combat.pact.is_empty() if arena.zone == arena.Zones.THRESHOLD else arena._oblivion_here() and arena.Slots.altar_ready(arena.run_progress)
+	var clave := "%s|%s|%s|%s|%s|%s|%s|%s" % [arena.zone, arena.layout_seed, solidos, eventos.get("mojon_open", false),
+		eventos.get("niche_used", false), arena.grove_trunk_broken, arena.grove_cache_found, altar]
 	if clave == clave_sala:
 		return
 	clave_sala = clave
@@ -505,6 +506,10 @@ func _montar_sala() -> void:
 	_memoria_de_la_guerra(_huecos_para_memoria(plan, solidos))
 	if _es_maqueta():
 		_acentos_de_vida(solidos)
+	if arena.zone == arena.Zones.THRESHOLD:
+		_altar(arena.ALTAR_POINT, arena.combat.pact.is_empty(), Color("#dfa1d6"))
+	elif arena._oblivion_here():
+		_altar(arena._oblivion_point(), arena.Slots.altar_ready(arena.run_progress), Color("#9be1c4"))
 	if arena.fire_water != Vector2.INF:  # el charco del Claro, en aguada azul
 		var charco: ShaderMaterial = _mancha(arena.fire_water, arena.WATER_RADIUS * 2.0 / 0.92, 7.0).material_override
 		charco.set_shader_parameter("aguada", Color("#4f8fa6"))
@@ -945,7 +950,7 @@ func _efectos_de_caelan() -> void:
 		caelan.rotation.x = -giro
 	var bebe: bool = arena.combat.is_drinking()
 	if bebe and not bebia:
-		var dura: float = arena.combat.POTION_DRINK_TIME
+		var dura: float = arena.combat.drink_duration
 		_mancha_pasajera(arena.player, 58.0, Color("#8fd19a"), Color("#2f7a52"), dura, 0.25, 0.5)
 		_motas(a_3d(arena.player, 0.5), 1.0, Color("#c8f5b4"), 0.9, 0.0)
 	bebia = bebe
@@ -1335,7 +1340,7 @@ func _ola() -> void:
 	pulso_previo = arena.pulse_time
 	ola_t += get_process_delta_time()
 	var temblor: bool = ola_mitad >= PI and not arena.tremor.is_empty()  # Temblor: las grietas del mazo se quedan
-	var dura: float = arena.Upgrade.TREMOR_DURATION if temblor else OLA_DURA
+	var dura: float = arena.tremor.total if temblor else OLA_DURA
 	ola.visible = ola_t < dura
 	if not ola.visible:
 		_asentar()
@@ -1496,7 +1501,7 @@ func _ataques_elementales() -> void:
 	salpicando = arena.splash_time > 0.0
 	if not arena.guard_wave.is_empty() and not arena.guard_wave.has("vista"):  # Onda de guardia: un borrón de tinta que se abre
 		arena.guard_wave["vista"] = true
-		_borron(a_3d(arena.guard_wave.position, 0.2), true, Color("2a1c22"), arena.Upgrade.GUARD_WAVE_RADIUS * 2.0 * K)
+		_borron(a_3d(arena.guard_wave.position, 0.2), true, Color("2a1c22"), arena.guard_wave.radius * 2.0 * K)
 	rayos.clear_surfaces()
 	vertices_arma.clear()
 	var trazos: Array = arena.arma.strokes_3d(self)  # [desde, hasta, ancho_px, color]: primero todo el contorno de tinta, luego el color encima
@@ -1514,7 +1519,8 @@ func _ataques_elementales() -> void:
 			trazos.append([a_3d(puntos[k], 0.45), a_3d(puntos[k + 1], 0.45), lerpf(10.0, 2.0, k / 4.0), color])
 	if not arena.gale_flash.is_empty():  # un arco que se abre delante de Caelan
 		var vida: float = float(arena.gale_flash.time) / arena.ELEMENT_FLASH_TIME
-		var radio := lerpf(24.0, arena.GALE_REACH, 1.0 - vida)
+		var radio := lerpf(24.0, float(arena.gale_flash.get("reach", arena.GALE_REACH)), 1.0 - vida)
+		var abre := 2.0 if arena.gale_flash.get("wide", false) else 1.0
 		var centro: Vector2 = arena.gale_flash.position
 		var angulo := float(arena.gale_flash.angle)
 		var color := Color(0.87, 0.98, 0.92, vida)
@@ -1525,7 +1531,7 @@ func _ataques_elementales() -> void:
 			var r := radio * (0.62 + 0.19 * j)
 			var puntos: Array[Vector2] = []
 			for k in 11:
-				puntos.append(centro + Vector2.from_angle(lerpf(angulo - 0.75 + 0.18 * j, angulo + 0.4 + 0.12 * j, k / 10.0)) * r)
+				puntos.append(centro + Vector2.from_angle(lerpf(angulo + (-0.75 + 0.18 * j) * abre, angulo + (0.4 + 0.12 * j) * abre, k / 10.0)) * r)
 			var fin := puntos[-1]
 			var giro := fin + (centro - fin).normalized() * 11.0
 			var inicio := (fin - giro).angle()
@@ -2015,6 +2021,21 @@ func _mojon_y_nicho(runa: Vector2, nicho: Vector2, abierto: bool, usado: bool) -
 		sala.add_child(luz)
 		if not usado:
 			_malla(_caja_mesh(Vector3(0.18, 0.18, 0.18)), _material(brillo, 3.0), a_3d(nicho + Vector2(0, 11), 0.3))
+
+
+func _altar(p: Vector2, activo: bool, brillo: Color) -> void:
+	## Una losa sobre su pie, con una muesca que brilla mientras el altar se pueda usar.
+	var roca := _triplanar("roca_cara", Vector3(0.25, 0.5, 0.25))
+	_malla(_caja_mesh(Vector3(0.7, 0.62, 0.45)), roca, a_3d(p, 0.31))
+	_malla(_caja_mesh(Vector3(1.0, 0.16, 0.65)), roca, a_3d(p, 0.7))
+	_malla(_caja_mesh(Vector3(0.16, 0.3, 0.02)), _material(brillo if activo else Color("#53555d"), 2.5 if activo else 0.0), a_3d(p + Vector2(0, 10), 0.34))
+	if activo:
+		var luz := OmniLight3D.new()
+		luz.light_color = brillo
+		luz.light_energy = 1.2
+		luz.omni_range = 2.5
+		luz.position = a_3d(p + Vector2(0, 20), 0.9)
+		sala.add_child(luz)
 
 
 func _alijo(p: Vector2, recogido: bool) -> void:

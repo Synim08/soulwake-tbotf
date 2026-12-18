@@ -17,6 +17,8 @@ const ForestRoom = preload("res://realtime/forest_room.gd")
 const BranchLayout = preload("res://realtime/branch_layout.gd")
 const EntryLayout = preload("res://realtime/entry_layout.gd")
 const RunProgress = preload("res://realtime/run_progress.gd")
+const Slots = preload("res://realtime/run_slots.gd")
+const FOREST_LOG := "user://bosque_de_prueba.txt"
 const DISPLAY = preload("res://hud/assets/fonts/PixelifySans-Variable.ttf")
 const INK := Color("eee4cc")
 const GOLD := Color("edca89")
@@ -72,6 +74,7 @@ var notice := ""
 var blocked := false
 var returning := false
 var slope_test_visible := false
+var forest_test_visible := false
 ## Las Laderas quedan fuera de las expediciones mientras se termina el bosque (D35).
 var ascent_in_expeditions := false
 var generate_sendero := true
@@ -99,6 +102,7 @@ func _ready() -> void:
 		blocked = not notice.is_empty()
 		state = Store.fresh()
 	slope_test_visible = slope_test_visible or OS.get_cmdline_user_args().has("--test-slope")  # ya no aparece en el editor
+	forest_test_visible = forest_test_visible or (OS.has_feature("editor") and not OS.get_cmdline_user_args().has("--test-mode"))
 	_build_village()
 	_sync_village()
 	_mostrar_pueblo_3d(true)
@@ -135,11 +139,14 @@ func _build_village() -> void:
 	pueblo = Pueblo.new()
 	pueblo.name = "Pueblo"
 	pueblo.slope_test_visible = slope_test_visible
+	pueblo.forest_test_visible = forest_test_visible
 	pueblo.interact.connect(func(target: String):
 		if target == "depart":
 			_con_tinta(depart)
 		elif target == "slope_test":
 			_con_tinta(start_slope_test)
+		elif target.begins_with("forest_test_"):
+			_con_tinta(start_forest_test.bind(int(target.trim_prefix("forest_test_"))))
 		elif target == "projects":
 			_open_botica()
 		elif target == "forge":
@@ -1123,26 +1130,12 @@ func depart() -> void:
 			next.mixed_linde = (int(next.layout_seed) & Layout.MIXED_MASK) == Layout.MIXED_MASK
 		next.upgrade_offer = Upgrade.offer_for_seed(next.layout_seed)
 		if generate_sendero:
-			next.forest_room = ForestRoom.generate_sendero_terrain(next.layout_seed, false)
-			if enemy_prototypes_enabled:
-				next.forest_crossing = ForestRoom.generate_crossing_duo(next.layout_seed)
-			else:
-				next.forest_crossing = ForestRoom.generate(next.layout_seed, true)
-			next.sendero_rooms = {
-				next.Zones.GROVE: ForestRoom.generate_grove(int(next.layout_seed)),
-				next.Zones.STONES: ForestRoom.generate_sendero_terrain(next.layout_seed, true),
-			}
-			next.branch_layout = BranchLayout.generate(next.layout_seed, not next.mixed_linde and int(state.narrow_streak) < Store.MAX_NARROW_STREAK)
-			next.entry_layout = EntryLayout.generate(next.layout_seed, int(state.get("last_entry_route", -1)))
-			next.sendero_events = {"v": 1}
-			if paired_spitters_enabled:
-				next.sendero_events.paired_spitters = true
-			if enemy_prototypes_enabled:
-				next.sendero_events.enemy_prototypes = true
+			_generate_sendero(next)
 			if weaver_trial_enabled and not state.get("weaver_trial_used", false):
 				next.sendero_events.weaver_trial = true
-			next.run_progress = RunProgress.fresh()
-			if ice_trial_enabled and not state.get("ice_trial_used", false):
+			var slots: bool = state.style == Estilos.GUARDIAN  # de momento, solo el Guardián tiene rangos
+			next.run_progress = Slots.fresh(RunProgress.VERSION, 1) if slots else RunProgress.fresh()
+			if ice_trial_enabled and not slots and not state.get("ice_trial_used", false):
 				next.run_progress.ice_trial = true
 			next.counter_style = state.style == Estilos.COUNTER
 			next.guardian_style = state.style == Estilos.GUARDIAN
@@ -1195,6 +1188,77 @@ func depart() -> void:
 	_open_route(next)
 	notice = ""
 
+func _generate_sendero(next: Node2D) -> void:
+	next.forest_room = ForestRoom.generate_sendero_terrain(next.layout_seed, false)
+	if enemy_prototypes_enabled:
+		next.forest_crossing = ForestRoom.generate_crossing_duo(next.layout_seed)
+	else:
+		next.forest_crossing = ForestRoom.generate(next.layout_seed, true)
+	next.sendero_rooms = {
+		next.Zones.GROVE: ForestRoom.generate_grove(int(next.layout_seed)),
+		next.Zones.STONES: ForestRoom.generate_sendero_terrain(next.layout_seed, true),
+	}
+	next.branch_layout = BranchLayout.generate(next.layout_seed, not next.mixed_linde and int(state.narrow_streak) < Store.MAX_NARROW_STREAK)
+	next.entry_layout = EntryLayout.generate(next.layout_seed, int(state.get("last_entry_route", -1)))
+	next.sendero_events = {"v": 1}
+	if paired_spitters_enabled:
+		next.sendero_events.paired_spitters = true
+	if enemy_prototypes_enabled:
+		next.sendero_events.enemy_prototypes = true
+
+## Bosque de prueba: el Sendero repetido como si fueran pisos nuevos. No guarda partida ni da materiales.
+func start_forest_test(floor_number: int) -> void:
+	if not forest_test_visible or is_instance_valid(route) or _menu_open():
+		return
+	_open_forest_floor(Slots.fresh(RunProgress.VERSION, floor_number).merged({"test": true}))
+
+func _open_forest_floor(progress: Dictionary, before: Node2D = null) -> void:
+	var next = Route.instantiate()
+	next.campaign_route = true
+	next.ascent_practice = true
+	next.guardian_style = true  # de momento, solo el Guardián tiene rangos
+	next.combat.prepare_kit(state.potion_kit)
+	next.weapon = state.get("weapon", "sword")
+	next.weapon_addons = state[Forge.key(next.weapon, "weapon_addons")].duplicate()
+	next.layout_seed = _next_layout_seed()
+	next.mixed_linde = (int(next.layout_seed) & Layout.MIXED_MASK) == Layout.MIXED_MASK
+	next.upgrade_offer = Upgrade.offer_for_seed(next.layout_seed)
+	_generate_sendero(next)
+	next.run_progress = progress
+	next.zone = next.Zones.ENTRY
+	next.spitter_enabled = true
+	next.trial_enabled = true
+	add_child(next)
+	if before != null:
+		next.carry_from(before)
+	next._refresh_vitals()
+	next.combat.message = "Piso %d de prueba · la campaña queda en pausa." % progress.floor
+	next._sync()
+	_open_route(next)
+
+## Apunta lo que dio de sí el piso y abre el siguiente.
+func _next_forest_floor() -> void:
+	var before: Node2D = route
+	_log_forest_floor(before)
+	remove_child(before)
+	returning = false
+	_open_forest_floor(Slots.next_floor(before.run_progress), before)
+	before.queue_free()
+
+func _log_forest_floor(finished: Node2D) -> void:
+	if OS.get_cmdline_user_args().has("--test-mode"):
+		return
+	var progress: Dictionary = finished.run_progress
+	var names := PackedStringArray()
+	for id: String in progress.choices:
+		names.append("%s %d" % [Upgrade.display_name(id), progress.ranks[id]])
+	var file := FileAccess.open(FOREST_LOG, FileAccess.READ_WRITE if FileAccess.file_exists(FOREST_LOG) else FileAccess.WRITE)
+	if file == null:
+		return
+	file.seek_end()
+	file.store_line("%s · piso %d · %s · %s · %d s · %d de vida perdida · %s" % [Time.get_datetime_string_from_system(), progress.floor,
+		finished.route_outcome, finished.weapon, roundi(finished.floor_time), finished.floor_damage, ", ".join(names)])
+
 func start_slope_test() -> void:
 	if not slope_test_visible or is_instance_valid(route) or _menu_open():
 		return
@@ -1245,7 +1309,12 @@ func _on_route_changed() -> void:
 		return
 	var outcome: String = route.route_outcome
 	if route.ascent_practice:
-		if not outcome.is_empty():
+		if outcome == "won" and route.run_progress.has("ranks") and int(route.run_progress.floor) < Slots.MAX_FLOOR:
+			returning = true
+			_con_tinta.call_deferred(_next_forest_floor)
+		elif not outcome.is_empty():
+			if route.run_progress.has("ranks"):
+				_log_forest_floor(route)
 			_schedule_return()
 		return
 	var candidate := state.duplicate(true)

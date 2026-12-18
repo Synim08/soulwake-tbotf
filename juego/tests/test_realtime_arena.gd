@@ -1108,7 +1108,8 @@ func _test_counter_combat(arena) -> void:
 	check(arena._queue_attack("light"), "The regular light command queues a riposte")
 	arena._buffered_attack_step(0.01)
 	arena._advance_attack(arena.attack_impact + 0.001)
-	check(other.hp == other_hp - arena.arma.LIGHT_FIRST_DAMAGE and foe.hp == foe_hp, "A riposte can reach and hit a different enemy outside the normal light cone with ordinary light damage")
+	check(arena.RIPOSTE_DAMAGE * 3 >= 58, "A riposte takes at least a third of the toughest slime")
+	check(other.hp == other_hp - arena.RIPOSTE_DAMAGE and foe.hp == foe_hp, "A riposte can reach and hit a different enemy outside the normal light cone with the riposte damage")
 	arena.attack_time = 0.0
 	foe.position = arena.player + Vector2(31, 12)
 	var close_start: Vector2 = arena.player
@@ -1117,7 +1118,7 @@ func _test_counter_combat(arena) -> void:
 	var close_hp: int = foe.hp
 	check(arena._start_attack(false), "A close riposte starts as a light")
 	arena._advance_attack(arena.attack_impact + 0.001)
-	check(arena.player.is_equal_approx(close_start) and foe.hp == close_hp - arena.arma.LIGHT_FIRST_DAMAGE, "A riposte hits an adjacent target without pushing Caelan past it")
+	check(arena.player.is_equal_approx(close_start) and foe.hp == close_hp - arena.RIPOSTE_DAMAGE, "A riposte hits an adjacent target without pushing Caelan past it")
 	arena.attack_time = 0.0
 	arena.combat.stamina = arena.PARRY_COST
 	foe.position = arena.player
@@ -1127,7 +1128,7 @@ func _test_counter_combat(arena) -> void:
 	check(arena._queue_attack("light"), "A light input queues the point-blank riposte")
 	arena._buffered_attack_step(0.01)
 	arena._advance_attack(arena.attack_impact + 0.001)
-	check(foe.hp == 30 - arena.arma.LIGHT_FIRST_DAMAGE, "The riposte damages a slime that landed at the player's exact position")
+	check(foe.hp == 30 - arena.RIPOSTE_DAMAGE, "The riposte damages a slime that landed at the player's exact position")
 	arena.attack_time = 0.0
 	arena.hitstop_remaining = 0.0
 	arena.combat.stamina = arena.PARRY_COST
@@ -1147,7 +1148,7 @@ func _test_counter_combat(arena) -> void:
 		arena._physics_process(1.0 / 60.0)
 	Input.action_release("move_left")
 	Input.action_release("move_down")
-	check(arena.player.x > moving_start.x + 20.0 and arena.player.y > moving_start.y + 5.0 and foe.hp == 30 - arena.arma.LIGHT_FIRST_DAMAGE, "A riposte approaches the parried enemy while retaining sideways input")
+	check(arena.player.x > moving_start.x + 20.0 and arena.player.y > moving_start.y + 5.0 and foe.hp == 30 - arena.RIPOSTE_DAMAGE, "A riposte approaches the parried enemy while retaining sideways input")
 
 func _test_elemental_trial(arena) -> void:
 	var progress = arena.RunProgress
@@ -1326,7 +1327,9 @@ func _test_ice_trial(arena) -> void:
 	check(not arena.wet_enemies.has(0) and arena._enemy_ice_rate(0) == 0.0, "Gale freezes a wet target and spends wet")
 	arena._step_enemies(0.1)
 	check(is_equal_approx(foe.time, 0.8), "Freeze halts an enemy windup")
-	arena._step_fire(1.1)
+	arena._step_fire(1.9)
+	check(arena._enemy_ice_rate(0) == 0.0, "The freeze lasts two seconds")
+	arena._step_fire(0.2)
 	arena.wet_enemies[0] = 4.0
 	arena._resolve_gale_cut(0.5)
 	check(arena._enemy_ice_rate(0) == 1.0 and arena.wet_enemies.has(0), "The same target cannot be refrozen during its cooldown")
@@ -1833,6 +1836,9 @@ func _test_mace_lights(arena) -> void:
 	var before: float = arena.combat.stamina
 	arena._start_attack(false)
 	check(is_equal_approx(before - arena.combat.stamina, 25.0 * Mazo.MACE_STAMINA_RATIO), "Mazo: el ligero cuesta más estamina")
+	var m = arena.arma
+	check(is_equal_approx(m.pose_time(1, Mazo.MACE_LIGHT_FIRST_IMPACT), 0.095) and is_equal_approx(m.pose_time(2, Mazo.MACE_LIGHT_SECOND_IMPACT), m.COMBO_SECOND_IMPACT), "Mazo: la pose impacta cuando cae el daño")
+	check(is_equal_approx(m.pose_time(1, Mazo.MACE_LIGHT_FIRST_DURATION), 0.28) and is_equal_approx(m.pose_time(2, Mazo.MACE_LIGHT_SECOND_DURATION), m.COMBO_SECOND_DURATION) and m.pose_time(0, 0.3) == 0.3, "Mazo: la pose acaba con el golpe y el pesado no cambia")
 	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
 	check(foe.hp == 200 - Mazo.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el primer ligero hace su daño")
 	check(foe.position.x - 295.0 >= Mazo.MACE_PUSH_FIRST - 1.0, "Mazo: el primer ligero empuja")
@@ -2321,7 +2327,7 @@ func _test_spear_upgrades(arena) -> void:
 		arena.attack_riposte = true
 		arena._advance_attack(L.SPEAR_FIRST_IMPACT)
 		var extra: int = U.SPEAR_TIP_DAMAGE if elegidas.size() == 2 else 0
-		check(200 - foe.hp == L.SPEAR_FIRST_DAMAGE + extra, "Parada a la punta: réplica de cerca +%d" % extra)
+		check(200 - foe.hp == arena.RIPOSTE_DAMAGE + extra, "Parada a la punta: réplica de cerca +%d" % extra)
 	# Réplica con la lanza: lleva a Caelan a la distancia de la punta, también hacia atrás.
 	for inicio in [260.0, 340.0]:
 		foe = _spear_upgrade_setup(arena, [])
