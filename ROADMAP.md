@@ -66,8 +66,9 @@ Es lo que toca ahora. **No se empieza otra clase hasta que el Guerrero esté com
 | 2 | **Altar del olvido.** Borra una mejora y deja elegir otra con un rango menos. | Hecho en el bosque de prueba (13 de diciembre). Falta jugarlo. |
 | 3 | **Llevarlo a la campaña**, con su guardado. | Hecho (13 de diciembre). Falta jugarlo. |
 | 4 | **Once mejoras nuevas de las armas** y cartas al azar entre especialización, arma y generales. | Hecho y aprobado por el usuario (13 de diciembre) |
-| 5 | **Ritmo de la estamina.** Vuelve un 50 % más rápido. Los ligeros sin coste se probaron y se descartaron (D39). | A prueba desde el 13 de diciembre |
-| 6 | **Contraataque y Berserker** pasan al sistema, con sus rangos. Se pulen las mecánicas flojas de las tres especializaciones con cada arma. | Pendiente |
+| 5 | **Ritmo de la estamina.** Vuelve un 50 % más rápido y la guardia rota dura 1,2 s (antes 0,62). Los ligeros sin coste se probaron y se descartaron (D39). | Estamina a prueba desde el 13 de diciembre; guardia rota jugada y aprobada (18 de diciembre) |
+| 5b | **Mazo largo a dos manos**, como se pensó desde el principio. Va antes que la fila 6 para probar los rangos de «Mazo y parada» con el mazo definitivo. Enfoque elegido: mazazo vertical, barrido bajo y pesado desde arriba ([diseño](docs/superpowers/specs/2026-12-18-mazo-dos-manos-design.md)). | Hecho (18 de diciembre). Falta jugarlo. |
+| 6 | **Contraataque y Berserker** pasan al sistema, con sus rangos. Se pulen las mecánicas flojas de las tres especializaciones con cada arma. | Rangos aprobados (18 de diciembre); falta programarlos |
 | 7 | **Mejoras y sinergias nuevas por tandas**, hasta 30 propias y 12 sinergias por especialización. Incluye las que se apartaron. | Pendiente |
 
 [Diseño completo](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md).

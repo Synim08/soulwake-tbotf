@@ -12,9 +12,11 @@
 
 **Mejoras de las armas.** Once nuevas (cinco de espada, cuatro de lanza y dos de mazo) y tres cartas al azar por nivel, que pueden ser todas del arma. El usuario las dio por buenas. Detalle en D39.
 
-**A prueba.** La estamina vuelve un 50 % más rápido, la guardia rota dura 1,2 s (antes 0,62) y la réplica tras un parry hace 20 de daño. Se probaron los ligeros sin coste y se descartaron. Los ligeros del mazo ya mueven el arma al ritmo de su golpe: antes usaban la pose de la espada, que acababa antes de que cayera el daño. Motivos y cómo volver atrás, en D39.
+**A prueba.** La estamina vuelve un 50 % más rápido, la guardia rota dura 1,2 s (antes 0,62) y la réplica tras un parry hace 20 de daño. Se probaron los ligeros sin coste y se descartaron. Motivos y cómo volver atrás, en D39.
 
-**Lo siguiente.** Jugar la nueva recuperación de estamina y la réplica, el altar y una expedición de campaña con el Guardián. Las Laderas siguen cerradas mientras se arregla el primer piso (decisión del usuario, 13 de diciembre). Sin ellas, una expedición da tres niveles para cuatro huecos, así que en la campaña no se ven los rangos ni el altar.
+**Mazo largo a dos manos (18 de diciembre, a prueba).** El primer ligero es un mazazo vertical: dura 0,75 s, el daño cae a los 0,40 s, alcanza 105 en un cono de ±37°, hace 22, no empuja, aturde 0,25 s (salvo a élites y jefes) y avanza 10 al caer. El segundo es un barrido bajo que empuja como antes y alcanza 95. El pesado se carga con el mazo en alto. Al conectar, el mazo pausa 80 ms (100 el pesado) y sacude la pantalla 3 px (hasta 6 con la carga completa). Choque ya solo sale del barrido. Caelan tiene tres animaciones nuevas a dos manos en el atlas. [Diseño](docs/superpowers/specs/2026-12-18-mazo-dos-manos-design.md). A vigilar: que el mazazo no resulte demasiado lento contra enemigos rápidos y que la sacudida no moleste.
+
+**Lo siguiente.** Jugar el mazo a dos manos; después, programar los rangos aprobados de Contraataque y Berserker (fila 6). También falta jugar la nueva recuperación de estamina y la réplica, el altar y una expedición de campaña con el Guardián. Las Laderas siguen cerradas mientras se arregla el primer piso (decisión del usuario, 13 de diciembre). Sin ellas, una expedición da tres niveles para cuatro huecos, así que en la campaña no se ven los rangos ni el altar.
 
 **Dónde está el código.** Reglas de huecos y pisos en [run_slots.gd](juego/realtime/run_slots.gd), textos y rangos en [run_upgrade.gd](juego/realtime/run_upgrade.gd), efectos en [arena.gd](juego/realtime/arena.gd) y pruebas en [test_huecos.gd](juego/tests/test_huecos.gd).
 
