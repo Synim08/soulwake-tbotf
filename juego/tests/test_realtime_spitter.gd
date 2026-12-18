@@ -136,7 +136,7 @@ func _run() -> void:
 	arena.player.y -= 64
 	arena._step_enemies(arena.SPIT_TELL + 0.01)
 	_check(enemy.phase == "recover" and arena.projectiles.size() == 1 and arena.projectiles[0].direction == heading, "La dirección fijada al final del aviso se mantiene al disparar")
-	_check(arena.projectiles[0].get("slime_spit", false) and enemy.has("strafe_target"), "El escupidor de la Linde usa el disparo interceptable y planea su paso lateral")
+	_check(arena.projectiles[0].get("slime_spit", false) and enemy.has("strafe_target"), "El escupidor de la Linde usa su disparo y planea su paso lateral")
 	_move_shot()
 	_check(arena.combat.hp == arena.Combat.HEALTH_MAX, "Esquivar de lado evita el disparo")
 

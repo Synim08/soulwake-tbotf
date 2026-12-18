@@ -16,15 +16,20 @@ const PULSE_COST := 25.0
 const POTION_MAX := 2
 const HITS_PER_CHARGE := 4
 const POTION_DRINK_TIME := 0.45 # La curación solo se aplica al terminar de beber.
-const GUARD_BREAK_TIME := 0.62
+const GUARD_BREAK_TIME := 1.2  # antes 0.62: con la estamina más rápida, quedarse sin ella al bloquear tiene que doler
 const HURT_PROTECTION := 0.20
-const STAMINA_RECOVERY := 30.0
-const STAMINA_REST_RECOVERY := 60.0
+const SECOND_BEAT_PROTECTION := 1.0
+const STAMINA_RECOVERY := 45.0  # antes 30: menos espera sin tocar el equilibrio entre ataques
+const STAMINA_REST_RECOVERY := 90.0
 const STAMINA_DELAY := 0.55
 const BLOCK_DAMAGE_RATIO := 0.40
 const BLOCK_STAMINA_RATIO := 0.60 # el bloqueo gasta un 40 % menos de lo que pide cada golpe
 
 var hp: int = HEALTH_MAX
+var bonus_hp := 0  # jefes vencidos y Corteza; estos cuatro los fija la arena según las mejoras y no se guardan
+var steady_drink := false  # Trago firme: un golpe no corta la poción
+var drink_duration := POTION_DRINK_TIME
+var second_beat := 0  # Segundo latido: vida que deja un golpe mortal; 0, ninguna
 var pact := ""
 var pact_charged := false
 var stamina: float = STAMINA_MAX
@@ -91,11 +96,11 @@ func spend_pulse(cost: float = PULSE_COST) -> bool:
 func can_block() -> bool:
 	return status == "active" and guard_break <= 0.0 and stamina > 0.0 and not is_drinking()
 
-static func health_limit(active_pact: String = "") -> int:
-	return roundi(HEALTH_MAX * PACT_HEALTH_RATIO) if active_pact == RETALIATION_PACT else HEALTH_MAX
+static func health_limit(active_pact: String = "", bonus: int = 0) -> int:
+	return roundi((HEALTH_MAX + bonus) * PACT_HEALTH_RATIO) if active_pact == RETALIATION_PACT else HEALTH_MAX + bonus
 
 func max_hp() -> int:
-	return health_limit(pact)
+	return health_limit(pact, bonus_hp)
 
 func accept_retaliation_pact() -> void:
 	pact = RETALIATION_PACT
@@ -121,13 +126,20 @@ func receive_hit(damage: int, block_cost: float, blocking: bool, full: bool = fa
 	hp -= applied
 	if not blocked:
 		invulnerable = HURT_PROTECTION
-	var interrupted := is_drinking() and applied > 0
+	var saved := hp == 0 and second_beat > 0
+	if saved:
+		hp = second_beat
+		second_beat = 0
+		invulnerable = SECOND_BEAT_PROTECTION
+	var interrupted := is_drinking() and applied > 0 and not steady_drink
 	if interrupted:
 		drink_time = 0.0
 	if hp == 0:
 		drink_time = 0.0
 		status = "lost"
 		message = "Has caído."
+	elif saved:
+		message = "Segundo latido: sigues en pie."
 	elif broken:
 		message = "¡Guardia rota!"
 	elif blocked:
@@ -139,7 +151,7 @@ func receive_hit(damage: int, block_cost: float, blocking: bool, full: bool = fa
 		message = "Poción interrumpida."
 	else:
 		message = "Recibes %d de daño." % applied
-	return {"damage": applied, "blocked": blocked, "broken": broken, "ignored": false}
+	return {"damage": applied, "blocked": blocked, "broken": broken, "ignored": false, "saved": saved}
 
 func register_effective_attack() -> void:
 	if status != "active" or potions >= potion_capacity():
@@ -171,7 +183,7 @@ func drink() -> bool:
 	if hp >= max_hp():
 		message = "Ya tienes toda la vida."
 		return false
-	drink_time = POTION_DRINK_TIME
+	drink_time = drink_duration
 	potions -= 1
 	message = "Bebiendo poción..."
 	return true
@@ -200,14 +212,14 @@ func snapshot() -> Dictionary:
 		data["pact_charged"] = pact_charged
 	return data
 
-func restore(data: Dictionary, enemy_total: int, allow_cleared_active: bool = false) -> bool:
+func restore(data: Dictionary, enemy_total: int, allow_cleared_active: bool = false, bonus: int = 0) -> bool:
 	if enemy_total <= 0:
 		return false
 	var saved_pact: Variant = data.get("pact", "")
 	var saved_pact_charge: Variant = data.get("pact_charged", false)
 	if saved_pact not in ["", RETALIATION_PACT] or not saved_pact_charge is bool or (saved_pact_charge and saved_pact == ""):
 		return false
-	if not _whole_in_range(data.get("hp"), 0, health_limit(saved_pact)):
+	if not _whole_in_range(data.get("hp"), 0, health_limit(saved_pact, bonus)):
 		return false
 	var saved_stamina: Variant = data.get("stamina")
 	if not _number_in_range(saved_stamina, 0.0, STAMINA_MAX):
@@ -243,6 +255,7 @@ func restore(data: Dictionary, enemy_total: int, allow_cleared_active: bool = fa
 		return false
 
 	hp = int(data.hp)
+	bonus_hp = bonus
 	pact = saved_pact
 	pact_charged = saved_pact_charge
 	stamina = float(saved_stamina)

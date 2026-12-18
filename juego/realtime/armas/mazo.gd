@@ -32,6 +32,7 @@ const MACE_CHARGE_PACE := 0.35
 const MACE_GUARD_COST_RATIO := 1.6 # Guardián con mazo: parar cuesta más...
 const MACE_STORED_PER_BLOCK := 1.0 / 3.0 # ...y cada golpe parado carga el pesado
 const LEAP_DISTANCE := 110.0  # Derrumbe
+const AVALANCHE_RADIUS := 80.0
 var mace_charging := false
 var mace_charge_time := 0.0 # segundos mantenidos, incluido el límite
 var mace_charge_paid := 0.0 # estamina pagada al empezar, por si una pausa la cancela
@@ -39,7 +40,7 @@ var mace_stored_charge := 0.0 # 0-1: carga ganada bloqueando (Guardián); se pie
 
 
 static func own_upgrades() -> Array:
-	return [Upgrade.CRASH, Upgrade.INERTIA, Upgrade.WHIRL, Upgrade.TREMOR, Upgrade.MACE_PARRY]
+	return [Upgrade.CRASH, Upgrade.INERTIA, Upgrade.WHIRL, Upgrade.TREMOR, Upgrade.MACE_PARRY] + Upgrade.MACE_V13
 
 
 func queue(action: String) -> bool:
@@ -91,6 +92,24 @@ func timing(heavy: bool, second: bool, follow_up: bool) -> Array:
 	return [MACE_LIGHT_SECOND_DURATION, MACE_LIGHT_SECOND_IMPACT] if second else [MACE_LIGHT_FIRST_DURATION, MACE_LIGHT_FIRST_IMPACT]
 
 
+## Los ligeros reusan la pose de la espada, más corta: anticipación larga, barrido a su velocidad
+## con el impacto de la pose donde cae el daño, y recuperación estirada.
+func pose_time(step: int, elapsed: float) -> float:
+	if step != 1 and step != 2:
+		return elapsed
+	var second := step == 2
+	var mace: Array = timing(false, second, false)
+	var sword_total: float = COMBO_SECOND_DURATION if second else 0.28
+	var prep: float = LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION
+	var sweep_end: float = prep + (LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME)
+	var shift: float = float(mace[1]) - super.timing(false, second, false)[1]
+	if elapsed < prep + shift:
+		return elapsed * prep / (prep + shift)
+	if elapsed < sweep_end + shift:
+		return elapsed - shift
+	return minf(sword_total, sweep_end + (elapsed - sweep_end - shift) * (sword_total - sweep_end) / (float(mace[0]) - sweep_end - shift))
+
+
 func stamina_ratio() -> float:
 	return MACE_STAMINA_RATIO
 
@@ -124,7 +143,8 @@ func strike(heavy_effects: bool) -> Dictionary:
 	golpe.burns = 2 if golpe.fire else 1  # el mazazo cargado deja dos cargas de golpe
 	golpe.whirl = charge >= 1.0 and arena._level_upgrade(Upgrade.WHIRL)
 	if charge >= 1.0 and arena._level_upgrade(Upgrade.TREMOR):
-		arena.tremor = {"position": arena.player, "radius": reach, "time": Upgrade.TREMOR_DURATION, "touched": [], "stun": MACE_SLAM_STUN_MAX}
+		var seconds: float = Upgrade.TREMOR_DURATION if arena._rank(Upgrade.TREMOR) == 1 else 5.0
+		arena.tremor = {"position": arena.player, "radius": reach, "time": seconds, "total": seconds, "touched": [], "stun": MACE_SLAM_STUN_MAX}
 	return golpe
 
 
@@ -141,8 +161,37 @@ func knockback(index: int, heavy_effects: bool, defeated_now: Array[int]) -> voi
 
 
 func after_hits() -> void:
-	if second_light_connected and arena._level_upgrade(Upgrade.INERTIA):
-		mace_stored_charge = maxf(mace_stored_charge, Upgrade.INERTIA_CHARGE)
+	var rank: int = arena._rank(Upgrade.INERTIA)
+	if (second_light_connected and rank >= 1) or (rank >= 3 and arena.attack_heavy and arena.fury.is_empty() and arena.attack_charge >= 1.0):
+		mace_stored_charge = maxf(mace_stored_charge, Upgrade.INERTIA_CHARGE if rank == 1 else 0.5)
+
+
+## Avalancha: los que mueren por el pesado golpean a los que tienen cerca.
+func reap(defeated_now: Array[int], parry: bool = false) -> Array[int]:
+	var reached: Array[int] = []
+	var rank: int = arena._rank(Upgrade.AVALANCHE)
+	if rank == 0 or parry or not arena.attack_heavy or not arena.fury.is_empty():
+		return reached
+	var damage := roundi(lerpf(MACE_SLAM_DAMAGE_MIN, MACE_SLAM_DAMAGE_MAX, arena.attack_charge) * 0.5)
+	var falling := defeated_now.duplicate()
+	while not falling.is_empty():
+		for index: int in arena._near(arena.enemies[falling.pop_front()].position, AVALANCHE_RADIUS * (1.0 if rank == 1 else 1.5)):
+			_wound(index, damage, defeated_now)
+			reached.append(index)
+			if rank >= 3 and arena.enemies[index].hp == 0:
+				falling.append(index)
+	return reached
+
+
+func soften(damage: int) -> int:
+	if not mace_charging or not arena._level_upgrade(Upgrade.IRON_BODY):
+		return damage
+	return maxi(1, roundi(damage * (0.7 if arena._rank(Upgrade.IRON_BODY) == 1 else 0.5)))
+
+
+func on_hurt() -> void:
+	if mace_charging and arena._rank(Upgrade.IRON_BODY) >= 3:
+		mace_charge_time = maxf(mace_charge_time, minf(MACE_CHARGE_FULL, mace_charge_time + MACE_CHARGE_FULL / 3.0))
 
 
 func wind_cuts() -> bool:
@@ -221,6 +270,7 @@ func _mace_charge_step(delta: float) -> void:
 
 func _release_mace_charge() -> void:
 	var charge := mace_charge()
+	arena.heavy_paid = mace_charge_paid
 	_cancel_mace_charge()
 	arena.attack_charge = charge
 	arena._start_attack(true, false, false, true)
@@ -266,11 +316,15 @@ func _mace_push(index: int, from: Vector2, distance: float, defeated_now: Array[
 		for other in struck:
 			_crash_hit(other, defeated_now)
 		_crash_hit(index, defeated_now)
+		if arena._rank(Upgrade.CRASH) >= 3:
+			for beside: int in arena._near(enemy.position, 70.0):
+				if beside != index and not struck.has(beside):
+					_crash_hit(beside, defeated_now)
 
 
 func _crash_hit(index: int, defeated_now: Array[int]) -> void:
 	var enemy: Dictionary = arena.enemies[index]
-	var applied: int = mini(enemy.hp, Upgrade.CRASH_DAMAGE)
+	var applied: int = mini(enemy.hp, Upgrade.CRASH_DAMAGE if arena._rank(Upgrade.CRASH) == 1 else 14)
 	enemy.hp -= applied
 	enemy.hit_flash = arena.HIT_FLASH_DURATION
 	arena._float_damage(enemy.position, applied, Color("f7da9a"))

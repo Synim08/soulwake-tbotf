@@ -81,6 +81,25 @@ var second_light_connected := false
 var late_time := 0.0 # lo que queda de COMBO_GRACE; la arena lo descuenta y lo anula al empezar otro golpe
 var late_light := 0 # el ligero que se puede seguir tarde: 1 o 2; 0, ninguno
 var late_heavy := false
+const CHAIN_DAMAGE := 3 # Cadena viva: por cada remate seguido...
+const CHAIN_LIMIT := 3 # ...hasta tres
+const WEAK_TIME := 4.0 # Punto débil
+const WEAK_RATIO := 1.5
+const WEAK_JUMP := 220.0 # hasta dónde pasa la marca
+const DOUBLE_CUT_DAMAGE := 10
+const DOUBLE_CUT_STUN := 1.2
+const LUNGE_LENGTH := 60.0 # Paso de esgrima; con rango 2, el doble
+const PASS_TIME := 0.14
+const SHOT_WINDOW := 0.08 # Corta-proyectiles: antes y después del impacto
+const SHOT_STAMINA := 10.0
+var links := 0 # remates seguidos
+var linked := false # el último golpe acertado fue un remate
+var marks := {} # Punto débil: enemigo -> segundos
+var spent_marks: Array[int] = [] # las que gasta el pesado en curso
+var first_heavy_hit: Array[int] = [] # Doble tajo: los que recibieron el primer pesado
+var pass_target := -1 # Paso de esgrima: a quién atraviesa
+var pass_left := 0.0
+var pass_motion := Vector2.ZERO
 
 
 ## Desde parado: sigue el combo si el golpe anterior acaba de terminar. La réplica tras un parry empieza de cero.
@@ -89,23 +108,32 @@ func begin(heavy: bool) -> bool:
 		if heavy and late_heavy:
 			return arena._start_attack(true, false, true)
 		if not heavy and late_light > 0:
-			return arena._start_attack(false, late_light == 1, late_light == 2)
+			return arena._start_attack(false, late_light != 2, late_light == 2)
+	links = 0
+	first_heavy_hit.clear()
 	return super(heavy)
 
 
 func drop_stored() -> void:
 	late_time = 0.0
+	links = 0
+	marks.clear()
+	pass_left = 0.0
+
+
+func cancel(_refund: bool = false) -> void:
+	pass_left = 0.0
 
 
 ## Con un ataque en curso: ¿esta pulsación encadena el combo?
 func queue(action: String) -> bool:
-	if action == "light" and (light_combo_step == 1 or finisher_ready()) and arena.attack_time <= COMBO_WINDOW:
+	if action == "light" and (light_combo_step == 1 or finisher_ready() or link_ready()) and arena.attack_time <= COMBO_WINDOW:
 		combo_queued = true
 		return true
 	if action == "heavy" and heavy_combo_step == 1 and arena.attack_time <= HEAVY_COMBO_WINDOW:
 		heavy_queued = true
 		return true
-	return action == "light" and light_combo_step >= 2 and not finisher_pending() and not finisher_ready()  # fuera del remate, ningún golpe extra se cuela
+	return action == "light" and light_combo_step >= 2 and not finisher_pending() and not finisher_ready() and not link_pending() and not link_ready()  # fuera del remate, ningún golpe extra se cuela
 
 
 ## Duración e impacto del golpe que empieza.
@@ -119,13 +147,13 @@ func timing(heavy: bool, second: bool, follow_up: bool) -> Array:
 
 ## Al acabar un golpe: empieza el siguiente del combo si estaba en cola; si no, el combo se cierra.
 func chain() -> bool:
-	if combo_queued and light_combo_step in [1, 2] and arena.combat.status == "active":
-		if arena._start_attack(false, light_combo_step == 1, light_combo_step == 2):
+	if combo_queued and light_combo_step > 0 and arena.combat.status == "active":
+		if arena._start_attack(false, light_combo_step != 2, light_combo_step == 2):
 			return true
 	elif heavy_queued and heavy_combo_step == 1 and arena.combat.status == "active":
 		if arena._start_attack(true, false, true):
 			return true
-	late_light = light_combo_step if light_combo_step == 1 or finisher_ready() else 0
+	late_light = light_combo_step if light_combo_step == 1 or finisher_ready() or link_ready() else 0
 	late_heavy = heavy_combo_step == 1 and queue("heavy")  # solo el arma que tiene segundo pesado
 	late_time = COMBO_GRACE
 	light_combo_step = 0
@@ -136,7 +164,7 @@ func chain() -> bool:
 
 ## Mejoras de expedición que solo tienen sentido con esta arma: no se ofrecen con las demás.
 static func own_upgrades() -> Array:
-	return [Upgrade.BREAKING_CUT, Upgrade.IMPULSE, Upgrade.GALE_CUT, Upgrade.CUT_AND_PARRY]  # dependen del combo
+	return [Upgrade.BREAKING_CUT, Upgrade.IMPULSE, Upgrade.GALE_CUT, Upgrade.CUT_AND_PARRY] + Upgrade.SWORD_V13  # dependen del combo
 
 
 ## El ataque de Espacio del Berserker: ritmo, pose («step»), paso de Caelan y lo que pega, con las claves de strike().
@@ -152,10 +180,15 @@ func strike(heavy_effects: bool) -> Dictionary:
 	var finisher := light_combo_step == 3
 	var heavy: bool = arena.attack_heavy
 	var heavy_damage := HEAVY_SECOND_DAMAGE if heavy_combo_step == 2 else HEAVY_DAMAGE
+	var light_damage := FINISHER_DAMAGE if finisher else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE)
+	if arena._rank(Upgrade.LIVING_CHAIN) >= 2:
+		light_damage += CHAIN_DAMAGE * mini(links, CHAIN_LIMIT)
+	if finisher and links % 3 == 2 and arena._rank(Upgrade.LIVING_CHAIN) >= 3:
+		light_damage *= 2
 	return {
 		"reach": 92.0 if heavy else (FINISHER_REACH if finisher else (LIGHT_SECOND_REACH if light_second else LIGHT_FIRST_REACH)),
 		"aim": 0.44 if heavy else (FINISHER_AIM_THRESHOLD if finisher else (LIGHT_SECOND_AIM_THRESHOLD if light_second else LIGHT_FIRST_AIM_THRESHOLD)),
-		"damage": heavy_damage if heavy_effects else (FINISHER_DAMAGE if finisher else (COMBO_SECOND_DAMAGE if light_second else LIGHT_FIRST_DAMAGE)),
+		"damage": heavy_damage if heavy_effects else light_damage,
 		"fire": arena.weapon_addons.has("fire") and (finisher or (heavy and heavy_combo_step == 2)),  # runa de Fuego
 		"burns": 1,
 		"slam": false,
@@ -167,6 +200,144 @@ func strike(heavy_effects: bool) -> Dictionary:
 ## Daño a `distance` de Caelan.
 func damage_at(golpe: Dictionary, _distance: float) -> int:
 	return golpe.damage
+
+
+func heavy_cost(cost: float, follow_up: bool = false) -> float:
+	if follow_up and arena._rank(Upgrade.DOUBLE_CUT) >= 2:
+		return 0.0
+	var marked := marks.keys().any(func(index: int) -> bool: return arena._enemy_available(index) and arena.enemies[index].hp > 0)
+	return cost * 0.5 if marked and arena._rank(Upgrade.WEAK_POINT) >= 2 else cost
+
+
+func against(index: int, damage: int, heavy: bool) -> int:
+	if not heavy:
+		return damage
+	if heavy_combo_step == 2 and first_heavy_hit.has(index):
+		damage += DOUBLE_CUT_DAMAGE
+	if marks.erase(index):
+		spent_marks.append(index)
+		damage = roundi(damage * WEAK_RATIO)
+	return damage
+
+
+func on_hit(index: int) -> void:
+	if not arena.fury.is_empty():
+		return
+	if light_combo_step == 3:
+		if arena._level_upgrade(Upgrade.WEAK_POINT):
+			marks[index] = WEAK_TIME
+		if pass_target < 0 and arena._rank(Upgrade.FENCER_STEP) >= 3:
+			pass_target = index
+	elif heavy_combo_step == 1 and arena._level_upgrade(Upgrade.DOUBLE_CUT):
+		first_heavy_hit.append(index)
+	elif heavy_combo_step == 2 and first_heavy_hit.has(index) and arena._rank(Upgrade.DOUBLE_CUT) >= 3 and arena.enemies[index].phase == "stun" and not arena._elite_or_boss(index):
+		arena._stun_enemy(index, maxf(arena.enemies[index].time, DOUBLE_CUT_STUN))
+
+
+func after_hits() -> void:
+	linked = light_combo_step == 3 and arena._level_upgrade(Upgrade.LIVING_CHAIN)
+	if linked:
+		links += 1
+
+
+func after_strike() -> void:
+	for index in spent_marks:
+		var at: Vector2 = arena.enemies[index].position
+		if arena.enemies[index].hp > 0 or arena._rank(Upgrade.WEAK_POINT) < 3:
+			continue
+		var near: Array = arena._near(at, WEAK_JUMP).filter(func(other: int) -> bool: return not marks.has(other))
+		near.sort_custom(func(a: int, b: int) -> bool: return at.distance_to(arena.enemies[a].position) < at.distance_to(arena.enemies[b].position))
+		if not near.is_empty():
+			marks[near[0]] = WEAK_TIME
+	spent_marks.clear()
+	if pass_target >= 0:
+		var foe: Vector2 = arena.enemies[pass_target].position
+		var behind: Vector2 = foe + arena.player.direction_to(foe) * (arena.ENEMY_RADIUS + arena.PLAYER_RADIUS + 6.0)
+		if arena.FIELD.grow(-arena.PLAYER_RADIUS).has_point(behind) and not arena._path_blocked(arena.player, behind, arena.PLAYER_RADIUS):  # sin sitio detrás se queda delante
+			pass_motion = behind - arena.player
+			pass_left = PASS_TIME
+	pass_target = -1
+
+
+func passing() -> bool:
+	return pass_left > 0.0
+
+
+func step(delta: float) -> void:
+	for index: int in marks.keys():
+		marks[index] -= delta
+		if marks[index] <= 0.0:
+			marks.erase(index)
+	_cut_shots()
+	_lunge(delta)
+	if pass_left > 0.0:
+		var dt := minf(delta, pass_left)
+		pass_left -= dt
+		arena.player = arena._slide(arena.player, pass_motion * dt / PASS_TIME, arena.PLAYER_RADIUS)
+
+
+## Paso de esgrima: hasta el impacto, el remate avanza hacia el enemigo más cercano de los que tiene delante.
+func _lunge(delta: float) -> void:
+	var rank: int = arena._rank(Upgrade.FENCER_STEP)
+	if rank == 0 or light_combo_step != 3 or arena.attack_time <= 0.0 or arena.attack_resolved:
+		return
+	var length := LUNGE_LENGTH if rank == 1 else LUNGE_LENGTH * 2.0
+	var nearest: float = FINISHER_REACH + arena.ENEMY_RADIUS + length
+	var target := Vector2.INF
+	for index: int in arena._near(arena.player, nearest):
+		var at: Vector2 = arena.enemies[index].position
+		if arena.player.distance_to(at) <= nearest and arena.attack_direction.dot(arena.player.direction_to(at)) >= FINISHER_AIM_THRESHOLD and not arena._path_blocked(arena.player, at):
+			nearest = arena.player.distance_to(at)
+			target = at
+	if target == Vector2.INF:
+		return
+	arena.attack_direction = arena.player.direction_to(target)
+	var dt: float = clampf(arena.attack_impact - arena.attack_duration + arena.attack_time, 0.0, delta)
+	var gap := maxf(0.0, nearest - arena.RIPOSTE_STOP_DISTANCE)
+	arena.player = arena._slide(arena.player, arena.attack_direction * minf(gap, length * dt / arena.attack_impact), arena.PLAYER_RADIUS)
+
+
+## Corta-proyectiles: mientras barre la hoja, con el mismo alcance y cono que el golpe.
+func _cut_shots() -> void:
+	var rank: int = arena._rank(Upgrade.SHOT_CUTTER)
+	if rank < (2 if arena.attack_heavy else 1) or arena.attack_time <= 0.0 or not arena.fury.is_empty() or absf(arena.attack_duration - arena.attack_time - arena.attack_impact) > SHOT_WINDOW:
+		return
+	var golpe := strike(arena.attack_heavy)
+	for index in range(arena.projectiles.size() - 1, -1, -1):
+		var shot: Dictionary = arena.projectiles[index]
+		if shot.get("deflected", false) or not arena._sweep_contacts(shot.position, golpe.reach, golpe.aim, arena.SPIT_RADIUS) or arena._path_blocked(arena.player, shot.position):
+			continue
+		arena.impact_sparks.append({"position": shot.position, "time": arena.HIT_FLASH_DURATION})
+		if rank >= 2:
+			arena.combat.stamina = minf(arena.combat.STAMINA_MAX, arena.combat.stamina + SHOT_STAMINA)
+		if rank >= 3:
+			shot.merge({"direction": -shot.direction, "time": arena.SPIT_LIFETIME, "deflected": true}, true)
+		else:
+			arena.projectiles.remove_at(index)
+
+
+## Daño del arma aparte del golpe: puntas arrancadas, enemigos que caen sobre otros.
+func _wound(index: int, damage: int, defeated_now: Array[int]) -> void:
+	var enemy: Dictionary = arena.enemies[index]
+	var applied: int = mini(enemy.hp, damage)
+	enemy.hp -= applied
+	enemy.hit_flash = arena.HIT_FLASH_DURATION
+	arena.impact_sparks.append({"position": enemy.position, "time": arena.HIT_FLASH_DURATION})
+	arena._alert_enemy(index, arena.exploration)
+	arena._float_damage(enemy.position + Vector2(0, -16), applied, Color.WHITE)  # encima del número del golpe
+	if enemy.hp == 0:
+		defeated_now.append(index)
+
+
+## Punto débil: un aspa sobre el enemigo marcado.
+func strokes_3d(vista) -> Array:
+	var strokes := []
+	for index: int in marks:
+		if arena._enemy_available(index) and vista.cuerpos.has(index):
+			var center: Vector3 = vista.cuerpos[index].position + Vector3(0, 0.95, 0.08)
+			for side in [-1.0, 1.0]:
+				strokes.append([center + Vector3(-0.16 * side, -0.16, 0), center + Vector3(0.16 * side, 0.16, 0), 3.0, Color("d9cbb0").srgb_to_linear()])
+	return strokes
 
 
 ## Retroceso lejos de Caelan, sujeto a los bordes y al tronco.
@@ -374,10 +545,21 @@ func finisher_ready() -> bool:
 func finisher_pending() -> bool:
 	return light_combo_step == 2 and first_light_connected and not arena.attack_resolved
 
+## Cadena viva: tras el remate, el siguiente ligero sigue el combo.
+func link_ready() -> bool:
+	return light_combo_step == 3 and arena.attack_resolved and linked
+
+func link_pending() -> bool:
+	return light_combo_step == 3 and not arena.attack_resolved and arena._level_upgrade(Upgrade.LIVING_CHAIN)
+
 func _swing_action(step: int) -> String:
 	if step in [0, 4, SPIN_STEP]:
 		return "heavy"
 	return "light_second" if step == 2 else "light_first"
+
+## Segundos de la pose que toca dibujar `elapsed` segundos después de empezar el golpe.
+func pose_time(_step: int, elapsed: float) -> float:
+	return elapsed
 
 func _swing_duration(step: int) -> float:
 	match step:

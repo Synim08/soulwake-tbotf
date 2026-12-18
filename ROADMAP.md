@@ -21,6 +21,11 @@ Las fases y cifras del piloto que se detallan abajo son históricas. [EXPEDICION
 | Altar de sacrificio | El Umbral ofrece el Pacto de represalia. Reduce la vida máxima un 20 % y potencia un 30 % el siguiente pesado tras un bloqueo frontal sin ruptura. La oferta es fija hasta que haya más pactos exclusivos que puedan elegirse por semilla. | Godot verificó la elección, la curación, el daño y la reanudación con una carga pendiente. El usuario confirmó el funcionamiento jugando. |
 | Recompensa inicial variable | Cada expedición nueva ofrece dos de cuatro mejoras por semilla. Impulso reduce el coste del siguiente pesado a 35 de estamina al acertar el segundo ligero. Eco de savia potencia el próximo ligero un 50 % si el pulso alcanza a un enemigo. Al reanudar se conservan la oferta, la elección y la carga. | Godot verificó la selección en la interfaz, el coste, el daño, el consumo de la carga y la reanudación. El usuario confirmó el funcionamiento jugando. |
 | Sala opcional antes del guardián | Las Ruinas del sendero ofrecen un combate entre coberturas a cambio de una segunda mejora temporal. Se puede ir directo al Umbral desde la Ribera o la Linde. Las dos mejoras se combinan y sus cargas se guardan por separado. | Godot verificó la ruta, la selección sin duplicados, la reanudación y la combinación de Impulso con Eco de savia. El usuario confirmó jugando que la segunda mejora compensa el riesgo del encuentro. |
+| Diorama 3D | El escenario pasa a ser una maqueta 3D con personajes en pixel art, luz a contraluz y cambio de sala como un libro desplegable. Se retiran el piloto por turnos y la versión 0.2 (D35, D36). | El usuario aprobó la vista jugando. |
+| Esencias y herrería | Los enemigos sueltan esencias de fuego, agua y viento. La herrería forja armas, les pone runas y les da temple. [Diseño](docs/superpowers/specs/2026-12-02-herreria-design.md). | Pruebas de campaña y guardado. |
+| Tres armas | Espada con combo de tres golpes y pesado doble, mazo para controlar la zona y lanza que clava puntas y las arranca. El mazo y la lanza tienen mejoras propias. | Pruebas en Godot. El usuario las ha jugado y ajustado. Falta probar la lanza con Guardián y Contraataque. |
+| Tres especializaciones | Guardián, Contraataque y Berserker, que se eligen en el Ayuntamiento. | Pruebas en Godot. |
+| Mejoras con huecos y rangos | Bosque de prueba de hasta 10 pisos, solo con el Guardián: 4 a 8 huecos, tres cartas por nivel, tres rangos, cambio de cartas, cuatro mejoras defensivas y +3 de vida máxima por jefe. [Diseño](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md). | Pruebas en Godot. El usuario lo jugó, lo aprobó y pidió cuatro correcciones, ya hechas (D39). |
 
 Las cifras de combate y economía son valores de prueba. La guía editable recoge controles, reglas, instrucciones de reanudación y ubicación de las animaciones. [Guía de la versión actual](juego/LEEME.md).
 
@@ -46,14 +51,36 @@ La prioridad es darles más contenido a las Laderas antes de añadir otro piso. 
 
 1. **Mirador implementado.** El puesto abandonado abre un atajo de regreso a la extracción. La semilla sitúa un alijo de madera en el puesto o en una terraza inferior. Se puede localizar desde la terraza alta. Godot verificó el recorrido, la reanudación, la entrega del botín y el aislamiento del modo de prueba. La campaña admite guardados activos después de vencer a todos los enemigos, para que se pueda seguir explorando. El usuario confirmó que el acceso funciona después de la corrección.
 2. **Mojón implementado.** La inscripción «La piedra escucha el pulso» sirve de pista. Un pulso dirigido al mojón abre el nicho.
-3. **Veta superficial implementada.** El nicho contiene un mineral, que queda en riesgo hasta extraer. Su uso futuro puede ser una herrería u otro edificio del pueblo.
+3. **Veta superficial implementada.** El nicho contiene un mineral, que queda en riesgo hasta extraer. Se gasta en la herrería.
 4. **Derrumbe implementado.** El polvo advierte dónde caerán las piedras en la entrada al mirador. Se puede esperar o rodear el tramo.
 5. **Vigía del risco implementado.** Huye más rápido que Caelan y se detiene para apuntar, disparar y recuperarse. Esa pausa abre la ventana para alcanzarlo. Conserva 36 PV. Aparece en las expediciones nuevas y en la prueba directa.
 6. **Carnero del risco implementado.** La explanada se alcanza desde el mirador, después de la opción de extraer. La embestida aturde al Carnero si choca y el pisotón usa polvo para anunciar piedras. La victoria asegura la mochila y añade un mineral. Godot verificó los dos ataques, la reanudación y el depósito. El usuario confirmó que la pelea funciona bien al jugarla.
 
+## Terminar el Guerrero — acuerdos del 13 de diciembre de 2026
+
+Es lo que toca ahora. **No se empieza otra clase hasta que el Guerrero esté completo:** mecánicas pulidas y al menos 30 mejoras propias por especialización, 10 de ellas defensivas.
+
+| Orden | Qué | Estado |
+|---|---|---|
+| 1 | **Huecos, rangos y cambio de cartas**, solo con el Guardián y en el bosque de prueba. | Hecho y jugado (13 de diciembre) |
+| 2 | **Altar del olvido.** Borra una mejora y deja elegir otra con un rango menos. | Hecho en el bosque de prueba (13 de diciembre). Falta jugarlo. |
+| 3 | **Llevarlo a la campaña**, con su guardado. | Hecho (13 de diciembre). Falta jugarlo. |
+| 4 | **Once mejoras nuevas de las armas** y cartas al azar entre especialización, arma y generales. | Hecho y aprobado por el usuario (13 de diciembre) |
+| 5 | **Ritmo de la estamina.** Vuelve un 50 % más rápido. Los ligeros sin coste se probaron y se descartaron (D39). | A prueba desde el 13 de diciembre |
+| 6 | **Contraataque y Berserker** pasan al sistema, con sus rangos. Se pulen las mecánicas flojas de las tres especializaciones con cada arma. | Pendiente |
+| 7 | **Mejoras y sinergias nuevas por tandas**, hasta 30 propias y 12 sinergias por especialización. Incluye las que se apartaron. | Pendiente |
+
+[Diseño completo](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md).
+
+**Pisos y dificultad.** El juego tendrá unos **10 pisos en una sola expedición**. Algunos estarán cerrados hasta avanzar en la historia o vencer a cierto jefe. La dificultad vendrá sobre todo de **enemigos con ataques y combinaciones nuevas**, no de subirles los números. Cada jefe da **+3 de vida máxima** durante la expedición.
+
+**El bosque repetido es solo una prueba.** Los carteles «Prueba · piso 1, 4 y 7» repiten el Sendero con enemigos algo más duros. No forma parte del juego final: cada piso repetido se sustituye por uno de verdad cuando exista.
+
+**A tener en cuenta:** las Laderas están apartadas de las expediciones normales mientras se termina el bosque. Los 6 niveles de la demo y el altar del Mirador dependen de reabrirlas.
+
 ## Clases y personajes — acuerdos del 11 de diciembre de 2026
 
-Es lo que toca ahora, antes de seguir con el ritmo y las salas de la demo.
+Las filas 6 y 7 esperan a que [el Guerrero esté terminado](#terminar-el-guerrero--acuerdos-del-13-de-diciembre-de-2026).
 
 **Personajes.** Thaleon será el Guerrero del juego (D16 sigue en pie: Ícaro, Asesino; Caelan, Mago). Para ahorrar tiempo, **Caelan es el personaje de prueba de todas las clases**. El arte y la historia de los demás se hacen cuando las clases funcionen. El papel jugable de Sigrid sigue sin concretar.
 
@@ -64,24 +91,24 @@ Es lo que toca ahora, antes de seguir con el ritmo y las salas de la demo.
 | 3 | **Ataque especial con Espacio.** Solo con la ira completa, y la gasta entera. Uno por arma: Torbellino (espada), Derrumbe (mazo) y seis lanzas arrojadas que dejan puntas clavadas (lanza). | Hecho (12 de diciembre) |
 | 4 | **Mejoras propias del Berserker.** Sin respiro, Rescoldo, Sed de sangre y Furia ardiente. [Diseño](docs/superpowers/specs/2026-12-12-berserker-mejoras-design.md). | Hecho (12 de diciembre) |
 | 5 | **La lanza en cada especialización.** Guardián clava al bloquear; Contraataque arranca con el parry. | Programado (12 de diciembre); falta probarlo jugando |
-| 6 | **Las otras clases, de una en una.** Propuesta: primero el Asesino, que pelea de cerca; después el Mago, que puede obligar a revisar salas y enemigos. | Orden por confirmar |
+| 6 | **Las otras clases, de una en una.** Propuesta: primero el Asesino, que pelea de cerca; después el Mago, que puede obligar a revisar salas y enemigos. | Después de terminar el Guerrero; orden por confirmar |
 | 7 | **Los demás personajes.** Thaleon e Ícaro, con su arte. | Al final |
 
 Diseño: [ayuntamiento y Berserker](docs/superpowers/specs/2026-12-11-ayuntamiento-berserker-design.md) y [la lanza en cada especialización](docs/superpowers/specs/2026-12-12-lanza-especializaciones-design.md).
 
 **Para cerrar la demo de dos pisos** quedan tres pasos: medir a reloj si cada piso dura de 2 a 5 minutos, añadir variantes de salas según lo que salga, y una prueba completa desde un pueblo nuevo hasta el Carnero. Sin confirmar: si la demo se cierra con el Guerrero completo, antes de las otras clases.
 
-**En espera:** la polilla de ascua, el vapor y las mejoras de Guardián y Contraataque que se apartaron.
+**En espera:** la polilla de ascua y el vapor. Las mejoras de Guardián y Contraataque que se apartaron entran en las tandas nuevas.
 
 ## Demo de dos pisos
 
 La prioridad es completar una demo con el Sendero y las Laderas antes de construir otro piso. Cada piso debe durar aproximadamente de 2 a 5 minutos de expedición. El recorrido normal sigue empezando en el Sendero.
 
 1. **Salas y rutas.** Generar la geometría y conexiones por semilla y ampliar ambos pisos. Conservar entradas, extracciones y jefes como puntos de referencia. Medir recorridos directos y recorridos con desvíos. El prototipo del Sendero inserta un tramo antes de la bifurcación. Genera primero un camino y luego da forma al claro, coloca coberturas y sitúa un saltador y un escupidor. Guarda el plano validado y el estado del encuentro. Las expediciones anteriores conservan su recorrido.
-2. **Experiencia y niveles.** Los enemigos derrotados sueltan cristales que se recogen al acercarse. Los niveles llegan a los 4, 9, 15, 21 y 26 de experiencia acumulada. En cada nivel se elige entre dos mejoras. La semilla conserva la oferta pendiente al reanudar.
+2. **Experiencia y niveles.** Los enemigos derrotados sueltan cristales que se recogen al acercarse. Los niveles llegan a los 4, 9, 15, 21 y 26 de experiencia acumulada. En cada nivel se elige entre dos mejoras. El sistema de huecos y rangos cambiará los umbrales y ofrecerá tres cartas cuando llegue a la campaña. La semilla conserva la oferta pendiente al reanudar.
 3. **Mejoras temporales.** La primera tanda tiene siete opciones de nivel para daño ligero, daño pesado, velocidad, bloqueo, coste de pulso, recuperación de estamina y maná al derrotar enemigos. Pueden combinarse con las recompensas de la Entrada, el alijo y las Ruinas. Queda por ajustar el ritmo de niveles y el equilibrio entre opciones al jugar.
 4. **Enemigos y encuentros.** Añadir enemigos propios de cada piso y combinar sus funciones con las características de las salas.
-5. **Pueblo.** Dar uso a los materiales recuperados mediante nuevas construcciones. La herrería es la primera candidata para desbloquear mejoras permanentes con mineral.
+5. **Pueblo.** Dar uso a los materiales recuperados mediante nuevas construcciones. La herrería ya usa el mineral y las esencias.
 6. **Guerrero.** Pulir el conjunto de acciones que ya se usa en la expedición y preparar sus primeras especializaciones. Definir qué desbloquea cada una y cómo cambia las mejoras que aparecen durante una salida.
 
 Contraataque tiene una prueba que se elige en el pueblo. Sustituye el bloqueo por un parry multidireccional. Las ofertas por nivel pueden enseñar a cancelar el segundo ligero acertado con una parada, dar un paso lateral al responder con un ligero o lanzar el pulso desde el atacante que se acaba de parar. En la prueba actual, un parry acertado devuelve el coste de un ataque ligero (25 puntos de estamina). Activar el parry cuesta 12 puntos, de modo que incluso si se inicia con la estamina justa, al acertar se puede responder con un ligero. Durante los siguientes 0,85 segundos, un ligero puede hacer una réplica asistida. Prioriza a un enemigo visible en la dirección de apuntado. Si no encuentra uno, puede responder al atacante parado si sigue visible y al alcance. La réplica alcanza desde un 30 % más lejos que en la primera prueba (149,5 unidades frente a 115). Caelan puede desplazarse lateralmente durante el acercamiento y el golpe se orienta al objetivo. Conserva el coste y daño habituales. Se puede encadenar otro parry o utilizar las respuestas de pesado y pulso cuando una mejora las habilita. El usuario confirmó en partida que, con la devolución de estamina y el alcance ampliado de la réplica en movimiento, el parry se siente recompensante.
@@ -108,7 +135,7 @@ El escarabajo del Paso del tronco caído pasa de 36 a 42 de vida. Un pesado y un
 
 Los escupidores siguen a Caelan durante la preparación del disparo. Apuntan directamente al cambiar Caelan de rumbo y adelantan la mira hasta 128 unidades tras observar 0,12 segundos de movimiento estable y fijan el tiro en los últimos 0,16 segundos. El cuerpo se hincha y la boca brilla al fijar la dirección. El proyectil viaja a 434 unidades por segundo. El alcance es de 285 unidades y la recuperación dura 0,56 segundos. Pueden preparar el tiro mientras un saltador anuncia el salto. Cada sala con escupidor añade un segundo en expediciones nuevas. En el Paso abierto empiezan en lados opuestos del tronco y este permite cortar una de las líneas de tiro al avanzar. Pueden encadenar avisos durante la recuperación del compañero. Los enemigos detectan a Caelan a un 20 % más de distancia. El alcance inicial habitual pasa de 225 a 270 unidades.
 
-Los patrones probados en el primer claro se aplican a todos los saltadores y escupidores, incluido el escupidor de Laderas. El saltador usa un salto corto si Caelan está cerca y queda más tiempo expuesto tras el salto largo. El escupidor puede apuntar mientras el salto está en el aire y busca otro ángulo lateral tras disparar. La prueba jugable confirmó el cambio de ritmo. El escupitajo puede aturdir y desplazar al saltador en tierra sin dañarlo. En el primer claro, un aterrizaje en el charco salpica y aplica Mojado alrededor. Algunas variantes de Arboleda tienen un brote de savia que emite un pulso verde cada 4 segundos durante el combate, con el primero al cabo de 1 segundo. A 175 unidades, cura el 20 % de la vida máxima y aumenta la velocidad de movimiento un 30 % durante 2,5 segundos. El brote huye al detectar a Caelan y se detiene al cansarse. Durante esa pausa, un ligero o un pesado lo derrota y detiene sus pulsos por el resto de la expedición. El brote no ataca y es opcional. Pendiente de comparar estas tres interacciones en partida.
+Los patrones probados en el primer claro se aplican a todos los saltadores y escupidores, incluido el escupidor de Laderas. El saltador usa un salto corto si Caelan está cerca y queda más tiempo expuesto tras el salto largo. El escupidor puede apuntar mientras el salto está en el aire y busca otro ángulo lateral tras disparar. La prueba jugable confirmó el cambio de ritmo. Desde el 13 de diciembre, los escupitajos atraviesan a los demás enemigos sin afectarlos. En el primer claro, un aterrizaje en el charco salpica y aplica Mojado alrededor. Algunas variantes de Arboleda tienen un brote de savia que emite un pulso verde cada 4 segundos durante el combate, con el primero al cabo de 1 segundo. A 175 unidades, cura el 20 % de la vida máxima y aumenta la velocidad de movimiento un 30 % durante 2,5 segundos. El brote huye al detectar a Caelan y se detiene al cansarse. Durante esa pausa, un ligero o un pesado lo derrota y detiene sus pulsos por el resto de la expedición. El brote no ataca y es opcional. Pendiente de comparar estas tres interacciones en partida.
 
 - El primer claro tiene una isla de raíces que permite rodear el encuentro por dos lados. Su campamento abandonado contiene una poción que recupera el 15 % de la vida máxima o una nota sobre la fuente de Ribera.
 - El Claro de los mojones tiene un paso hundido entre taludes y espacio para rodearlo. Un pulso dirigido al mojón abre un nicho con hasta 45 de maná.
@@ -128,17 +155,17 @@ Diseño aprobado el 22 de noviembre de 2026. Las expediciones nuevas incluyen el
 
 | Enemigo | Comportamiento | Respuestas de Caelan |
 | --- | --- | --- |
-| Escarabajo de corteza | Tanque y guardaespaldas. Se interpone entre Caelan y un aliado, planta las placas y tarda en girar. Tiene un cabezazo físico corto. Su cuerpo puede interceptar el escupitajo de un aliado sin quedar aturdido, incluso con las placas recogidas. Si Caelan retrocede de forma sostenida, el dúo se repliega a un puesto cercano con línea de tiro. Un aturdimiento interrumpe la maniobra. Bloquea los ataques directos de frente en todas sus fases, incluso aturdido. Las placas también cubren a sus aliados en la línea de ataque. | Flanquearlo o parrear el cabezazo para ganar tiempo y llegarle al costado. También se le puede usar para tapar un disparo. |
+| Escarabajo de corteza | Tanque y guardaespaldas. Se interpone entre Caelan y un aliado, planta las placas y tarda en girar. Tiene un cabezazo físico corto. Los escupitajos de sus aliados lo atraviesan (13 de diciembre). Si Caelan retrocede de forma sostenida, el dúo se repliega a un puesto cercano con línea de tiro. Un aturdimiento interrumpe la maniobra. Bloquea los ataques directos de frente en todas sus fases, incluso aturdido. Las placas también cubren a sus aliados en la línea de ataque. | Flanquearlo o parrear el cabezazo para ganar tiempo y llegarle al costado. |
 | Garza del vado | Ataca en línea tanto en seco como en Ribera. Anuncia el picotazo inclinando el cuello y levantando una pata, fija la dirección, da una zancada y queda expuesta mientras recoge el cuello. Una salpicadura cercana, incluso la de un saltador, puede atraer su ataque. | Salir de la línea por un lateral o parrear el picotazo y usar la réplica contra la garza o el saltador. Su puesto necesita una salida lateral transitable. |
 | Polilla de ascua | Carga una brasa entre las alas y puede encender hierba seca. La brasa cae donde la polilla la suelta. | Un ligero interrumpe y apaga la brasa. Un pulso de tierra desplaza a la polilla y le hace soltarla, con la posibilidad de encender hierba bajo el grupo enemigo. |
 
 **Composiciones y generación procedural**
 
 - **Cerrar el paso.** Tejedora, saltador y escupidor. Mientras la tejedora prepara una hebra, el escupidor busca cubrir un acceso visible y el saltador presiona a Caelan. La variante con escarabajo sustituye al saltador para probar una defensa física. El escarabajo guarda un acceso y el escupidor amenaza otro. Se prueba con un solo escarabajo por grupo.
-- **Fuego cruzado.** Escupidor y dos saltadores. Un saltador entra primero y el segundo ocupa un lateral para dejar libre el tiro. Caelan puede atraer el disparo hacia un saltador en tierra o pasar por el hueco que deja un salto largo.
+- **Fuego cruzado.** Escupidor y dos saltadores. Un saltador entra primero y el segundo ocupa un lateral para dejar libre el tiro. Caelan puede pasar por el hueco que deja un salto largo. Los disparos ya no chocan con los saltadores.
 - **Sostener el frente.** El brote cura y acelera a los enemigos dentro de su pulso. Acompaña a los slimes de la Arboleda y al escarabajo y escupidor en el claro abierto del Paso. Caelan puede atraer a los enemigos fuera del radio o perseguir al brote hasta que se canse.
 - Las etiquetas de rol filtran candidatos. La generación comprueba que el terreno permita ejecutar la maniobra del grupo y deje una abertura para el jugador. Se revisan la línea de tiro, la distancia de apoyo y los flancos transitables. Si la sala impide la maniobra o bloquea su respuesta, se elige otra composición. La tejedora requiere al menos dos atacantes en su sala.
-- Al probar el escarabajo con el escupidor, hay que comprobar que plantar las placas se lea en combate y que Caelan pueda rodearlo, provocar el cabezazo o hacer que intercepte un disparo. Con la garza y el saltador, se comprueba si la combinación hace que moverse de lado tenga sentido.
+- Al probar el escarabajo con el escupidor, hay que comprobar que plantar las placas se lea en combate y que Caelan pueda rodearlo o provocar el cabezazo. Como ya no tapa los disparos de su compañero, conviene vigilar si la pareja resulta demasiado dura. Con la garza y el saltador, se comprueba si la combinación hace que moverse de lado tenga sentido.
 
 Referencias de diseño. [Valve sobre la colocación por clase en Left 4 Dead](https://steamcdn-a.akamaihd.net/apps/valve/2009/ai_systems_of_l4d_mike_booth.pdf), [Digital Extremes sobre cómo mostrar la protección entre enemigos](https://www.warframe.com/en/patch-notes/switch/31-5-0), [Nintendo sobre conectar el contraataque con la acción siguiente](https://metroid.nintendo.com/dread/news/metroid-dread-report-vol-9/) y [Motion Twin sobre excluir combinaciones problemáticas](https://dead-cells.com/patchnotes/13).
 
@@ -247,7 +274,7 @@ Aceptación: lista de comprobaciones con evidencia, limitaciones registradas y p
 
 ## Siguiente paso concreto
 
-Vigente desde el 11 de diciembre de 2026: [clases y personajes](#clases-y-personajes--acuerdos-del-11-de-diciembre-de-2026). Lo que sigue es anterior.
+Vigente desde el 13 de diciembre de 2026: [terminar el Guerrero](#terminar-el-guerrero--acuerdos-del-13-de-diciembre-de-2026). Lo siguiente es **jugar el nuevo ritmo de la estamina, el altar y la campaña con el Guardián**; después, pasar Contraataque y Berserker al sistema. Lo que sigue es anterior.
 
 Jugar expediciones nuevas con las semillas 1 y 0 para comparar el Paso abierto y el estrecho. Comprobar si el tronco permite aislar un escupidor, si flanquear y parrear ofrecen entradas distintas y cómo se siente la detección a mayor distancia. Registrar el tiempo hasta la primera baja y la causa del daño recibido. A partir del resultado, decidir si conviene ensayar otra disposición y medir las rutas directas y opcionales de los dos pisos. [Guía para retomar la demo](CONTINUIDAD.md).
 

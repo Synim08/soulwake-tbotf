@@ -16,7 +16,9 @@ const COUNTER_VERSION := 8  # el Contraataque recibe la tanda 3 de mejoras
 const MACE_VERSION := 9  # las mejoras propias del mazo
 const SPEAR_VERSION := 10  # las mejoras propias de la lanza y su Corte y parada
 const BERSERKER_VERSION := 11  # las mejoras propias del Berserker
-const VERSION := 11
+const SLOTS_VERSION := 12  # el Guardián pasa a huecos y rangos (run_slots.gd)
+const WEAPON_VERSION := 13  # la segunda tanda de mejoras de las armas
+const VERSION := 13
 const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS, Upgrade.BURNING_FURY]
 const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL, Upgrade.TIDE_PARRY]
 
@@ -41,7 +43,7 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 	if version >= STYLE_VERSION:
 		return _style_offer(seed_value, choices, counter_style, guardian_style, version, addons, weapon, berserker_style)
 	var remaining := Upgrade.LEVEL_NAMES.keys()
-	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT] + Armas.SCRIPTS.mace.own_upgrades() + Upgrade.SPEAR_UPGRADES:
+	for elemental in [Upgrade.EMBER_PULSE, Upgrade.EMBER_SPREAD, Upgrade.WATER_PULSE, Upgrade.GALE_CUT] + Armas.SCRIPTS.mace.own_upgrades() + Upgrade.SPEAR_UPGRADES + Upgrade.SWORD_V13 + Upgrade.SPEAR_V13:
 		remaining.erase(elemental)
 	var counter_pool := Upgrade.COUNTER_V7.duplicate() if counter_style else []
 	if version == LEGACY_VERSION:
@@ -70,8 +72,8 @@ static func offer(seed_value: int, choices: Array, counter_style: bool = false, 
 	var first: String = remaining.pop_at(rng.randi_range(0, remaining.size() - 1))
 	return [first, remaining[rng.randi_range(0, remaining.size() - 1)]]
 
-## Una propia del estilo y una genérica; los elementos salen al azar, y lo que depende de uno pide su fuente.
-static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int, addons: Array = [], weapon: String = "sword", berserker_style: bool = false) -> Array:
+## [propias, genéricas] que aún se pueden ofrecer: los elementos salen al azar, y lo que depende de uno pide su fuente.
+static func pools(choices: Array, counter_style: bool, guardian_style: bool, version: int, addons: Array = [], weapon: String = "sword", berserker_style: bool = false) -> Array:
 	var own: Array = Upgrade.COUNTER_NAMES.keys() if counter_style else (Upgrade.GUARDIAN_NAMES.keys() if guardian_style else [])
 	if berserker_style and version >= BERSERKER_VERSION:
 		own = Upgrade.BERSERKER_NAMES.keys()
@@ -99,12 +101,21 @@ static func _style_offer(seed_value: int, choices: Array, counter_style: bool, g
 		excluded += Armas.SCRIPTS.mace.own_upgrades()
 	if version < SPEAR_VERSION:
 		excluded += Upgrade.SPEAR_UPGRADES + ([Upgrade.CUT_AND_PARRY] if weapon == "spear" else [])
+	if version < WEAPON_VERSION:
+		excluded += Upgrade.SWORD_V13 + Upgrade.SPEAR_V13 + Upgrade.MACE_V13
 	for id in excluded:
 		own.erase(id)
 		generic.erase(id)
 	for choice in choices:
 		own.erase(choice)
 		generic.erase(choice)
+	return [own, generic]
+
+## Una propia del estilo y una genérica.
+static func _style_offer(seed_value: int, choices: Array, counter_style: bool, guardian_style: bool, version: int, addons: Array = [], weapon: String = "sword", berserker_style: bool = false) -> Array:
+	var available := pools(choices, counter_style, guardian_style, version, addons, weapon, berserker_style)
+	var own: Array = available[0]
+	var generic: Array = available[1]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value ^ (0x53debc * (choices.size() + 1))
 	if not own.is_empty():

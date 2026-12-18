@@ -365,3 +365,82 @@ Fecha: 2026-12-01. Petición del usuario: comprobar qué necesita hoy el proyect
 - **Se conserva:** lo único que la campaña en tiempo real tomaba del piloto era la escritura atómica con respaldo del guardado. Ahora vive entera en `realtime/expedition_store.gd`. La ranura `user://soulwake_realtime_slot_v1.json` y su formato no cambian.
 - **El pueblo** deja de usar el mapa por casillas del piloto: `realtime/pueblo.gd` lleva el movimiento libre y las interacciones, y `realtime/pueblo_3d.gd` lo dibuja como maqueta (D35).
 - Las compilaciones antiguas, donde se conserven, están en `compilaciones/expediciones-0.5/` (fuera de git); las nuevas se exportan a `compilaciones/soulwake-0.6/`. El código queda en el historial de git (commit `7579a61` y anteriores).
+
+
+## D37 — herrería, armas y mejoras por arma
+
+Fecha: 2 al 12 de diciembre de 2026, registro posterior. Estado: vigente.
+
+- **La herrería da uso al mineral y a las esencias.** Las armas se forjan, se mejoran por separado y se elige con cuál salir. Motivo: mezclar progresión y elección. [Herrería](docs/superpowers/specs/2026-12-02-herreria-design.md), [esencias](docs/superpowers/specs/2026-12-02-esencias-design.md), [temple](docs/superpowers/specs/2026-12-02-temple-design.md).
+- **Cada arma es otra forma de jugar.** La espada es la equilibrada, el [mazo](docs/superpowers/specs/2026-12-02-mazo-design.md) controla la zona y la [lanza](docs/superpowers/specs/2026-12-03-lanza-design.md) pega de lejos. Las tres tienen mejoras de expedición propias.
+- **Cada arma vive en su propio archivo** (`juego/realtime/armas/`), porque llegarán muchas más. [Diseño](docs/superpowers/specs/2026-12-03-armas-separadas-design.md).
+- **La lanza clava y arranca.** Atravesar no se aprovechaba, porque los enemigos casi nunca se ponen en fila. Cada estocada deja una punta y el pesado las arranca. [Diseño](docs/superpowers/specs/2026-12-12-lanza-clavar-design.md).
+- **Cada especialización usa la lanza a su manera:** Guardián clava al bloquear y Contraataque arranca con el parry. Arrancar quema solo si es con un parry. [Diseño](docs/superpowers/specs/2026-12-12-lanza-especializaciones-design.md).
+
+
+## D38 — Ayuntamiento, Berserker y orden de las clases
+
+Fecha: 11 y 12 de diciembre de 2026, registro posterior. Estado: vigente.
+
+- **La especialización se elige en el Ayuntamiento**, sin coste. Sustituye a los interruptores de prueba.
+- **Berserker** es la tercera especialización del Guerrero: sin bloqueo ni parry, con una barra de ira que se llena al pegar y al recibir golpes. [Diseño](docs/superpowers/specs/2026-12-11-ayuntamiento-berserker-design.md) y [sus mejoras](docs/superpowers/specs/2026-12-12-berserker-mejoras-design.md).
+- **Caelan es el personaje de prueba de todas las clases.** Thaleon será el Guerrero cuando las clases funcionen. Motivo: ahorrar tiempo de arte.
+
+
+## D39 — terminar el Guerrero y mejoras con huecos y rangos
+
+Fecha: 13 de diciembre de 2026. Estado: vigente. Primera tanda hecha y jugada por el usuario. [Diseño](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md).
+
+**Problema.** Siempre salían las mismas sinergias, así que las expediciones con la misma arma y especialización se parecían demasiado.
+
+**Decisiones del usuario.**
+
+- Terminar el Guerrero antes de empezar otra clase, con al menos 30 mejoras propias por especialización.
+- El número de mejoras es limitado. Con los huecos llenos, subir de nivel mejora las que ya se llevan. Se pueden cambiar las cartas y habrá un altar para quitarse mejoras.
+- Unos 10 pisos en una sola expedición, algunos cerrados por la historia o por un jefe.
+- La dificultad final viene de los propios enemigos, no de subir sus números. Cada jefe da +3 de vida máxima.
+- Añadir mejoras defensivas, porque casi todas eran ofensivas. Las cuatro primeras son Corteza, Piel curtida, Trago firme y Segundo latido, que con rango 3 se recarga cada tres pisos.
+- Repetir el bosque como pisos falsos, solo para probar. No irá en el diseño final.
+
+**Correcciones tras jugarlo, para todo el juego.**
+
+- Congelar dura 2 s en vez de 1. La espera para volver a congelar sube de 3 a 4 s, para que nadie quede congelado sin parar.
+- Con Brasa viajera la explosión llega a 100 en vez de 64 (150 con rango 3) y renueva la quemadura de quien ya arde. La llama se dibuja siempre del tamaño de antes, aunque el alcance sea mayor: con rango 3 tapaba la pantalla. Esa renovación no da explosiones nuevas; si no, dos enemigos juntos se quemarían entre sí sin fin.
+- Los disparos de los escupidores atraviesan a sus aliados, también al escarabajo. Chocar era más molesto que útil. Los que desvía Caelan sí golpean.
+
+**Cambios al programarlo.** El rango 3 de Escudo de ascuas y Pulso de ascuas quema enemigos en vez de prender la hierba, que solo existe en una sala por piso. El de Corte de vendaval lanza una ráfaga el doble de ancha en vez de dos.
+
+**Comprobación.** Pasan las 13 suites automáticas, con una nueva para esto (`test_huecos.gd`). Las cuatro correcciones están sin probar jugando.
+
+**Altar del olvido (programado el 13 de diciembre de 2026, sin jugar todavía).** Está en la Entrada de los pisos 2, 4, 6 y 8 del bosque de prueba y se usa fuera de combate, una vez por altar. Las cartas nuevas no cambian al mirar varias mejoras antes de decidir, para que no sirva de cambio de cartas gratis. Salir sin elegir no lo gasta. De paso, el altar del Umbral tiene ya su pieza en la vista 3D: antes solo se veía el rótulo.
+
+**Campaña (programado el 13 de diciembre de 2026, sin jugar todavía).** Las expediciones nuevas del Guardián salen con huecos y rangos.
+
+- El guardado recoge rangos, cambios de cartas gastados, oferta pendiente, altar usado, Segundo latido gastado y vida extra. Si no se puede guardar, la elección se deshace.
+- Las expediciones ya empezadas terminan con sus ofertas de antes.
+- El nivel del guardián, sus 3 de vida y su cambio de cartas llegan al subir a las Laderas, que cuentan como piso 2. Quien extrae en el Umbral no los necesita.
+- En las Laderas los niveles llegan con 1 y 3 cristales, porque solo hay cuatro enemigos antes del Carnero. El altar del olvido está en el Mirador.
+- Los enemigos de la campaña no se endurecen por piso: eso es solo del bosque de prueba.
+- La prueba de hielo, que fija las dos primeras mejoras, no se aplica al Guardián. Queda para la primera expedición con otra especialización.
+- **Límite actual:** las Laderas siguen apartadas de las expediciones normales. El usuario lo confirmó el 13 de diciembre: primero se termina de arreglar el primer piso. Sin ellas hay tres niveles para cuatro huecos, así que no se llega a subir rangos ni al altar. Antes se podían tener hasta cinco mejoras. El usuario prefiere dejarlo en tres por ahora y seguir puliendo al Guerrero.
+
+**Problema señalado por el usuario (13 de diciembre).** Casi todas las mejoras van de la especialización (Espacio) y muy pocas del arma. Con el Guardián, la espada solo tiene una carta de nivel propia, la lanza dos y el mazo cuatro, frente a ocho de la especialización. Además, dos de cada tres cartas salían siempre de la especialización.
+
+**Segunda tanda de mejoras de las armas (aprobada y programada el 13 de diciembre de 2026 y dada por buena por el usuario).** [Tablas](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md#mejoras-de-las-armas-segunda-tanda).
+
+- Once mejoras con tres rangos: cinco de espada, cuatro de lanza y dos de mazo. Ninguna usa Espacio. No cuentan para las 30 propias de cada especialización.
+- **Las cartas son al azar de verdad**, por decisión del usuario: pueden salir tres del arma, dos del arma y una de otro grupo, o cualquier otra mezcla. Cada carta sortea primero su grupo (especialización, arma o generales) con la misma probabilidad. Si se sorteara entre todas las mejoras juntas, las del arma volverían a quedar tapadas cuando la especialización llegue a 30. El altar del olvido usa el mismo sorteo.
+- El Guerrero base, Contraataque y Berserker las reciben entre sus genéricas, a rango 1, hasta que pasen al sistema de huecos. Las expediciones ya empezadas no las reciben.
+- Límites puestos al programarlo: Lastre frena como mucho a la mitad, y a élites y jefes la mitad de eso; su rango 3 no les impide saltar. Tampoco los aturden Doble tajo 3 ni Puntas hondas 3.
+- A vigilar al jugar: Cadena viva con Paso de esgrima, y Lastre 3, que deja sin salto a un saltador mientras conserve seis puntas.
+- El usuario las dio por buenas el 13 de diciembre de 2026.
+
+**Estamina (13 de diciembre de 2026).** Al jugar, el usuario vio que la estamina estorbaba al ritmo: un combo de tres ligeros de espada duraba 1 s y pedía 2,6 s de espera para repetirlo.
+
+- **Probado y descartado: ligeros sin coste.** Con su daño de siempre quitaban el sentido a los demás ataques. Con la mitad de daño, poción, maná e ira tampoco gustó: el usuario ve más fácil equilibrar el juego si el ataque básico gasta estamina. Los ligeros vuelven a costar 25 y a pegar como antes.
+- **A prueba: la estamina vuelve un 50 % más rápido**, 45 por segundo en combate (antes 30) y 90 fuera (antes 60). Repetir ese combo pide ahora 1,8 s. Se prefirió a bajar el coste del ligero, porque así ligeros, pesados y defensa guardan la misma proporción. Es un solo número, `STAMINA_RECOVERY` en `combat_state.gd`.
+- **La réplica tras un parry hace 20 con cualquier arma** (antes 12 con espada, 8 con lanza y 16 con mazo). El usuario pidió que quite al menos un tercio de la vida de un slime, como premio por parar bien; el más duro tiene 58.
+- A vigilar: que el Berserker, que ya recuperaba un 40 % más rápido, no se quede sin límite.
+- El usuario comprobó que el Guardián podía bloquear sin parar. Para compensarlo, la guardia rota (bloquear un golpe sin estamina suficiente) pasa de 0,62 s a **1,2 s** para todas las clases. Durante ese tiempo tampoco se recupera estamina. Es `GUARD_BREAK_TIME` en `combat_state.gd`.
+
+**Pendiente.** Jugar el altar y la campaña, y las otras dos especializaciones. Vigilar la pareja de escarabajo y escupidor, que ya no se tapan los disparos.

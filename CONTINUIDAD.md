@@ -1,5 +1,29 @@
 # Soulwake · Guía para retomar la demo de dos pisos
 
+## Estado al 13 de diciembre de 2026
+
+**Dónde estamos.** Se está terminando el Guerrero antes de empezar otra clase. Tiene tres armas (espada, mazo y lanza) y tres especializaciones (Guardián, Contraataque y Berserker). El plan está en el [roadmap](ROADMAP.md#terminar-el-guerrero--acuerdos-del-13-de-diciembre-de-2026) y los motivos, en D37, D38 y D39 de [DECISIONES.md](DECISIONES.md).
+
+**Lo último.** Mejoras con huecos y rangos, en la rama `feat/mejoras-huecos`. Funcionan con el Guardián, en el bosque de prueba y en las expediciones de la campaña, que las guardan. Las demás especializaciones y las expediciones ya empezadas siguen con las ofertas de antes.
+
+**Cómo probarlo.** Abre el juego desde el editor y usa uno de los carteles «Prueba · piso 1, 4 o 7» del pueblo. No guarda partida. Al terminar cada piso se apuntan el tiempo, la vida perdida y las mejoras en `user://bosque_de_prueba.txt`.
+
+**Altar del olvido.** Programado en el bosque de prueba (pisos 2, 4, 6 y 8, en la Entrada). Pasa las pruebas, pero falta jugarlo.
+
+**Mejoras de las armas.** Once nuevas (cinco de espada, cuatro de lanza y dos de mazo) y tres cartas al azar por nivel, que pueden ser todas del arma. El usuario las dio por buenas. Detalle en D39.
+
+**A prueba.** La estamina vuelve un 50 % más rápido, la guardia rota dura 1,2 s (antes 0,62) y la réplica tras un parry hace 20 de daño. Se probaron los ligeros sin coste y se descartaron. Los ligeros del mazo ya mueven el arma al ritmo de su golpe: antes usaban la pose de la espada, que acababa antes de que cayera el daño. Motivos y cómo volver atrás, en D39.
+
+**Lo siguiente.** Jugar la nueva recuperación de estamina y la réplica, el altar y una expedición de campaña con el Guardián. Las Laderas siguen cerradas mientras se arregla el primer piso (decisión del usuario, 13 de diciembre). Sin ellas, una expedición da tres niveles para cuatro huecos, así que en la campaña no se ven los rangos ni el altar.
+
+**Dónde está el código.** Reglas de huecos y pisos en [run_slots.gd](juego/realtime/run_slots.gd), textos y rangos en [run_upgrade.gd](juego/realtime/run_upgrade.gd), efectos en [arena.gd](juego/realtime/arena.gd) y pruebas en [test_huecos.gd](juego/tests/test_huecos.gd).
+
+**A tener en cuenta.** Las Laderas están apartadas de las expediciones normales (`ascent_in_expeditions` en [campaign.gd](juego/realtime/campaign.gd)). El repositorio es público: los sonidos de Sonniss no se suben, porque su licencia no permite redistribuirlos.
+
+**Lo que sigue es la guía del 30 de noviembre.** Sus controles y la descripción de las salas aún sirven. Sus prioridades, la lista de especializaciones y las cifras de hielo y de explosiones están superadas.
+
+---
+
 Actualización del 30 de noviembre de 2026. Proyecto jugable **0.6.0-dev** en **Godot 4.7.2**. La rama de trabajo es [main de Synim08/soulwake-tbotf](https://github.com/Synim08/soulwake-tbotf). Esta guía está pensada para quien recibe el proyecto por primera vez.
 
 **Lo primero que toca es jugar el Paso del tronco caído con las semillas 1 y 0.** Acabamos de colocar un escupidor a cada lado del tronco en la variante abierta y de aumentar la detección un 20 %. Queremos saber si se puede elegir a qué tirador enfrentarse usando el tronco, y si el combate sigue siendo legible al empezar antes. El código ya está integrado. Falta el veredicto en partida sobre la combinación de ambos cambios.
@@ -32,7 +56,7 @@ En el editor de Godot, añade los argumentos de usuario `-- --sendero-seed=1` e 
 | --- | --- |
 | Salas y expediciones | La Entrada, los tramos intermedios y las ramas del Sendero ya varían por semilla. Se guardan sus planos. Las Ruinas, los encuentros de jefe y partes de las Laderas tienen disposición propia. La meta es generar las salas ordinarias y reservar ciertos eventos o hitos para diseño manual. |
 | Recursos | Extraer asegura madera y mineral. Caer o abandonar pierde los materiales que siguen en la mochila. La Botica ya se reconstruye con **3 maderas**. Ofrece **2 pociones del 35 %** o **3 del 20 %** de la vida máxima. Acertar golpes recupera cargas. |
-| Guerrero y Contraataque | Ligero y pesado gastan **25 y 50** de estamina base. La regeneración es **30/s en combate y 60/s fuera**. Contraataque reemplaza el bloqueo por un parry físico de **220 ms en 360°**. Cuesta **12**, devuelve **25** al acertar, permite otro parry inmediato y penaliza un fallo con **300 ms**. La réplica ligera funciona en movimiento, durante **0,85 s** y desde hasta **149,5 unidades**. El usuario ya probó y aprobó esta respuesta. |
+| Guerrero y Contraataque | Ligero y pesado gastan **25 y 50** de estamina base. La regeneración es **45/s en combate y 90/s fuera** (a prueba; antes 30 y 60). Contraataque reemplaza el bloqueo por un parry físico de **220 ms en 360°**. Cuesta **12**, devuelve **25** al acertar, permite otro parry inmediato y penaliza un fallo con **300 ms**. La réplica ligera hace **20** de daño con cualquier arma, funciona en movimiento, durante **0,85 s** y desde hasta **149,5 unidades**. El usuario ya probó y aprobó esta respuesta. |
 | Experiencia y ofertas | Los enemigos dejan cristales. Los umbrales acumulados son **4, 9, 15, 21 y 26**. Normalmente se elige una de dos mejoras por nivel. Hay mejoras generales, de Contraataque, elementales, recompensas de sala y un pacto opcional que sacrifica vida máxima. La primera salida de prueba de hielo de un perfil puede ofrecer solo **Pulso de marea** y después **Corte de vendaval**. Reanudar conserva las elecciones pendientes. |
 | Elementos | Las afinidades son agua, viento, fuego y tierra. **Agua + viento** congela a enemigos normales y ralentiza a élites y jefes. Un ligero o pesado rompe el hielo con **30 %** adicional. **Fuego + viento** puede producir una descarga que se encadena entre mojados. La electricidad conserva Mojado, que reduce resistencias. Con tres cargas de quemadura la explosión conserva las cargas y puede repetirse tras **2 s**. El pulso base del guerrero es de tierra. |
 | Composiciones del Sendero | Saltador para presión cercana, escupidor para presión a distancia, escarabajo para guardar un frente, garza para forzar movimiento lateral, tejedora para cerrar rutas y brote para sostener al grupo. La tejedora necesita **al menos dos enemigos que hagan daño**. El brote huye, descansa y, mientras vive, cura un **20 %** y acelera a aliados cercanos. El rol debe poder funcionar en la geometría que salió. |

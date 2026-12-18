@@ -38,6 +38,7 @@ const SLOPE_COVER: Array[Rect2] = [Rect2(422, 270, 76, 68), Rect2(620, 416, 108,
 const LOOKOUT_GATE := Vector2(838, 472)
 const LOOKOUT_BACK := Vector2(164, 391)
 const LOOKOUT_VIEW := Vector2(706, 202)
+const LOOKOUT_ALTAR := Vector2(262, 478)  # altar del olvido
 const LOOKOUT_SHORTCUT := Vector2(972, 350)
 const LOOKOUT_VANTAGE_RETURN := Vector2(916, 350)
 const LOOKOUT_CACHE_POSITIONS := [Vector2(875, 278), Vector2(510, 465)]

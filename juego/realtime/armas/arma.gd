@@ -86,9 +86,39 @@ func reap(_defeated_now: Array[int], _parry: bool = false) -> Array[int]:
 	return []
 
 
-## Lo que cuesta el pesado que va a empezar, partiendo de su coste normal.
-func heavy_cost(cost: float) -> float:
+## Lo que cuesta el pesado que va a empezar, partiendo de su coste normal. `follow_up`: es el segundo del combo.
+func heavy_cost(cost: float, _follow_up: bool = false) -> float:
 	return cost
+
+
+## Daño del golpe contra ese enemigo en concreto. `heavy`: cuenta como pesado.
+func against(_index: int, damage: int, _heavy: bool) -> int:
+	return damage
+
+
+## Si Caelan está atravesando a un enemigo: no chocan.
+func passing() -> bool:
+	return false
+
+
+## Ritmo de un enemigo por lo que el arma le ha dejado encima.
+func enemy_pace(_index: int) -> float:
+	return 1.0
+
+
+## Si el arma le impide saltar.
+func pins(_index: int) -> bool:
+	return false
+
+
+## Daño que va a recibir Caelan, según lo que esté haciendo con el arma.
+func soften(damage: int) -> int:
+	return damage
+
+
+## Caelan ha perdido vida por un golpe.
+func on_hurt() -> void:
+	pass
 
 
 ## Trazos propios en la vista 3D: [desde, hasta, ancho en píxeles, color].

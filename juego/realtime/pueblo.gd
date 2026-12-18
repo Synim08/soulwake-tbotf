@@ -16,6 +16,7 @@ var enabled := true
 var botica := false  # la Botica reconstruida enciende su casa
 var forge := false  # la Herrería reconstruida ocupa la casa del patio
 var slope_test_visible := false
+var forest_test_visible := false
 var at := START
 var facing := Vector2.DOWN
 var moving := false
@@ -31,6 +32,9 @@ func objects() -> Array:
 	]
 	if slope_test_visible:
 		items.append({"id": "slope_test", "name": "Laderas · prueba", "at": Vector2(672, 480), "kind": "exit"})
+	if forest_test_visible:  # bosque de prueba: se quita cuando haya pisos de verdad
+		for i in 3:
+			items.append({"id": "forest_test_%d" % (1 + i * 3), "name": "Prueba · piso %d" % (1 + i * 3), "at": Vector2(560 + i * 130, 660), "kind": "exit"})
 	return items
 
 

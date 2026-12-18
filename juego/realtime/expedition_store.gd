@@ -19,6 +19,8 @@ const BranchLayout = preload("res://realtime/branch_layout.gd")
 const EntryLayout = preload("res://realtime/entry_layout.gd")
 const SenderoEvents = preload("res://realtime/sendero_events.gd")
 const RunProgress = preload("res://realtime/run_progress.gd")
+const Slots = preload("res://realtime/run_slots.gd")
+const SLOT_FIELDS := ["v", "xp", "floor", "level", "earned", "rerolls", "beat_floor", "altar_floor"]
 const REALTIME_PATH := "user://soulwake_realtime_slot_v1.json"
 const MAX_BANK := 2147483647
 const MAX_LAYOUT_SEED := 2147483647
@@ -204,7 +206,13 @@ func _decode_state(text: String) -> Dictionary:
 			for key in run.essences:
 				run.essences[key] = int(run.essences[key])
 		var combat := Combat.new()
-		combat.restore(run.combat, run.enemy_health.size(), true)
+		var progress: Dictionary = run.get("run_progress", {})
+		if progress.has("ranks"):  # el JSON devuelve decimales, y la oferta sale de un hash que los distingue
+			for field in SLOT_FIELDS:
+				progress[field] = int(progress[field])
+			for id in progress.ranks:
+				progress.ranks[id] = int(progress.ranks[id])
+		combat.restore(run.combat, run.enemy_health.size(), true, Slots.bonus_health(progress) if progress.has("ranks") else 0)
 		run.combat = combat.snapshot()
 		for index in run.enemy_health.size():
 			run.enemy_health[index] = int(run.enemy_health[index])
@@ -299,8 +307,11 @@ static func _valid_run(run: Dictionary) -> bool:
 	var enemy_health: Variant = run.get("enemy_health")
 	if not snapshot is Dictionary or snapshot.get("status") != "active" or not snapshot.has("mana"):
 		return false
+	var slots: bool = run.get("run_progress") is Dictionary and run.run_progress.has("ranks")
+	if slots and not (run.get("guardian_style", false) is bool and run.get("guardian_style", false) and _valid_slots(run.run_progress)):
+		return false
 	var combat := Combat.new()
-	if not combat.restore(snapshot, health_caps.size(), true):
+	if not combat.restore(snapshot, health_caps.size(), true, Slots.bonus_health(run.run_progress) if slots else 0):
 		return false
 	if not run.get("guardian_style", false) is bool:
 		return false
@@ -339,6 +350,8 @@ static func _valid_run(run: Dictionary) -> bool:
 	if forest_enabled and zone_name == Zones.ENTRY and (combat.defeated.has(forest_first) or combat.defeated.has(forest_first + 1)):
 		return false
 	var in_laderas: bool = zone_name in [Zones.SLOPE, Zones.LOOKOUT, Zones.RIDGE]
+	if slots and (int(run.run_progress.floor) == 2) != in_laderas:
+		return false
 	var guardian_defeated := combat.defeated.has(BOSS_INDEX)
 	var guardian_escort_defeated: bool = expanded.is_empty() or combat.defeated.has(expanded_first + Zones.SENDERO_EXTRA_ZONES.find(Zones.THRESHOLD))
 	if guardian_defeated and (not ascent_enabled or (zone_name != Zones.THRESHOLD and not in_laderas)):
@@ -429,12 +442,13 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 	var choices: Variant = progress.get("choices")
 	var drops: Variant = progress.get("drops")
 	var max_xp := defeated.size() + (RunProgress.GUARDIAN_XP - 1 if defeated.has(BOSS_INDEX) else 0)
-	if not choices is Array or choices.size() > RunProgress.THRESHOLDS.size() or not drops is Array or drops.size() > defeated.size():
+	var slots: bool = progress.has("ranks")  # sus mejoras ya las revisó _valid_slots
+	if not choices is Array or (not slots and choices.size() > RunProgress.THRESHOLDS.size()) or not drops is Array or drops.size() > defeated.size():
 		return false
 	if not integer(progress.get("xp"), 0, max_xp):
 		return false
 	var previous: Array = []
-	for choice in choices:
+	for choice in [] if slots else choices:
 		if not RunProgress.offer(seed_value, previous, counter_style, int(progress.v), ice_trial, guardian_style, addons, weapon, berserker_style).has(choice) or int(progress.xp) < RunProgress.next_threshold(previous):
 			return false
 		previous.append(choice)
@@ -451,6 +465,35 @@ static func _valid_progress(progress: Variant, seed_value: int, defeated: Array[
 		sources.append(index)
 		pending_xp += RunProgress.grant(index, BOSS_INDEX)
 	return int(progress.xp) + pending_xp <= max_xp
+
+## Huecos y rangos. Con cambios de cartas y altar la oferta de entonces no se puede rehacer: se comprueba que las cuentas cuadren.
+static func _valid_slots(progress: Dictionary) -> bool:
+	if not integer(progress.get("v"), RunProgress.SLOTS_VERSION, RunProgress.VERSION) or not integer(progress.get("floor"), 1, 2):
+		return false
+	var floor_number := int(progress.floor)
+	var earned := Slots.levels_before(floor_number)
+	if not integer(progress.get("xp")):
+		return false
+	for threshold: int in Slots.floor_thresholds(progress):
+		earned += int(int(progress.xp) >= threshold)
+	if not integer(progress.get("earned"), earned, earned) or not integer(progress.get("level"), 0, earned):
+		return false
+	if not integer(progress.get("rerolls"), 0, Slots.START_REROLLS + floor_number - 1) or not integer(progress.get("beat_floor"), 0, floor_number) or not integer(progress.get("altar_floor"), 0, floor_number):
+		return false
+	var choices: Variant = progress.get("choices")
+	var ranks: Variant = progress.ranks
+	var seen: Variant = progress.get("seen")
+	if not choices is Array or not ranks is Dictionary or not seen is Array or choices.size() != ranks.size() or choices.size() > Slots.slots(floor_number):
+		return false
+	var total := 0
+	for id in choices:
+		if not Upgrade.RANKS.has(id) or not integer(ranks.get(id), 1, Slots.MAX_RANK):
+			return false
+		total += int(ranks[id])
+	if not seen.all(func(id: Variant) -> bool: return Upgrade.RANKS.has(id)):
+		return false
+	# el altar puede quitar un rango
+	return total == int(progress.level) or (int(progress.altar_floor) > 0 and total == int(progress.level) - 1)
 
 static func _valid_coordinate(value: Variant, minimum: float, maximum: float) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value >= minimum and value <= maximum
