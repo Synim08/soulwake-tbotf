@@ -48,7 +48,7 @@ MAZO = {
     "mace_heavy": [(0, "reposo"), (1, "alzar"), (2, "alzar"), (3, "mazazo"), (4, "mazazo"), (6, "reposo")],
 }
 MAZO_CUADROS = 7
-MAZO_PRIMERA = 64  # ids frame_64_* en adelante; las filas van debajo del atlas anterior
+MAZO_PRIMERA = 100  # ids frame_100_* en adelante (los del 0 al 67 ya existen); las filas van debajo del atlas anterior
 MAZO_Y = 2176
 
 

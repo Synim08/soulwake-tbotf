@@ -45,7 +45,7 @@ Los números son propuesta del diseño. Se ajustarán jugando.
 - **Alcance:** 105 (antes 86), en un cono estrecho de unos ±37°. Antes era de ±72°.
 - **Daño:** 22 (antes 16).
 - **Al caer:**
-  - No empuja (antes 22): aplasta. Aturde 0,25 s a enemigos normales; a élites y jefes, no.
+  - No empuja (antes 22): aplasta. No aturde ni interrumpe (aturdía 0,25 s; se quitó el 21 de diciembre tras jugarlo).
   - Deja en el suelo una onda pequeña, solo visual, donde golpea la cabeza del mazo.
 - **Paso adelante:** durante la caída avanza 10 unidades, frenando contra rocas y bordes, como Derrumbe.
 
@@ -117,8 +117,8 @@ Choque queda solo con el segundo ligero porque el mazazo ya no empuja. Es intenc
 
 ## Pruebas
 
-- Los tiempos, el alcance, el cono, el daño y el aturdimiento del mazazo; el alcance nuevo del barrido.
-- El mazazo no empuja y no aturde a élites ni jefes.
+- Los tiempos, el alcance, el cono, el daño del mazazo; el alcance nuevo del barrido.
+- El mazazo no empuja, y ningún ligero interrumpe el ataque que prepara el enemigo.
 - El paso adelante para contra una roca.
 - La pausa al conectar del mazo es la nueva; las de la espada y la lanza siguen igual.
 - Sin conectar no hay sacudida.

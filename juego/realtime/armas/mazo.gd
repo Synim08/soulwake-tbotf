@@ -14,7 +14,6 @@ const MACE_LIGHT_AIM_THRESHOLD := 0.30 # ≈ ±72°
 const MACE_SLAM_REACH := 105.0  # mango largo a dos manos (antes 86 los dos ligeros)
 const MACE_SLAM_AIM := 0.80  # ≈ ±37°: el mazazo cae de frente
 const MACE_SWEEP_REACH := 95.0
-const MACE_SLAM_LIGHT_STUN := 0.25  # el mazazo no empuja: aplasta
 const MACE_SLAM_STEP := 10.0  # avanza al caer
 const MACE_SLAM_FALL := 0.12  # lo que tarda en caer la cabeza desde arriba hasta el impacto
 const MACE_LENGTH_RATIO := 1.1
@@ -224,9 +223,7 @@ func knockback(index: int, heavy_effects: bool, defeated_now: Array[int]) -> voi
 	if heavy_effects:
 		super(index, heavy_effects, defeated_now)
 		return
-	if light_combo_step == 1:  # el mazazo aplasta: no empuja y aturde, salvo a élites y jefes
-		if not arena._elite_or_boss(index) and arena.enemies[index].hp > 0:
-			arena._stun_enemy(index, MACE_SLAM_LIGHT_STUN)
+	if light_combo_step == 1:  # el mazazo aplasta: no empuja, y ningún ligero interrumpe
 		return
 	_mace_push(index, arena.player, MACE_PUSH_SECOND * (2.0 if arena.weapon_addons.has("wind") else 1.0), defeated_now)
 
