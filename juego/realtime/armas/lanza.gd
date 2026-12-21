@@ -52,6 +52,7 @@ const RETURN_DAMAGE := 3 # Vuelta afilada: por cada punta que lo cruza
 const RETURN_WIDTH := 10.0
 
 var tips := {} # índice de enemigo -> {count, time}
+var parry_tip := -1
 var flights: Array[Dictionary] = [] # solo dibujo: {from, to, count, time, total}; to INF, vuelve a Caelan
 var tip_landed := false  # el último golpe medido acertó con la punta
 var slammed := false # solo dibujo: el último golpe arrancó puntas
@@ -118,6 +119,13 @@ func pins(index: int) -> bool:
 	return tips.has(index) and tips[index].count >= FULL_TIPS and arena._rank(Upgrade.BALLAST) >= 3 and not arena._elite_or_boss(index)
 
 
+## Lanza y parada 2: la punta que deja el parry, ya arrancadas las de antes.
+func _nail_parried() -> void:
+	if parry_tip >= 0 and arena.enemies[parry_tip].hp > 0:
+		_nail(parry_tip, 1)
+	parry_tip = -1
+
+
 ## El pesado y el parry arrancan todas las puntas. La ira sube su daño; las mejoras no, que se sumarían por cada punta.
 func reap(defeated_now: Array[int], parry: bool = false) -> Array[int]:
 	slammed = not parry and _ripping()
@@ -157,6 +165,7 @@ func reap(defeated_now: Array[int], parry: bool = false) -> Array[int]:
 		arena.combat.stamina = minf(arena.combat.STAMINA_MAX, arena.combat.stamina + ripped * (3.0 if arena._rank(Upgrade.HARVEST) == 1 else 5.0))
 		if ripped >= HARVEST_HEAL and arena._rank(Upgrade.HARVEST) >= 3:
 			arena.combat.hp = mini(arena.combat.max_hp(), arena.combat.hp + 1)
+	_nail_parried()
 	return reached
 
 
@@ -283,6 +292,13 @@ func on_block(index: int = -1, rushing: bool = false) -> void:
 func on_parry(index: int, projectile: bool) -> Array[int]:
 	if not projectile and arena._level_upgrade(Upgrade.SPEAR_PARRY):
 		_hold_at_tip(index)
+		var rank: int = arena._rank(Upgrade.SPEAR_PARRY)
+		if index >= 0 and rank >= 2:
+			parry_tip = index  # se clava tras el arranque del propio parry (reap)
+			var foe: Dictionary = arena.enemies[index]
+			if rank >= 3 and foe.phase == "stun":
+				foe.time += arena.PARRY_EXTRA_STUN
+				foe.duration = foe.time
 	return []
 
 

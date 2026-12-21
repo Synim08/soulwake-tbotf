@@ -108,6 +108,9 @@ const PARRY_STUN := 0.60 * PARRY_STUN_MULTIPLIER
 const PARRY_BOSS_STUN := 0.38 * PARRY_STUN_MULTIPLIER
 const PARRY_FOLLOWUP := 0.85
 const PARRY_STEP_DISTANCE := 34.0
+const PARRY_LONG_STEP := 60.0  # Paso de costado 2
+const PARRY_STEP_SAFE := 0.30
+const PARRY_EXTRA_STUN := 0.4  # Mazo y parada 2, Lanza y parada 3
 const RIPOSTE_DAMAGE := 20 # el premio por parar bien: un tercio de la vida del slime más duro (58), con cualquier arma
 const RIPOSTE_ADVANCE_DISTANCE := 70.5 # Amplía de 115 a 149,5 la distancia inicial de réplica.
 const RIPOSTE_AIM_THRESHOLD := 0.57 # Aproximadamente 55 grados a cada lado.
@@ -301,6 +304,10 @@ var wave_echo := 0.0  # lo que falta para la segunda onda de guardia
 var rock_rest := 0.0
 var steady_rest := 0.0
 var tide_blocks := 0
+var tide_parries := 0
+var attack_sidestep := false  # la réplica salió con Paso de costado
+var attack_ember_source: Dictionary = {}  # Brasas 3: a quién se paró
+var burning_ground: Array[Dictionary] = []  # Furia ardiente 3: {position, radius, time, tick}
 var light_hits := 0
 var heavy_paid := 0.0  # estamina que costó el pesado en curso
 var haste_time := 0.0
@@ -1894,7 +1901,7 @@ func _stun_enemy(index: int, time: float) -> void:
 
 
 ## Muro de viento: el proyectil parado sale hacia el enemigo más cercano a la vista.
-func _deflect_shot(at: Vector2, skip: int = -1) -> void:
+func _deflect_shot(at: Vector2, skip: int = -1, power: float = 0.0) -> void:
 	var target := -1
 	var best := Upgrade.WIND_WALL_REACH
 	for index in enemies.size():
@@ -1903,10 +1910,10 @@ func _deflect_shot(at: Vector2, skip: int = -1) -> void:
 			best = at.distance_to(to)
 			target = index
 	if target >= 0:
-		projectiles.append({"position": at, "direction": at.direction_to(enemies[target].position), "time": SPIT_LIFETIME, "deflected": true, "skip": skip})
+		projectiles.append({"position": at, "direction": at.direction_to(enemies[target].position), "time": SPIT_LIFETIME, "deflected": true, "skip": skip, "power": power})
 
 
-func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2, skip: int) -> bool:
+func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2, skip: int, power: float = 0.0, bounce: bool = false) -> bool:
 	var length := from.distance_to(to)
 	var nearest := INF
 	var victim := -1
@@ -1920,15 +1927,15 @@ func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2, skip: 
 	if victim == -1:
 		return false
 	var defeated_now: Array[int] = []
-	_damage_enemy_with_element(victim, roundi(SPIT_DAMAGE * (1.5 if _rank(Upgrade.WIND_WALL) >= 2 else 1.0)), &"viento", defeated_now)
+	_damage_enemy_with_element(victim, roundi(SPIT_DAMAGE * (power if power > 0.0 else (1.5 if _rank(Upgrade.WIND_WALL) >= 2 else 1.0))), &"viento", defeated_now)
 	if (_synergy("Viento de brasas") or _synergy("Devolución ardiente")) and enemies[victim].hp > 0:
 		_apply_burn(victim)
 	if enemies[victim].hp > 0:
 		arma.on_deflect_hit(victim)
 	impact_sparks.append({"position": enemies[victim].position, "time": HIT_FLASH_DURATION})
 	_finish_element_damage(defeated_now)
-	if skip < 0 and _rank(Upgrade.WIND_WALL) >= 3 and combat.status == "active":
-		_deflect_shot(enemies[victim].position, victim)
+	if skip < 0 and (bounce or _rank(Upgrade.WIND_WALL) >= 3) and combat.status == "active":
+		_deflect_shot(enemies[victim].position, victim, power)
 	return true
 
 
@@ -1943,7 +1950,7 @@ func _advance_rage(delta: float) -> void:
 		return
 	var idle := maxf(0.0, delta - rage_quiet)
 	rage_quiet = maxf(0.0, rage_quiet - delta)
-	var lowest := minf(rage, Upgrade.SMOLDER_RAGE) if _level_upgrade(Upgrade.SMOLDER) else 0.0
+	var lowest := minf(rage, Upgrade.SMOLDER_RAGE if _rank(Upgrade.SMOLDER) == 1 else 55.0) if _level_upgrade(Upgrade.SMOLDER) else 0.0
 	rage = maxf(lowest, rage - RAGE_DECAY * idle)
 
 
@@ -2119,10 +2126,7 @@ func _physics_process(delta: float) -> void:
 			if combat.status != "active":
 				return
 	shield_bash_time = maxf(0.0, shield_bash_time - delta)
-	for marcado: int in duel_marks.keys():
-		duel_marks[marcado] -= delta
-		if duel_marks[marcado] <= 0.0:
-			duel_marks.erase(marcado)
+	_advance_duel_marks(delta)
 	if was_guarding and not guarding:
 		_guard_released()
 	var was_drinking := combat.is_drinking()
@@ -2462,6 +2466,9 @@ func _start_pulse() -> bool:
 	var cost := Fork.SAP_PULSE_COST if _edge_reward() else Combat.PULSE_COST
 	if _level_upgrade(Upgrade.EFFICIENT_PULSE):
 		cost = maxf(0.0, cost - (Upgrade.EFFICIENT_PULSE_DISCOUNT if _rank(Upgrade.EFFICIENT_PULSE) == 1 else 8.0))
+	var remote := parry_followup > 0.0 and _level_upgrade(Upgrade.REMOTE_PULSE) and not parry_target.is_empty() and int(parry_target.hp) > 0
+	if remote and _rank(Upgrade.REMOTE_PULSE) >= 2:
+		cost /= 2.0
 	if not combat.spend_pulse(cost):
 		if combat.mana < cost:
 			combat.message = "Maná insuficiente para el pulso."
@@ -2469,7 +2476,7 @@ func _start_pulse() -> bool:
 	pulse_time = PULSE_DURATION
 	pulse_direction = aim
 	remote_pulse_origin = Vector2.INF
-	if parry_followup > 0.0 and _level_upgrade(Upgrade.REMOTE_PULSE) and not parry_target.is_empty() and int(parry_target.hp) > 0:
+	if remote:
 		remote_pulse_origin = parry_target.position
 	parry_followup = 0.0
 	combat.message = "Pulso"
@@ -2501,6 +2508,8 @@ func _start_pulse() -> bool:
 			combat.message = "Las placas bloquean el pulso."
 			continue
 		reached += 1
+		if remote and _rank(Upgrade.REMOTE_PULSE) >= 3:
+			enemy.position = _slide(enemy.position, origin.direction_to(enemy.position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
 		if water:
 			if _rank(Upgrade.WATER_PULSE) >= 3 and wet_enemies.has(index) and not chilled_enemies.has(index):
 				_apply_ice(index, true)
@@ -2553,13 +2562,30 @@ func pulse_color() -> Color:
 func _pulse_origin() -> Vector2:
 	return player if remote_pulse_origin == Vector2.INF else remote_pulse_origin
 
+## Marca de duelo: se gasta; con el rango 3, si el marcado muere pasa al vivo más cercano.
+func _advance_duel_marks(delta: float) -> void:
+	for marcado: int in duel_marks.keys():
+		duel_marks[marcado] -= delta
+		var dead: bool = enemies[marcado].hp <= 0
+		if dead and duel_marks[marcado] > 0.0 and _rank(Upgrade.DUEL_MARK) >= 3:
+			var heir := -1
+			for index: int in _near(enemies[marcado].position, INF):
+				if heir < 0 or enemies[marcado].position.distance_to(enemies[index].position) < enemies[marcado].position.distance_to(enemies[heir].position):
+					heir = index
+			if heir >= 0:
+				duel_marks[heir] = duel_marks[marcado]
+			duel_marks.erase(marcado)
+		elif duel_marks[marcado] <= 0.0:
+			duel_marks.erase(marcado)
+
 func _start_parry() -> bool:
 	if not counter_style or parry_time > 0.0 or parry_recovery > 0.0 or pulse_time > 0.0 or arma.busy():
 		return false
-	var cancel := attack_time > 0.0 and attack_resolved and combo_connected and _level_upgrade(Upgrade.CUT_AND_PARRY)
+	var after_first: bool = _rank(Upgrade.CUT_AND_PARRY) >= 2 and arma.light_combo_step == 1 and arma.first_light_connected
+	var cancel := attack_time > 0.0 and attack_resolved and (combo_connected or after_first) and _level_upgrade(Upgrade.CUT_AND_PARRY)
 	if attack_time > 0.0 and not cancel:
 		return false
-	if not combat.spend_parry(PARRY_COST):
+	if not combat.spend_parry(0.0 if cancel and _rank(Upgrade.CUT_AND_PARRY) >= 3 else PARRY_COST):
 		return false
 	attack_time = 0.0
 	arma.light_combo_step = 0
@@ -2603,7 +2629,11 @@ func _parry_step(direction: Vector2) -> void:
 	var side := attack_direction.orthogonal()
 	var sideways := direction.dot(side)
 	if absf(sideways) >= 0.25:
-		player = _slide(player, side * signf(sideways) * PARRY_STEP_DISTANCE, PLAYER_RADIUS)
+		var long := _rank(Upgrade.SIDESTEP_PARRY) >= 2
+		player = _slide(player, side * signf(sideways) * (PARRY_LONG_STEP if long else PARRY_STEP_DISTANCE), PLAYER_RADIUS)
+		attack_sidestep = true
+		if long:
+			combat.invulnerable = maxf(combat.invulnerable, PARRY_STEP_SAFE)
 
 func _update_aim() -> void:
 	if pad_aim:
@@ -2645,6 +2675,8 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	attack_direction = aim
 	attack_riposte = not heavy and parry_followup > 0.0
 	riposte_target = _find_riposte_target() if attack_riposte else -1
+	attack_sidestep = false
+	attack_ember_source = parry_target if attack_has_embers else {}
 	if attack_riposte and _level_upgrade(Upgrade.SIDESTEP_PARRY):
 		_advance_riposte(0.0)
 		_parry_step(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
@@ -2745,6 +2777,8 @@ func _fury_afterburn(before: float) -> void:
 		if before > moment and attack_time <= moment:
 			for index: int in fury.get("burned", []):
 				_apply_burn(index)
+				if _rank(Upgrade.BURNING_FURY) >= 2:
+					_apply_burn(index)
 
 func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius: float) -> bool:
 	var offset := target - player
@@ -2774,9 +2808,15 @@ func _resolve_attack() -> void:
 	if golpe.get("wave", false):
 		mace_wave = {"position": player, "radius": golpe.reach}
 	var reach: float = golpe.reach
+	var ember_at: Vector2 = attack_ember_source.get("position", Vector2.ZERO)  # antes de que el golpe lo empuje
+	if raging and _rank(Upgrade.BURNING_FURY) >= 3 and not fury.has("ground"):
+		fury.ground = true
+		burning_ground.append({"position": player, "radius": minf(reach, 100.0), "time": 3.0, "tick": BURN_TICK})
 	var damage: int = golpe.damage  # el de los ataques de ira es fijo: seis lanzas sumarían seis veces cada mejora
 	if attack_riposte and not heavy_effects:
 		damage = RIPOSTE_DAMAGE
+		if attack_sidestep and _rank(Upgrade.SIDESTEP_PARRY) >= 3:
+			damage = roundi(damage * 1.5)
 	if raging:
 		pass
 	elif heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
@@ -2800,6 +2840,7 @@ func _resolve_attack() -> void:
 		combat.message = "Represalia consumida."
 	var aim_threshold: float = golpe.aim
 	var embers: bool = attack_has_embers or golpe.fire or (raging and _level_upgrade(Upgrade.BURNING_FURY))
+	var from_parry := attack_has_embers
 	attack_has_embers = false
 	if embers:
 		for index in fire_grass.size():
@@ -2860,7 +2901,7 @@ func _resolve_attack() -> void:
 			base += golpe.get("pierce", 0)
 		var dealt := maxi(1, roundi(base * STONE_ARMOR_RATIO)) if armored else base
 		if duel_marks.has(index):
-			dealt = roundi(dealt * Upgrade.DUEL_MARK_MULTIPLIER)
+			dealt = roundi(dealt * (Upgrade.DUEL_MARK_MULTIPLIER if _rank(Upgrade.DUEL_MARK) < 2 else 1.3))
 		if bash and enemy.phase == "stun" and _synergy("Golpe tras la onda"):
 			dealt = roundi(dealt * Upgrade.BASH_AFTER_WAVE_MULTIPLIER)
 		var shatters_ice := frozen_targets.has(index)
@@ -2955,13 +2996,18 @@ func _resolve_attack() -> void:
 		if raging:
 			fury.burned = burned
 			if _level_upgrade(Upgrade.BLOODTHIRST):
+				if _rank(Upgrade.BLOODTHIRST) >= 3:
+					combat.hp = mini(combat.max_hp(), combat.hp + 3 * defeated_now.size())
 				var fed: int = fury.get("fed", 0)
 				fury.fed = mini(fed + defeated_now.size(), Upgrade.BLOODTHIRST_KILLS)
-				_gain_rage((fury.fed - fed) * Upgrade.BLOODTHIRST_RAGE)
+				_gain_rage((fury.fed - fed) * (Upgrade.BLOODTHIRST_RAGE if _rank(Upgrade.BLOODTHIRST) < 2 else 35.0))
 		else:
-			if rage >= Upgrade.RELENTLESS_RAGE and _level_upgrade(Upgrade.RELENTLESS):
-				combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Upgrade.RELENTLESS_STAMINA)
+			var relentless := _rank(Upgrade.RELENTLESS)
+			if relentless > 0 and rage >= (Upgrade.RELENTLESS_RAGE if relentless == 1 else 35.0):
+				combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + (Upgrade.RELENTLESS_STAMINA if relentless < 3 else 8.0))
 			_gain_rage(RAGE_HEAVY if attack_heavy else RAGE_LIGHT)
+		if berserker_style and _rank(Upgrade.SMOLDER) >= 3:
+			rage_quiet = maxf(rage_quiet, 3.0)
 		if not heavy_effects:
 			light_hits += 1
 		if attack_heavy and not raging and not defeated_now.is_empty() and _rank(Upgrade.HEAVY_EDGE) >= 3:
@@ -2977,10 +3023,15 @@ func _resolve_attack() -> void:
 			_credit_hit(hits, 10.0 if attack_heavy else 5.0)
 		if _register_defeats(defeated_now):
 			return
+		var doubled: bool = golpe.burns > 1 or (raging and _rank(Upgrade.BURNING_FURY) >= 2) or (from_parry and _rank(Upgrade.EMBER_HEAVY) >= 2)
 		for index in burned:
 			_apply_burn(index)
-			if golpe.burns > 1:
+			if doubled:
 				_apply_burn(index)
+		if from_parry and not attack_ember_source.is_empty() and _rank(Upgrade.EMBER_HEAVY) >= 3:
+			for beside: int in _near(ember_at, 70.0):
+				if not is_same(enemies[beside], attack_ember_source) and not burned.has(beside):
+					_apply_burn(beside)
 		_save()
 		if upgrade_pending():
 			_sync()
@@ -3090,6 +3141,8 @@ func _configure_fire_trial() -> void:
 			sap_bud = _clear_terrain_position(Vector2(spawn[0] + 38, spawn[1]), SAP_BUD_RADIUS)
 	grass_fires.clear()
 	burns.clear()
+	burning_ground.clear()
+	tide_parries = 0
 	burn_blast_cooldowns.clear()
 	wet_enemies.clear()
 	gale_marks.clear()
@@ -3360,6 +3413,17 @@ func _step_fire(delta: float) -> void:
 		save_pending = true
 	for index: int in active_burns:
 		_try_burn_blast(index)
+	for patch in burning_ground:
+		patch.time -= delta
+		patch.tick -= delta
+		if patch.tick > 0.0 or patch.time <= 0.0:
+			continue
+		patch.tick = BURN_TICK
+		for index: int in _near(patch.position, patch.radius):
+			_apply_burn(index)
+			if combat.status != "active":
+				return
+	burning_ground = burning_ground.filter(func(patch: Dictionary) -> bool: return patch.time > 0.0)
 	if combat.status != "active" or grass_fires.is_empty():
 		return
 	for index: int in grass_fires.keys():
@@ -4575,7 +4639,7 @@ func _step_projectiles(delta: float) -> void:
 		var to := from + direction * speed * minf(delta, shot.time)
 		shot.time -= delta
 		if shot.get("deflected", false):
-			if _deflected_shot_hits(from, to, direction, shot.get("skip", -1)) or shot.time <= 0.0 or not FIELD.has_point(to) or _path_blocked(from, to, SPIT_RADIUS):
+			if _deflected_shot_hits(from, to, direction, shot.get("skip", -1), shot.get("power", 0.0), shot.get("bounce", false)) or shot.time <= 0.0 or not FIELD.has_point(to) or _path_blocked(from, to, SPIT_RADIUS):
 				projectiles.remove_at(index)
 				if combat.status != "active":
 					return
@@ -4731,7 +4795,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		along_charge: bool = false, attacker: Dictionary = {}, projectile: bool = false) -> void:
 	if _try_parry(attacker, projectile):
 		if projectile and _level_upgrade(Upgrade.RETURN_SHOT):  # vuelve por donde vino, hacia quien la lanzó
-			projectiles.append({"position": center, "direction": to_source, "time": SPIT_LIFETIME, "deflected": true})
+			var rank := _rank(Upgrade.RETURN_SHOT)
+			projectiles.append({"position": center, "direction": to_source, "time": SPIT_LIFETIME, "deflected": true, "power": 1.5 if rank >= 2 else 1.0, "bounce": rank >= 3})
 		return
 	var facing := aim.dot(to_source) >= 0.5
 	if _level_upgrade(Upgrade.STEADY_GUARD):
@@ -4804,11 +4869,7 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 						wet_enemies[mojable] = WET_DURATION
 				tide_blocks += 1
 				if _rank(Upgrade.TIDE_WALL) >= 3 and tide_blocks % 3 == 0:
-					guard_wave = {"position": player, "radius": Upgrade.GUARD_WAVE_RADIUS}
-					for empujado in _near(player, Upgrade.GUARD_WAVE_RADIUS):
-						enemies[empujado].position = _slide(enemies[empujado].position, player.direction_to(enemies[empujado].position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
-						if not chilled_enemies.has(empujado):
-							wet_enemies[empujado] = WET_DURATION
+					_tide_wave()
 		elif projectile and _level_upgrade(Upgrade.WIND_WALL):
 			_deflect_shot(center)
 	if _has_upgrade(Upgrade.RESONANT_GUARD) and result.blocked and not result.broken and combat.status == "active":
@@ -4840,6 +4901,14 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 	_save()
 	_sync()
 
+## Ola de Muralla de marea y Parry de marea: moja y empuja a los de alrededor.
+func _tide_wave() -> void:
+	guard_wave = {"position": player, "radius": Upgrade.GUARD_WAVE_RADIUS}
+	for empujado: int in _near(player, Upgrade.GUARD_WAVE_RADIUS):
+		enemies[empujado].position = _slide(enemies[empujado].position, player.direction_to(enemies[empujado].position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
+		if not chilled_enemies.has(empujado):
+			wet_enemies[empujado] = WET_DURATION
+
 func _near(at: Vector2, radius: float) -> Array:
 	return range(enemies.size()).filter(func(i: int) -> bool: return _enemy_available(i) and enemies[i].hp > 0 and at.distance_to(enemies[i].position) <= radius)
 
@@ -4865,12 +4934,23 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 	quiet_time = 0.0
 	var marcado := enemies.find(attacker) if not attacker.is_empty() else -1
 	if marcado >= 0:
-		if wet_enemies.has(marcado) and _level_upgrade(Upgrade.FROST_PARRY) and not chilled_enemies.has(marcado):
+		var soaked := wet_enemies.has(marcado)
+		if soaked and _level_upgrade(Upgrade.FROST_PARRY) and not chilled_enemies.has(marcado):
 			_apply_ice(marcado)
-		elif _level_upgrade(Upgrade.TIDE_PARRY) and not chilled_enemies.has(marcado):
-			wet_enemies[marcado] = WET_DURATION
+			if _rank(Upgrade.FROST_PARRY) >= 2:
+				chilled_enemies[marcado].time *= 2.0
+				chilled_enemies[marcado].lock = maxf(chilled_enemies[marcado].lock, chilled_enemies[marcado].time)
+		elif not chilled_enemies.has(marcado):
+			if not soaked and _rank(Upgrade.FROST_PARRY) >= 3:
+				_apply_ice(marcado, true)
+			if _level_upgrade(Upgrade.TIDE_PARRY):
+				wet_enemies[marcado] = WET_DURATION
+		if _rank(Upgrade.TIDE_PARRY) >= 2:
+			for beside: int in _near(enemies[marcado].position, 70.0):
+				if beside != marcado and not chilled_enemies.has(beside):
+					wet_enemies[beside] = WET_DURATION
 		if _level_upgrade(Upgrade.DUEL_MARK):
-			duel_marks[marcado] = Upgrade.DUEL_MARK_TIME
+			duel_marks[marcado] = Upgrade.DUEL_MARK_TIME if _rank(Upgrade.DUEL_MARK) < 3 else 5.0
 	if not attacker.is_empty():
 		if attacker.phase == "stone_hit":
 			_open_stone_flank(attacker)
@@ -4882,6 +4962,10 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 			attacker.duration = attacker.time
 			if _register_defeats(arma.on_parry(marcado, projectile)):
 				return true
+	if marcado >= 0 and _rank(Upgrade.TIDE_PARRY) >= 3:
+		tide_parries += 1
+		if tide_parries % 3 == 0:
+			_tide_wave()
 	var defeated_now: Array[int] = []
 	var reaped: Array[int] = arma.reap(defeated_now, true)
 	if not reaped.is_empty():
@@ -4892,6 +4976,8 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 		if _level_upgrade(Upgrade.EMBER_HEAVY):
 			for index in reaped:
 				_apply_burn(index)
+				if _rank(Upgrade.EMBER_HEAVY) >= 2:
+					_apply_burn(index)
 			if combat.status != "active":  # la explosión de una quemadura puede acabar la expedición
 				return true
 	if _has_upgrade(Upgrade.RESONANT_GUARD):
@@ -5070,6 +5156,8 @@ func _draw_route_ground_on(canvas: CanvasItem) -> void:
 func _draw_ground_marks_back() -> void:
 	_draw_fire_trial()
 	arma.draw_ground(lienzo)
+	for patch in burning_ground:
+		lienzo.draw_circle(patch.position, patch.radius, Color("ff7a3d", 0.22 * minf(1.0, patch.time)))
 	for trail in whirl_trails:  # Remolino: el arrastre se seca como tinta
 		var fade := float(trail.time) / WHIRL_TRAIL_TIME
 		lienzo.draw_line(trail.from, trail.to, Color("281820", 0.65 * fade), 1.0 + 7.0 * fade, true)

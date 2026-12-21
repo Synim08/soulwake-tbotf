@@ -277,7 +277,12 @@ func on_block(_index: int = -1, _rushing: bool = false) -> void:
 func on_parry(index: int, projectile: bool) -> Array[int]:
 	var derrotados: Array[int] = []
 	if index >= 0 and not projectile and arena._level_upgrade(Upgrade.MACE_PARRY):
-		_mace_push(index, arena.player, MACE_PUSH_SECOND, derrotados)  # con Choque: Parada contra el muro
+		var rank: int = arena._rank(Upgrade.MACE_PARRY)
+		var foe: Dictionary = arena.enemies[index]
+		if rank >= 2 and foe.phase == "stun":
+			foe.time += arena.PARRY_EXTRA_STUN
+			foe.duration = foe.time
+		_mace_push(index, arena.player, MACE_PUSH_SECOND, derrotados, rank >= 3)  # con Choque: Parada contra el muro
 	return derrotados
 
 
@@ -354,11 +359,11 @@ func _cancel_mace_charge() -> void:
 
 ## Empuje del mazo: aleja al enemigo de `from`. Con Choque, estrellarlo contra una roca u otro enemigo duele.
 ## Quien lo llame corrige `from` si el enemigo va en el aire (el bucle del ataque ya lo hace).
-func _mace_push(index: int, from: Vector2, distance: float, defeated_now: Array[int]) -> void:
+func _mace_push(index: int, from: Vector2, distance: float, defeated_now: Array[int], force_crash: bool = false) -> void:
 	var enemy: Dictionary = arena.enemies[index]
 	var start: Vector2 = enemy.position
 	var direction := from.direction_to(start)
-	if not arena._level_upgrade(Upgrade.CRASH):
+	if not force_crash and not arena._level_upgrade(Upgrade.CRASH):
 		enemy.position = arena._slide(start, direction * distance, arena.ENEMY_RADIUS)
 		return
 	# Choque: cualquier enemigo en el camino del empujón (un poco más allá) lo frena al tocarlo.
@@ -394,7 +399,7 @@ func _mace_push(index: int, from: Vector2, distance: float, defeated_now: Array[
 
 func _crash_hit(index: int, defeated_now: Array[int]) -> void:
 	var enemy: Dictionary = arena.enemies[index]
-	var applied: int = mini(enemy.hp, Upgrade.CRASH_DAMAGE if arena._rank(Upgrade.CRASH) == 1 else 14)
+	var applied: int = mini(enemy.hp, Upgrade.CRASH_DAMAGE if arena._rank(Upgrade.CRASH) <= 1 else 14)
 	enemy.hp -= applied
 	enemy.hit_flash = arena.HIT_FLASH_DURATION
 	arena._float_damage(enemy.position, applied, Color("f7da9a"))

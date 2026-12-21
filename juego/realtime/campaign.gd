@@ -1133,7 +1133,7 @@ func depart() -> void:
 			_generate_sendero(next)
 			if weaver_trial_enabled and not state.get("weaver_trial_used", false):
 				next.sendero_events.weaver_trial = true
-			var slots: bool = state.style == Estilos.GUARDIAN  # de momento, solo el Guardián tiene rangos
+			var slots: bool = state.style in [Estilos.GUARDIAN, Estilos.COUNTER, Estilos.BERSERKER]  # el Guerrero base, sin especialización, no tiene rangos
 			next.run_progress = Slots.fresh(RunProgress.VERSION, 1) if slots else RunProgress.fresh()
 			if ice_trial_enabled and not slots and not state.get("ice_trial_used", false):
 				next.run_progress.ice_trial = true
@@ -1216,7 +1216,9 @@ func _open_forest_floor(progress: Dictionary, before: Node2D = null) -> void:
 	var next = Route.instantiate()
 	next.campaign_route = true
 	next.ascent_practice = true
-	next.guardian_style = true  # de momento, solo el Guardián tiene rangos
+	next.counter_style = state.style == Estilos.COUNTER
+	next.berserker_style = state.style == Estilos.BERSERKER
+	next.guardian_style = not next.counter_style and not next.berserker_style  # sin especialización, se prueba el Guardián
 	next.combat.prepare_kit(state.potion_kit)
 	next.weapon = state.get("weapon", "sword")
 	next.weapon_addons = state[Forge.key(next.weapon, "weapon_addons")].duplicate()

@@ -159,7 +159,16 @@ Aprobada por el usuario el 13 de diciembre, porque casi todas las mejoras eran d
 
 ## Etapa 2: rangos de Contraataque y Berserker
 
-Aprobados por el usuario el 18 de diciembre de 2026. El rango 1 es la mejora de hoy. Los números se ajustarán jugando.
+Aprobados por el usuario el 18 de diciembre de 2026 y programados el 21. El rango 1 es la mejora de hoy. Los números se ajustarán jugando.
+
+Al programarlos (sin consultar, a revisar jugando):
+
+- **Pulso desde el rival 3.** El pulso no empujaba, así que no había nada que doblar: en el rango 3 empuja 40 a los que alcanza desde el rival.
+- **Lanza y parada 3** y **Mazo y parada 2.** El parry ya aturde, así que suman 0,4 s.
+- **Lanza y parada 2.** La punta se clava después de que el parry arranque las anteriores.
+- **Furia ardiente 3.** Un círculo ardiente de 3 s donde estaba Caelan al atacar; no le quema a él.
+- **Paso de costado 2.** Paso de 60 (antes 34) y 0,3 s sin recibir golpes.
+- Contraataque ya no recibe Brasas garantizada en el primer nivel: las cartas salen al azar.
 
 ### Contraataque
 
