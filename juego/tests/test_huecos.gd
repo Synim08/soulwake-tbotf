@@ -46,6 +46,8 @@ func _run() -> void:
 	_test_guard_ranks()
 	_test_attack_ranks()
 	_test_pulse_ranks()
+	_test_counter_ranks()
+	_test_berserker_ranks()
 	_test_mace_and_spear()
 	_test_weapon_offers()
 	_test_sword_cards()
@@ -61,8 +63,8 @@ func _run() -> void:
 func _test_rules() -> void:
 	_check(Slots.levels_before(11) == 23, "Diez pisos dan 23 niveles")
 	_check([1, 2, 3, 5, 7, 9, 10].map(Slots.slots) == [4, 4, 5, 6, 7, 8, 8], "Los huecos se abren tras los pisos 2, 4, 6 y 8")
-	var levelled: Array = Upgrade.LEVEL_NAMES.keys() + Upgrade.GUARDIAN_NAMES.keys() + Upgrade.DEFENSE_NAMES.keys()
-	_check(levelled.all(func(id: String) -> bool: return Upgrade.RANKS.get(id, []).size() == 2 and not Upgrade.description(id).is_empty()), "Toda mejora que le sale al Guardián tiene tres rangos")
+	var levelled: Array = Upgrade.LEVEL_NAMES.keys() + Upgrade.GUARDIAN_NAMES.keys() + Upgrade.COUNTER_NAMES.keys() + Upgrade.BERSERKER_NAMES.keys() + Upgrade.DEFENSE_NAMES.keys()
+	_check(levelled.all(func(id: String) -> bool: return Upgrade.RANKS.get(id, []).size() == 2 and not Upgrade.description(id).is_empty()), "Toda mejora de las tres especializaciones tiene tres rangos")
 	for weapon: String in ["sword", "mace", "spear"]:
 		for roll in 200:
 			var progress := Slots.fresh(RunProgress.VERSION, 10)
@@ -139,6 +141,153 @@ func _strike(heavy := false, step := 1) -> void:
 	arena.arma.light_combo_step = 0 if heavy else step
 	arena._resolve_attack()
 	arena.hitstop_remaining = 0.0
+
+# --- Rangos de Contraataque y Berserker ---
+func _style(counter: bool, ranks: Dictionary, weapon: String = "sword") -> void:
+	_open(1, ranks, weapon)
+	arena.guardian_style = false
+	arena.counter_style = counter
+	arena.berserker_style = not counter
+	arena.aim = Vector2.RIGHT
+	arena.combat.stamina = 100.0
+	arena.combat.mana = 100.0
+
+func _parried(foe: Dictionary) -> void:
+	arena.parry_time = 0.2
+	_hit(foe)
+	arena.combat.invulnerable = 0.0
+
+func _swing(heavy := false) -> void:
+	arena._start_attack(heavy)
+	arena._advance_attack(arena.attack_impact + 0.001)
+	arena.hitstop_remaining = 0.0
+
+func _test_counter_ranks() -> void:
+	_style(true, {Upgrade.EMBER_HEAVY: 3})
+	var foe := _foe(0, Vector2(530, 400), 900)
+	_foe(1, Vector2(500, 450), 900)
+	_parried(foe)
+	_swing(true)
+	_check(arena.burns.has(0) and arena.burns[0].stacks == 2, "Brasas 2: dos cargas")
+	_check(arena.burns.has(1), "Brasas 3: quema a los pegados al atacante")
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.CUT_AND_PARRY: rank})
+		_foe(0, Vector2(540, 400), 900)
+		_swing()
+		var before: float = arena.combat.stamina
+		_check(arena._start_parry() == (rank >= 2), "Corte y parada %d: tras el primer ligero solo desde el 2" % rank)
+		if rank == 3:
+			_check(arena.combat.stamina == before, "Corte y parada 3: ese parry no gasta")
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.SIDESTEP_PARRY: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		_parried(foe)
+		var from: Vector2 = arena.player
+		Input.action_press("move_down")
+		arena._start_attack(false)
+		Input.action_release("move_down")
+		_check((arena.player.y - from.y > 45.0) == (rank >= 2) and (arena.combat.invulnerable > 0.0) == (rank >= 2), "Paso de costado %d: paso largo e invulnerable desde el 2" % rank)
+		foe.position = arena.player + Vector2(50, 0)
+		arena._advance_attack(arena.attack_impact + 0.001)
+		_check(foe.hp == 900 - (30 if rank == 3 else 20), "Paso de costado %d: daño del corte" % rank)
+	for rank in [2, 3]:
+		_style(true, {Upgrade.REMOTE_PULSE: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		var other := _foe(1, Vector2(590, 400), 900)
+		_parried(foe)
+		arena.combat.mana = 100.0
+		arena._start_pulse()
+		_check(is_equal_approx(arena.combat.mana, 100.0 - arena.Combat.PULSE_COST / 2.0), "Pulso desde el rival %d: medio maná" % rank)
+		_check((other.position.x > 620.0) == (rank == 3), "Pulso desde el rival %d: empuja solo en el 3" % rank)
+	_style(true, {Upgrade.TIDE_PARRY: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	_foe(1, Vector2(590, 400), 900)
+	for _n in 2:
+		_parried(foe)
+	_check(arena.wet_enemies.has(1), "Parry de marea 2: moja a los que rodean")
+	arena.guard_wave = {}
+	_parried(foe)
+	_check(not arena.guard_wave.is_empty() and foe.position.x > 560.0, "Parry de marea 3: cada tres, una ola que empuja")
+	_style(true, {Upgrade.FROST_PARRY: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	_parried(foe)
+	_check(arena.chilled_enemies.has(0) and arena.chilled_enemies[0].rate == arena.ICE_SLOW_MULTIPLIER, "Parry gélido 3: ralentiza al que no está mojado")
+	arena.chilled_enemies.clear()
+	arena.wet_enemies[0] = 4.0
+	_parried(foe)
+	_check(arena.chilled_enemies[0].rate == 0.0 and is_equal_approx(arena.chilled_enemies[0].time, arena.ICE_FREEZE_DURATION * 2.0), "Parry gélido 2: congela el doble")
+	for rank in [1, 3]:
+		_style(true, {Upgrade.RETURN_SHOT: rank})
+		foe = _foe(0, Vector2(560, 400), 900)
+		var second := _foe(1, Vector2(640, 400), 900)
+		arena.parry_time = 0.2
+		arena._apply_enemy_hit(Vector2(515, 400), Vector2.RIGHT, 5, 10.0, false, {}, true)
+		for _frame in 60:
+			arena._step_projectiles(0.02)
+		_check(foe.hp == 900 - roundi(arena.SPIT_DAMAGE * (1.5 if rank == 3 else 1.0)), "Devolución %d: daño devuelto" % rank)
+		_check((second.hp < 900) == (rank == 3), "Devolución %d: segundo enemigo solo en el 3" % rank)
+	_style(true, {Upgrade.DUEL_MARK: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	_foe(1, Vector2(600, 400), 900)
+	_parried(foe)
+	_check(arena.duel_marks[0] == 5.0, "Marca de duelo 3: dura 5 s")
+	foe.position = Vector2(540, 400)
+	_swing()
+	var plain: int = arena.arma.LIGHT_FIRST_DAMAGE
+	_check(foe.hp == 900 - roundi(arena.RIPOSTE_DAMAGE * 1.3), "Marca de duelo 2: un 30 %% más (%d, ligero %d)" % [900 - foe.hp, plain])
+	foe.hp = 0
+	arena._advance_duel_marks(0.1)
+	_check(arena.duel_marks.has(1) and not arena.duel_marks.has(0), "Marca de duelo 3: pasa a otro al morir el marcado")
+	_style(true, {Upgrade.MACE_PARRY: 3}, "mace")
+	foe = _foe(0, Vector2(540, 400), 900)
+	var behind := _foe(1, Vector2(590, 400), 900)
+	_parried(foe)
+	_check(is_equal_approx(foe.time, arena.PARRY_STUN + 0.4), "Mazo y parada 2: aturde 0,4 s más")
+	_check(behind.hp < 900, "Mazo y parada 3: el empujado choca y daña")
+	_style(true, {Upgrade.SPEAR_PARRY: 3}, "spear")
+	foe = _foe(0, Vector2(540, 400), 900)
+	_parried(foe)
+	_check(arena.arma.tips.has(0), "Lanza y parada 2: deja una punta")
+	_check(is_equal_approx(foe.time, arena.PARRY_STUN + 0.4), "Lanza y parada 3: aturde 0,4 s más")
+
+func _test_berserker_ranks() -> void:
+	for rank in [2, 3]:
+		_style(false, {Upgrade.RELENTLESS: rank})
+		_foe(0, Vector2(540, 400), 900)
+		arena.rage = 36.0
+		arena.attack_heavy = false
+		arena.combat.stamina = 10.0
+		_strike()
+		_check(arena.combat.stamina == 10.0 + (8.0 if rank == 3 else 5.0), "Sin respiro %d" % rank)
+	_style(false, {Upgrade.SMOLDER: 2})
+	arena.rage = 80.0
+	arena._advance_rage(60.0)
+	_check(arena.rage == 55.0, "Rescoldo 2: no baja de 55")
+	_style(false, {Upgrade.SMOLDER: 3})
+	_foe(0, Vector2(540, 400), 900)
+	_strike()
+	var held: float = arena.rage
+	arena._advance_rage(2.9)
+	_check(held > 0.0 and arena.rage == held, "Rescoldo 3: 3 s sin bajar tras golpear")
+	_style(false, {Upgrade.BLOODTHIRST: 3})
+	_foe(0, Vector2(540, 400), 1)
+	arena.combat.hp = 20
+	arena.rage = arena.RAGE_MAX
+	arena._start_fury()
+	arena._advance_attack(arena.attack_impact + 0.001)
+	_check(arena.rage == 35.0, "Sed de sangre 2: 35 de ira")
+	_check(arena.combat.hp == 23, "Sed de sangre 3: cura 3")
+	_style(false, {Upgrade.BURNING_FURY: 3})
+	_foe(0, Vector2(540, 400), 900)
+	arena.rage = arena.RAGE_MAX
+	arena._start_fury()
+	arena._advance_attack(arena.attack_impact + 0.001)
+	_check(arena.burns.has(0) and arena.burns[0].stacks == 2, "Furia ardiente 2: dos cargas")
+	_check(not arena.burning_ground.is_empty(), "Furia ardiente 3: deja el suelo ardiendo")
+	arena.burns.clear()
+	arena.burning_ground[0].tick = 0.0
+	arena._step_fire(0.05)
+	_check(arena.burns.has(0), "Furia ardiente 3: quema a quien lo pisa")
 
 func _test_offers() -> void:
 	campaign.layout_rng.seed = 5
@@ -622,7 +771,16 @@ func _test_campaign() -> void:
 	var state: Dictionary = campaign.state.duplicate(true)
 	campaign.depart()
 	_check(not campaign.route.run_progress.has("ranks"), "El Guerrero base sigue con las ofertas de antes")
+	for style: String in [Estilos.COUNTER, Estilos.BERSERKER]:
+		state.style = style
+		state.active_run = {}
+		_check(store.write(state), "Se puede preparar la partida")
+		_resume()
+		_check(arena._slots() and arena.run_progress.floor == 1, "La expedición de %s sale con huecos y rangos" % style)
+		_resume()
+		_check(arena._slots() and (arena.counter_style if style == Estilos.COUNTER else arena.berserker_style), "Y se retoma (%s)" % style)
 	state.style = Estilos.GUARDIAN
+	state.active_run = {}
 	_check(store.write(state), "Se puede preparar la partida")
 	_resume()
 	var zones = arena.Zones

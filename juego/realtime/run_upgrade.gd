@@ -153,6 +153,20 @@ const SECOND_BEAT := "second_beat"
 const DEFENSE_NAMES := {BARK: "Corteza", TOUGH_SKIN: "Piel curtida", FIRM_SIP: "Trago firme", SECOND_BEAT: "Segundo latido"}
 ## Lo que añaden los rangos 2 y 3; se suman a lo anterior. Los usa arena.gd con _rank().
 const RANKS := {
+	EMBER_HEAVY: ["El pesado aplica dos cargas de quemadura.", "Además, quema a los enemigos pegados al atacante que paraste."],
+	CUT_AND_PARRY: ["También puedes cortar con un parry tras el primer ligero.", "Además, ese parry no gasta estamina."],
+	SIDESTEP_PARRY: ["El paso es más largo y no te pueden golpear mientras lo das.", "Además, el corte del paso hace un 50 % más de daño."],
+	REMOTE_PULSE: ["El pulso desde el rival cuesta la mitad de maná.", "Además, ese pulso empuja."],
+	TIDE_PARRY: ["Moja también a los que rodean al atacante.", "Además, cada tres parrys sale una ola que moja y empuja."],
+	FROST_PARRY: ["La congelación dura el doble.", "Además, ralentiza a quien no esté mojado."],
+	RETURN_SHOT: ["El proyectil devuelto hace un 50 % más de daño.", "Además, sigue hacia un segundo enemigo."],
+	DUEL_MARK: ["El marcado recibe un 30 % más de daño.", "Además, dura 5 s y pasa a otro enemigo si muere el marcado."],
+	MACE_PARRY: ["El parry además aturde 0,4 s más.", "Además, el empujado choca y daña a otros."],
+	SPEAR_PARRY: ["El parry deja una punta clavada.", "Además, aturde 0,4 s más."],
+	RELENTLESS: ["Funciona desde 35 de ira.", "Además, devuelve 8 de estamina."],
+	SMOLDER: ["La ira no baja de 55.", "Además, no baja nada durante 3 s después de golpear."],
+	BLOODTHIRST: ["35 de ira por enemigo derrotado.", "Además, cada derrota con Espacio cura 3 PV."],
+	BURNING_FURY: ["Dos cargas de quemadura en cada quema.", "Además, deja el suelo ardiendo."],
 	GUARD_EMBERS: ["El atacante recibe dos cargas de quemadura.", "Además, quema a los enemigos pegados al atacante."],
 	WALL_STEP: ["Bloqueando te mueves al 85 % de tu velocidad.", "Además, avanzar bloqueando aparta a los que tocas."],
 	GUARD_WAVE: ["La onda llega y empuja un 40 % más.", "Además, medio segundo después sale una segunda onda."],

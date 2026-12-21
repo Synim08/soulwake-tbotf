@@ -308,7 +308,8 @@ static func _valid_run(run: Dictionary) -> bool:
 	if not snapshot is Dictionary or snapshot.get("status") != "active" or not snapshot.has("mana"):
 		return false
 	var slots: bool = run.get("run_progress") is Dictionary and run.run_progress.has("ranks")
-	if slots and not (run.get("guardian_style", false) is bool and run.get("guardian_style", false) and _valid_slots(run.run_progress)):
+	var styled: bool = ["guardian_style", "counter_style", "berserker_style"].any(func(key: String) -> bool: return run.get(key, false) is bool and run.get(key, false))
+	if slots and not (styled and _valid_slots(run.run_progress)):
 		return false
 	var combat := Combat.new()
 	if not combat.restore(snapshot, health_caps.size(), true, Slots.bonus_health(run.run_progress) if slots else 0):

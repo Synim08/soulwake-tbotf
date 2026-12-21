@@ -202,6 +202,10 @@ func _test_counter_departure() -> void:
 	var route = campaign.route
 	if not _complete_entry():
 		return
+	# Una expedición de Contraataque empezada antes de los huecos termina con su guion de ofertas.
+	var legacy: Dictionary = route.RunProgress.fresh()
+	legacy.drops = route.run_progress.drops
+	route.run_progress = legacy
 	for drop: Array in route.run_progress.drops.duplicate():
 		route.player = Vector2(drop[1], drop[2])
 		route._collect_experience()
