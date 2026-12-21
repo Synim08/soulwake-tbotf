@@ -1007,6 +1007,7 @@ func run() -> void:
 	_test_essences(arena)
 	_test_sword_combo(arena)
 	_test_mace_lights(arena)
+	_test_mace_weight(arena)
 	_test_mace_charge(arena)
 	_test_mace_upgrades(arena)
 	_test_weapon_switch(arena)
@@ -1830,6 +1831,29 @@ func _combo_setup(arena) -> Dictionary:
 	foe.hp = 200
 	return foe
 
+## Peso del mazo: pausa más larga y sacudida, solo cuando conecta.
+func _test_mace_weight(arena) -> void:
+	var foe := _combo_setup(arena)
+	arena.weapon = "mace"
+	arena._start_attack(false)
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+	check(is_equal_approx(arena.hitstop_remaining, Mazo.MACE_HITSTOP_LIGHT) and arena.shake_time > 0.0 and arena.shake_pixels == 3.0, "Mazo: el ligero que conecta pausa más y sacude")
+	arena.restart()
+	check(arena.shake_time == 0.0 and arena.shake_pixels == 0.0, "Reiniciar quita la sacudida")
+	foe = _combo_setup(arena)
+	arena.weapon = "mace"
+	foe.position = Vector2(900, 100)
+	arena._start_attack(false)
+	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+	check(arena.hitstop_remaining == 0.0 and arena.shake_time == 0.0, "Mazo: el mazazo que falla no pausa ni sacude")
+	foe = _mace_slam(arena, Mazo.MACE_CHARGE_FULL)
+	check(is_equal_approx(arena.hitstop_remaining, Mazo.MACE_HITSTOP_HEAVY) and arena.shake_pixels == 6.0, "Mazo: el pesado cargado pausa más y sacude más")
+	foe = _combo_setup(arena)
+	arena.weapon = "sword"
+	arena._start_attack(false)
+	arena._advance_attack(0.095)
+	check(is_equal_approx(arena.hitstop_remaining, arena.HITSTOP_LIGHT) and arena.shake_time == 0.0, "Espada: el ligero conserva su pausa y no sacude")
+
 func _test_mace_lights(arena) -> void:
 	var foe := _combo_setup(arena)
 	arena.weapon = "mace"
@@ -1837,11 +1861,29 @@ func _test_mace_lights(arena) -> void:
 	arena._start_attack(false)
 	check(is_equal_approx(before - arena.combat.stamina, 25.0 * Mazo.MACE_STAMINA_RATIO), "Mazo: el ligero cuesta más estamina")
 	var m = arena.arma
-	check(is_equal_approx(m.pose_time(1, Mazo.MACE_LIGHT_FIRST_IMPACT), 0.095) and is_equal_approx(m.pose_time(2, Mazo.MACE_LIGHT_SECOND_IMPACT), m.COMBO_SECOND_IMPACT), "Mazo: la pose impacta cuando cae el daño")
-	check(is_equal_approx(m.pose_time(1, Mazo.MACE_LIGHT_FIRST_DURATION), 0.28) and is_equal_approx(m.pose_time(2, Mazo.MACE_LIGHT_SECOND_DURATION), m.COMBO_SECOND_DURATION) and m.pose_time(0, 0.3) == 0.3, "Mazo: la pose acaba con el golpe y el pesado no cambia")
+	check(m._swing_duration(1) == Mazo.MACE_LIGHT_FIRST_DURATION and m._swing_duration(2) == Mazo.MACE_LIGHT_SECOND_DURATION, "Mazo: la pose dura lo que el golpe")
+	check(m._swing_action(1) == "mace_slam" and m._swing_action(2) == "mace_sweep" and m._swing_action(0) == "mace_heavy", "Mazo: animaciones propias")
+	var Grips = preload("res://realtime/caelan_simple_grips.gd")
+	var regiones := {}  # con ids repetidos en el .tres, correr a la derecha enseñaba celdas del mazo
+	var compartidas := []
+	var hoja: SpriteFrames = arena.caelan_view.sprite.sprite_frames
+	for clip in hoja.get_animation_names():
+		for i in hoja.get_frame_count(clip):
+			var region: Rect2 = hoja.get_frame_texture(clip, i).region
+			if regiones.get(region, clip) != clip:
+				compartidas.append("%s/%s" % [regiones[region], clip])
+			regiones[region] = clip
+	check(compartidas.is_empty(), "Cada animación de Caelan usa sus propias celdas del atlas: %s" % [compartidas])
+	check(m.CaelanVisual.FRAME_STARTS.has_all(["mace_slam", "mace_sweep", "mace_heavy"]) and Grips.FRAMES.has_all([&"mace_slam_right", &"mace_sweep_front", &"mace_heavy_back", &"mace_slam_left"]), "Mazo: el atlas tiene las poses a dos manos")
+	for accion in ["mace_slam", "mace_sweep", "mace_heavy"]:
+		check(arena.caelan_view.sprite.sprite_frames.get_frame_count(StringName(accion + "_right")) == m.CaelanVisual.FRAME_STARTS[accion].size(), "Mazo: %s tiene un cuadro por tramo" % accion)
+	check(m._swing_pose(1, Mazo.MACE_LIGHT_FIRST_IMPACT - Mazo.MACE_SLAM_FALL).lift > 0.9 and m._swing_pose(1, Mazo.MACE_LIGHT_FIRST_IMPACT).lift < 0.1, "Mazo: arriba antes de caer, abajo en el impacto")
+	check(m._swing_pose(0, m.HEAVY_PREPARATION).lift > 0.9 and m._swing_pose(0, arena.HEAVY_IMPACT_TIME).lift < 0.1, "Mazo: el pesado cae desde arriba")
+	foe.phase = "tell"
+	foe.time = 0.5
 	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
 	check(foe.hp == 200 - Mazo.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el primer ligero hace su daño")
-	check(foe.position.x - 295.0 >= Mazo.MACE_PUSH_FIRST - 1.0, "Mazo: el primer ligero empuja")
+	check(foe.position.x - 295.0 < 1.0 and foe.phase == "tell" and foe.time == 0.5, "Mazo: el mazazo no empuja ni interrumpe")
 	var after_first: float = foe.position.x
 	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_DURATION - Mazo.MACE_LIGHT_FIRST_IMPACT - 0.1)
 	_press(arena, "light")
@@ -1850,17 +1892,45 @@ func _test_mace_lights(arena) -> void:
 	check(arena.arma.light_combo_step == 2, "Mazo: sale el segundo ligero")
 	arena._advance_attack(Mazo.MACE_LIGHT_SECOND_IMPACT)
 	check(foe.hp == 200 - Mazo.MACE_LIGHT_FIRST_DAMAGE - Mazo.MACE_LIGHT_SECOND_DAMAGE, "Mazo: el segundo ligero hace su daño")
-	check(foe.position.x - after_first >= Mazo.MACE_PUSH_SECOND - 1.0, "Mazo: el segundo ligero empuja más")
+	check(foe.position.x - after_first >= Mazo.MACE_PUSH_SECOND - 1.0 and foe.phase == "tell" and foe.time == 0.5, "Mazo: el barrido empuja sin interrumpir")
 	arena._advance_attack(Mazo.MACE_LIGHT_SECOND_DURATION - Mazo.MACE_LIGHT_SECOND_IMPACT - 0.1)
 	_press(arena, "light")
 	arena._advance_attack(0.11)
 	check(arena.arma.light_combo_step == 0 and arena.attack_time == 0.0 and not arena.arma.combo_queued, "Mazo: sin remate tras dos ligeros acertados")
-	# Arco ancho: a 60° del apuntado, fuera del cono del primer ligero de la espada.
-	foe = _combo_setup(arena)
-	foe.position = arena.player + Vector2.RIGHT.rotated(deg_to_rad(60.0)) * 55.0
-	arena._start_attack(false)
-	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
-	check(foe.hp == 200 - Mazo.MACE_LIGHT_FIRST_DAMAGE, "Mazo: el arco del ligero es ancho")
+	# El mazazo pega en un cono estrecho y lejos; el barrido, en un arco ancho.
+	for case in [[70.0, 60.0, false, "a 70° el mazazo no llega"], [30.0, 60.0, true, "a 30° el mazazo pega"], [0.0, Mazo.MACE_SLAM_REACH + arena.ENEMY_RADIUS - 1.0, true, "el mazazo llega a 105 más el cuerpo"], [0.0, Mazo.MACE_SLAM_REACH + arena.ENEMY_RADIUS + 2.0, false, "más lejos el mazazo no llega"]]:
+		foe = _combo_setup(arena)
+		foe.position = arena.player + Vector2.RIGHT.rotated(deg_to_rad(case[0])) * case[1]
+		arena._start_attack(false)
+		arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
+		check((foe.hp < 200) == case[2], "Mazo: " + case[3])
+	for case in [[60.0, 55.0, "el arco del barrido es ancho"], [0.0, Mazo.MACE_SWEEP_REACH + arena.ENEMY_RADIUS - 1.0, "el barrido llega a 95 más el cuerpo"]]:
+		foe = _combo_setup(arena)
+		foe.position = Vector2(900, 100)  # el mazazo no lo toca
+		arena._start_attack(false)
+		arena._advance_attack(Mazo.MACE_LIGHT_FIRST_DURATION - 0.1)
+		_press(arena, "light")
+		arena._advance_attack(0.11)
+		foe.position = arena.player + Vector2.RIGHT.rotated(deg_to_rad(case[0])) * case[1]
+		arena._advance_attack(Mazo.MACE_LIGHT_SECOND_IMPACT)
+		check(foe.hp == 200 - Mazo.MACE_LIGHT_SECOND_DAMAGE, "Mazo: " + case[2])
+	# Paso adelante al caer: en abierto avanza; contra una roca, no la atraviesa.
+	for rock in [false, true]:
+		foe = _combo_setup(arena)
+		foe.position = Vector2(900, 100)
+		arena.route_obstacles.clear()
+		if rock:
+			arena.route_obstacles.append(Rect2(arena.player.x + arena.PLAYER_RADIUS + 4.0, arena.player.y - 30.0, 20.0, 60.0))
+		var start_x: float = arena.player.x
+		arena._start_attack(false)
+		for i in 40:
+			arena.arma.step(0.02)
+			arena._advance_attack(0.02)
+		if rock:
+			check(arena.player.x + arena.PLAYER_RADIUS <= arena.route_obstacles[0].position.x + 0.01, "Mazo: el paso del mazazo para contra una roca")
+		else:
+			check(absf(arena.player.x - start_x - Mazo.MACE_SLAM_STEP) < 0.5, "Mazo: el mazazo da un paso adelante al caer")
+	arena.route_obstacles.clear()
 	arena.weapon = "sword"
 
 func _mace_upgrade_setup(arena, choices: Array) -> Dictionary:
@@ -1876,35 +1946,40 @@ func _mace_first_light(arena) -> void:
 	arena._start_attack(false)
 	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
 
+## El barrido, sin el mazazo antes: es el ligero que empuja (y el único que choca).
+func _mace_sweep(arena) -> void:
+	arena._start_attack(false, true)
+	arena._advance_attack(Mazo.MACE_LIGHT_SECOND_IMPACT)
+
 func _test_mace_upgrades(arena) -> void:
 	var U = arena.Upgrade
-	var first: int = Mazo.MACE_LIGHT_FIRST_DAMAGE
+	var first: int = Mazo.MACE_LIGHT_SECOND_DAMAGE  # Choque solo sale del barrido
 	# Choque contra una roca: el empujón se frena.
 	var foe := _mace_upgrade_setup(arena, [U.CRASH])
 	arena.route_obstacles.assign([Rect2(foe.position.x + arena.ENEMY_RADIUS + 8.0, 380, 40, 60)])
-	_mace_first_light(arena)
+	_mace_sweep(arena)
 	check(foe.hp == 200 - first - U.CRASH_DAMAGE and foe.phase == "stun" and foe.time >= U.CRASH_STUN - 0.001, "Choque: estrellar contra una roca hace daño y aturde")
 	# Sin la mejora, la misma roca no añade nada.
 	foe = _mace_upgrade_setup(arena, [])
 	arena.route_obstacles.assign([Rect2(foe.position.x + arena.ENEMY_RADIUS + 8.0, 380, 40, 60)])
-	_mace_first_light(arena)
+	_mace_sweep(arena)
 	check(foe.hp == 200 - first, "Choque: solo con la mejora")
 	# Contra otro enemigo: los dos reciben el choque.
 	foe = _mace_upgrade_setup(arena, [U.CRASH])
 	var other: Dictionary = arena.enemies[1]
-	other.position = foe.position + Vector2(55, 0)  # fuera del alcance del ligero, a menos de dos radios tras el empujón
+	other.position = foe.position + Vector2(65, 0)  # fuera del alcance del barrido, a menos de dos radios tras el empujón
 	other.hp = 200
 	other.phase = "chase"
-	_mace_first_light(arena)
+	_mace_sweep(arena)
 	check(foe.hp == 200 - first - U.CRASH_DAMAGE and other.hp == 200 - U.CRASH_DAMAGE and other.phase == "stun", "Choque: contra otro enemigo, los dos")
 	# Un enemigo en el camino, más lejos de lo que llega el empujón por sí solo, también cuenta;
 	# el empujado se para al tocarlo y rebota.
 	foe = _mace_upgrade_setup(arena, [U.CRASH])
 	other = arena.enemies[1]
-	other.position = foe.position + Vector2(70, 0)
+	other.position = foe.position + Vector2(94, 0)
 	other.hp = 200
 	other.phase = "chase"
-	_mace_first_light(arena)
+	_mace_sweep(arena)
 	check(other.hp == 200 - U.CRASH_DAMAGE and foe.hp == 200 - first - U.CRASH_DAMAGE, "Choque: cuenta un enemigo en el camino del empujón")
 	check(foe.position.x <= other.position.x - arena.ENEMY_RADIUS * 2.0 + 0.5, "Choque: el empujado no atraviesa al otro")
 	check(arena.hitstop_remaining >= arena.HITSTOP_CRASH - 0.001, "Choque: pausa de impacto")
@@ -1913,7 +1988,7 @@ func _test_mace_upgrades(arena) -> void:
 	foe = _mace_upgrade_setup(arena, [U.CRASH])
 	foe.position = Vector2(arena.FIELD.end.x - arena.ENEMY_RADIUS - 5.0, 410)
 	arena.player = foe.position - Vector2(55, 0)
-	_mace_first_light(arena)
+	_mace_sweep(arena)
 	check(foe.hp == 200 - first, "Choque: llegar al borde de la sala no cuenta")
 	# Inercia: el segundo ligero acertado guarda un tercio de carga, sin bajar la que hubiera.
 	for previa in [0.0, 0.66]:
@@ -2674,6 +2749,8 @@ func _test_mace_charge(arena) -> void:
 	arena._physics_process(0.05)
 	check(not arena.guarding, "Mazo: no se bloquea mientras carga")
 	check(absf(arena.player.distance_to(start) - arena.PLAYER_SPEED * Mazo.MACE_CHARGE_PACE * 0.05) < 0.5, "Mazo: mientras carga se anda despacio")
+	arena._update_caelan_visual()
+	check(String(arena.caelan_view.sprite.animation).begins_with("mace_heavy") and arena.caelan_view.sprite.frame == 2, "Mazo: mientras carga, Caelan lo sostiene en alto")
 	Input.action_release("guard")
 	Input.action_release("move_down")
 	# Romper la guardia o perder cancela sin golpe ni devolución.
@@ -2713,7 +2790,7 @@ func _test_mace_runes(arena) -> void:
 	check(not arena._level_upgrade(arena.Upgrade.GALE_CUT), "Viento en el mazo: no da el Corte de vendaval")
 	arena._start_attack(false)
 	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_IMPACT)
-	check(foe.position.x - 295.0 < Mazo.MACE_PUSH_FIRST + 1.0, "Viento en el mazo: el primer ligero empuja lo normal")
+	check(foe.position.x - 295.0 < 1.0, "Viento en el mazo: el mazazo no empuja")
 	var after_first: float = foe.position.x
 	arena._advance_attack(Mazo.MACE_LIGHT_FIRST_DURATION - Mazo.MACE_LIGHT_FIRST_IMPACT - 0.1)
 	_press(arena, "light")

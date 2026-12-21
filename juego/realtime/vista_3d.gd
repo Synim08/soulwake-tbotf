@@ -1483,6 +1483,10 @@ func _impactos(delta: float) -> void:
 	golpe_mesa += delta
 	# la mesa cede y rebota: el encuadre baja y vuelve (v_offset no toca el seguimiento)
 	camara.v_offset = 0.09 * exp(-golpe_mesa * 14.0) * cos(golpe_mesa * 48.0) if golpe_mesa < 0.35 else 0.0
+	# Sacudida de los golpes del mazo: se apaga sola en su tiempo.
+	var sacudida: float = arena.shake_pixels * arena.shake_time / arena.shake_total * K if arena.shake_time > 0.0 else 0.0
+	camara.h_offset = randf_range(-sacudida, sacudida)
+	camara.v_offset += randf_range(-sacudida, sacudida)
 
 
 # --- Ataques elementales: la explosión de quemadura, la descarga, el vendaval y la salpicadura ---

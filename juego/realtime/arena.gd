@@ -433,6 +433,9 @@ var riposte_target := -1
 var attack_resolved := false
 var attack_charge := 0.0 # 0-1: con cuánta carga sale el pesado del mazo en curso
 var hitstop_remaining := 0.0
+var shake_time := 0.0  # sacudida de pantalla (la aplica vista_3d.gd)
+var shake_total := 0.0
+var shake_pixels := 0.0
 var ground_labels: Array[Dictionary] = []  # rótulos de suelo que la vista 3D escribe en pantalla
 var impact_sparks: Array[Dictionary] = []
 var pending_attack := ""
@@ -690,6 +693,7 @@ func _reset_positions() -> void:
 	arma.heavy_queued = false
 	arma.combo_queued = false
 	hitstop_remaining = 0.0
+	_clear_shake()
 	impact_sparks.clear()
 	projectiles.clear()
 	pending_attack = ""
@@ -1401,6 +1405,7 @@ func _enter_zone(destination: String, arrival: Vector2 = Zones.ARRIVAL) -> bool:
 	pulse_time = 0.0
 	_clear_parry()
 	hitstop_remaining = 0.0
+	_clear_shake()
 	lookout_fall_phase = ""
 	lookout_fall_time = 0.0
 	floating_text.clear()
@@ -1980,7 +1985,7 @@ func swing_progress() -> float:
 
 ## Segundos de la pose que toca dibujar: los golpes de ira van a otro ritmo que la pose que usan.
 func swing_elapsed() -> float:
-	return arma.pose_time(arma.swing_step(), clampf(attack_duration - attack_time, 0.0, attack_duration)) if fury.is_empty() else swing_progress() * arma._swing_duration(fury.step)
+	return clampf(attack_duration - attack_time, 0.0, attack_duration) if fury.is_empty() else swing_progress() * arma._swing_duration(fury.step)
 
 
 ## En el aire: entre que salta y que cae el golpe. Altura en píxeles.
@@ -2077,6 +2082,7 @@ func _physics_process(delta: float) -> void:
 	if paused or upgrade_pending() or spring_open or altar_open:
 		arma.cancel(true)
 		return
+	shake_time = maxf(0.0, shake_time - delta)  # también corre durante la pausa
 	# Hitstop real: la pausa de 45-60 ms no avanza ataques, IA ni movimiento.
 	if hitstop_remaining > 0.0:
 		hitstop_remaining = maxf(0.0, hitstop_remaining - delta)
@@ -2895,7 +2901,7 @@ func _resolve_attack() -> void:
 			"heavy_interrupt": interrupted,
 			"tip": tip_hit,
 		})
-		hitstop_remaining = maxf(hitstop_remaining, HITSTOP_HEAVY if heavy_effects and not golpe.get("quick", false) else HITSTOP_LIGHT)
+		hitstop_remaining = maxf(hitstop_remaining, arma.impact_feel(heavy_effects, golpe))
 		_alert_enemy(index, exploration)
 		if exploration:
 			quiet_time = 0.0
@@ -3574,6 +3580,20 @@ func _crosses_rect(from: Vector2, to: Vector2, area: Rect2) -> bool:
 			if start >= end:
 				return false
 	return true
+
+## Sacude la pantalla `pixels` durante `seconds`; si ya sacudía más fuerte, se queda la más fuerte.
+func shake(pixels: float, seconds: float) -> void:
+	if shake_time > 0.0 and shake_pixels * shake_time / shake_total >= pixels:
+		return
+	shake_pixels = pixels
+	shake_time = seconds
+	shake_total = seconds
+
+
+func _clear_shake() -> void:
+	shake_time = 0.0
+	shake_total = 0.0
+	shake_pixels = 0.0
 
 func _slide(from: Vector2, motion: Vector2, radius: float) -> Vector2:
 	var bounds := FIELD.grow(-radius)
@@ -5352,10 +5372,14 @@ func _update_caelan_visual() -> void:
 	elif combat.is_drinking():
 		action = "drink"
 		progress = 1.0 - combat.drink_time / combat.drink_duration
+	elif arma.busy():  # el mazo cargando: en alto, en la pose de preparación del pesado
+		action = arma._swing_action(0)
+		facing = aim
+		progress = arma.HEAVY_PREPARATION / arma._swing_duration(0)
 	elif attack_time > 0.0:
 		action = arma._swing_action(arma.swing_step())
 		facing = caelan_view.sword_direction if arma.swing_step() == arma.SPIN_STEP else attack_direction
-		progress = swing_progress() if not fury.is_empty() else swing_elapsed() / arma.pose_time(arma.swing_step(), attack_duration)
+		progress = swing_progress()
 	elif pulse_time > 0.0:
 		action = "pulse"
 		facing = pulse_direction

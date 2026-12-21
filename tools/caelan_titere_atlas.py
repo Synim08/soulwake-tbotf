@@ -29,9 +29,27 @@ POSES = dict(E.POSES,
                muslo=4, pierna=-4, muslo_atras=-4, pierna_atras=-2),
     pulso=dict(torso=-6, cabeza=4, capa=-16, brazo=88, antebrazo=0, brazo_atras=-25, antebrazo_atras=-20,
                muslo=16, pierna=-10, muslo_atras=-14, pierna_atras=-8),
+    # Mazo a dos manos: las dos manos juntas en el mango.
+    alzar=dict(torso=8, cabeza=-6, capa=10, brazo=165, antebrazo=10, brazo_atras=150, antebrazo_atras=25,
+               muslo=10, pierna=-6, muslo_atras=-14, pierna_atras=-6),
+    mazazo=dict(torso=-22, cabeza=10, capa=-32, brazo=70, antebrazo=-10, brazo_atras=58, antebrazo_atras=8,
+                muslo=30, pierna=-26, muslo_atras=-30, pierna_atras=-22),
+    preparar_bajo=dict(torso=6, cabeza=-2, capa=6, brazo=-30, antebrazo=30, brazo_atras=-20, antebrazo_atras=40,
+                       muslo=-4, pierna=-14, muslo_atras=8, pierna_atras=-18),
+    barrido_bajo=dict(torso=-14, cabeza=6, capa=-26, brazo=55, antebrazo=-20, brazo_atras=40, antebrazo_atras=10,
+                      muslo=24, pierna=-32, muslo_atras=-24, pierna_atras=-22),
 )
 # Cuadro en que la mano llega más lejos en cada ataque (el mismo que en animate_caelan_simple.py).
 GOLPE = {"light_first": 2, "light_second": 3, "heavy": 4, "pulse": 2}
+# Mazo a dos manos: poses clave por cuadro; el golpe cae en el cuadro 3 (FRAME_STARTS de caelan_sprite.gd).
+MAZO = {
+    "mace_slam": [(0, "reposo"), (2, "alzar"), (3, "mazazo"), (4, "mazazo"), (6, "reposo")],
+    "mace_sweep": [(0, "reposo"), (2, "preparar_bajo"), (3, "barrido_bajo"), (4, "barrido_bajo"), (6, "reposo")],
+    "mace_heavy": [(0, "reposo"), (1, "alzar"), (2, "alzar"), (3, "mazazo"), (4, "mazazo"), (6, "reposo")],
+}
+MAZO_CUADROS = 7
+MAZO_PRIMERA = 100  # ids frame_100_* en adelante (los del 0 al 67 ya existen); las filas van debajo del atlas anterior
+MAZO_Y = 2176
 
 
 def carrera(i, n=8):
@@ -60,6 +78,8 @@ def poses_de(accion, n):
         return [carrera(i) for i in range(n)]
     if accion in MOVEMENT_FRAMES:
         return [carrera(MOVEMENT_FRAMES[accion][i]) for i in range(n)]
+    if accion in MAZO:
+        return tramo([(i, POSES[p]) for i, p in MAZO[accion]], n)
     if accion in GOLPE:
         g = GOLPE[accion]
         fin = POSES["pulso"] if accion == "pulse" else POSES["golpe"]
@@ -89,6 +109,10 @@ PLANO = {
     "guardia": dict(brazo_i=55, brazo_d=-55, muslo_i=-6, muslo_d=6, vaina=-35),
     "beber": dict(cabeza=6, brazo_i=-4, brazo_d=150, vaina=-35),
     "daño": dict(torso=-8, cabeza=12, capa=-6, brazo_i=-40, brazo_d=40, muslo_i=-8, muslo_d=8, vaina=-35),
+    "alzar": dict(torso=-2, cabeza=-3, alza_brazo_i=4, alza_brazo_d=4, brazo_i=-140, brazo_d=140, muslo_i=-8, muslo_d=8, vaina=-35),
+    "mazazo": dict(torso=4, cabeza=6, capa=6, brazo_i=-25, brazo_d=25, muslo_i=-12, muslo_d=12, vaina=-35),
+    "preparar_bajo": dict(torso=-4, brazo_i=60, brazo_d=40, muslo_i=-8, muslo_d=8, vaina=-35),
+    "barrido_bajo": dict(torso=6, cabeza=-3, capa=6, brazo_i=-95, brazo_d=-60, muslo_i=-12, muslo_d=10, vaina=-35),
 }
 
 
@@ -118,6 +142,8 @@ def poses_plano(accion, n, atras):
         return [paso(i) for i in range(n)]
     if accion in MOVEMENT_FRAMES:
         return [paso(MOVEMENT_FRAMES[accion][i]) for i in range(n)]
+    if accion in MAZO:
+        return tramo([(i, L[p]) for i, p in MAZO[accion]], n)
     if accion in GOLPE:
         g = GOLPE[accion]
         fin = L["pulso"] if accion == "pulse" else L["golpe"]
@@ -154,11 +180,34 @@ def a_la_celda(img, punto):
     return celda, (punto[0] + dx, punto[1] + dy)
 
 
+def con_mazo(plantilla):
+    """Añade a la hoja los clips del mazo a dos manos si aún no están (una fila de 7 cuadros por clip)."""
+    if '&"mace_slam_right"' in plantilla:
+        return plantilla
+    subs, anims = [], []
+    k = 0
+    for accion in MAZO:
+        for lado in ("back", "front", "left", "right"):
+            fila = MAZO_PRIMERA + k
+            ids = [f"frame_{fila}_{i}" for i in range(MAZO_CUADROS)]
+            for i, fid in enumerate(ids):
+                subs.append(f'[sub_resource type="AtlasTexture" id="{fid}"]\natlas = ExtResource("1")\n'
+                            f'region = Rect2({i * CELDA}, {MAZO_Y + k * CELDA}, 64, 64)\nfilter_clip = true\n\n')
+            cuadros = ", ".join('{\n"duration": 1.0,\n"texture": SubResource("%s")\n}' % fid for fid in ids)
+            anims.append('{\n"frames": [%s],\n"loop": 0,\n"name": &"%s_%s",\n"speed": 14.0\n}' % (cuadros, accion, lado))
+            k += 1
+    cabeza, cola = plantilla.split("[resource]\n", 1)
+    assert cola.rstrip().endswith("}]")
+    cola = cola.rstrip()[:-1] + ", " + ", ".join(anims) + "]\n"
+    return cabeza + "".join(subs) + "[resource]\n" + cola
+
+
 def main():
-    plantilla = (ROOT / "caelan_simple_frames.tres").read_text(encoding="utf-8")
+    plantilla = con_mazo((ROOT / "caelan_simple_frames.tres").read_text(encoding="utf-8"))
+    (ROOT / "caelan_simple_frames.tres").write_text(plantilla, encoding="utf-8")
     regiones = dict(re.findall(r'id="(frame_\d+_\d+)"\]\s*atlas = [^\n]+\nregion = Rect2\((\d+, \d+), 64, 64\)', plantilla))
     clips = re.findall(r'"frames":\s*\[(.*?)\]\s*,\s*"loop":.*?"name": &"([^"]+)"', plantilla, re.S)
-    atlas = Image.new("RGBA", (1024, 2176))
+    atlas = Image.new("RGBA", (1024, MAZO_Y + 3 * 4 * CELDA))
     agarres = []
     for clip, nombre in clips:
         accion, lado = nombre.rsplit("_", 1)
@@ -181,7 +230,7 @@ def main():
             x, y = map(int, regiones[fid].split(", "))
             atlas.alpha_composite(celda, (x, y))
             anclas.append(f"Vector2({int(gx)}, {int(gy)})")
-        if accion in ("light_first", "light_second", "heavy"):
+        if accion in ("light_first", "light_second", "heavy") or accion in MAZO:
             agarres.append(f'\t&"{nombre}": [' + ", ".join(anclas) + "],")
     atlas.save(ROOT / "assets/caelan_simple/caelan_action_poses.png")
     (ROOT / "caelan_simple_grips.gd").write_text(

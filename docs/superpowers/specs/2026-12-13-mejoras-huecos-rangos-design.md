@@ -157,6 +157,34 @@ Aprobada por el usuario el 13 de diciembre, porque casi todas las mejoras eran d
 - **Brasa viajera renueva la quemadura** de los enemigos que ya ardían, sin quitarles cargas. Que otro los renueve no les da explosiones nuevas: si no, dos enemigos con tres cargas se prenderían entre sí sin fin.
 - **Los disparos de los escupidores atraviesan a sus aliados**, también al escarabajo. Era más molesto que útil. Los que desvía Caelan sí golpean a los enemigos.
 
+## Etapa 2: rangos de Contraataque y Berserker
+
+Aprobados por el usuario el 18 de diciembre de 2026. El rango 1 es la mejora de hoy. Los números se ajustarán jugando.
+
+### Contraataque
+
+| Mejora | Rango 2 | Rango 3 |
+|---|---|---|
+| Contraataque de brasas | Dos cargas de quemadura. | También quema a los enemigos pegados al atacante. |
+| Corte y parada | También tras el primer ligero. | Ese parry no gasta estamina. |
+| Paso de costado | Paso más largo e invulnerable. | El corte hace un 50 % más de daño. |
+| Pulso desde el rival | El pulso cuesta la mitad de maná. | Empuja el doble. |
+| Parry de marea | Moja también a los que rodean al atacante. | Cada tres parrys sale una ola que moja y empuja. |
+| Parry gélido | La congelación dura el doble. | Ralentiza a quien no esté mojado. |
+| Devolución | El proyectil devuelto hace un 50 % más de daño. | Sigue hacia un segundo enemigo. |
+| Marca de duelo | Un 30 % más de daño. | Dura 5 s y pasa a otro enemigo si muere el marcado. |
+| Mazo y parada | Además aturde 0,4 s. | El empujado choca y daña a otros. |
+| Lanza y parada | Deja una punta clavada. | Aturde al atacante. |
+
+### Berserker
+
+| Mejora | Rango 2 | Rango 3 |
+|---|---|---|
+| Sin respiro | Funciona desde 35 de ira. | Devuelve 8 de estamina. |
+| Rescoldo | La ira no baja de 55. | No baja nada durante 3 s después de golpear. |
+| Sed de sangre | 35 de ira por enemigo derrotado. | Cada derrota con Espacio cura 3 PV. |
+| Furia ardiente | Dos cargas en cada quemadura. | Deja el suelo ardiendo. |
+
 ## Etapa 1: la demo
 
 - **Sendero, 4 niveles.** Tres por cristales y uno por el guardián. Por el código, la ruta directa tiene unos 20 enemigos; hay que medirlo.
