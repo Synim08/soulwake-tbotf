@@ -62,11 +62,24 @@ const RELENTLESS := "relentless"
 const SMOLDER := "smolder"
 const BLOODTHIRST := "bloodthirst"
 const BURNING_FURY := "burning_fury"
+const BITE := "bite"
+const OPEN_WOUND := "open_wound"
+const CORNERED := "cornered"
+const BLOOD_BLOW := "blood_blow"
+const AT_EDGE := "at_edge"
+const AFTERMATH := "aftermath"
+const BERSERKER_V11 := [RELENTLESS, SMOLDER, BLOODTHIRST, BURNING_FURY]  # las ofertas guardadas hasta la versión 13 solo conocen estas
 const BERSERKER_NAMES := {
 	RELENTLESS: "Sin respiro",
 	SMOLDER: "Rescoldo",
 	BLOODTHIRST: "Sed de sangre",
 	BURNING_FURY: "Furia ardiente",
+	BITE: "Mordisco",
+	OPEN_WOUND: "Herida abierta",
+	CORNERED: "Acorralado",
+	BLOOD_BLOW: "Golpe de sangre",
+	AT_EDGE: "Al límite",
+	AFTERMATH: "Resaca",
 }
 const RELENTLESS_RAGE := 50.0
 const RELENTLESS_STAMINA := 5.0
@@ -167,6 +180,12 @@ const RANKS := {
 	SMOLDER: ["La ira no baja de 55.", "Además, no baja nada durante 3 s después de golpear."],
 	BLOODTHIRST: ["35 de ira por enemigo derrotado.", "Además, cada derrota con Espacio cura 3 PV."],
 	BURNING_FURY: ["Dos cargas de quemadura en cada quema.", "Además, deja el suelo ardiendo."],
+	BITE: ["Cura con cada segundo golpe.", "Además, un pesado que acierta cura 2."],
+	OPEN_WOUND: ["Recuperas hasta la mitad, durante 4 s.", "Además, si lo recuperas todo ganas 15 de ira."],
+	CORNERED: ["La ira se llena el doble de rápido.", "Además, ahí abajo Espacio cura 2 por enemigo alcanzado, hasta 6."],
+	BLOOD_BLOW: ["Además, llega más lejos.", "Además, si derrota, devuelve la ira gastada."],
+	AT_EDGE: ["Los ligeros hacen +7.", "Además, con la barra llena tus golpes empujan."],
+	AFTERMATH: ["Además, durante 3 s los ataques cuestan la mitad.", "Además, en esos 3 s la ira se llena el doble."],
 	GUARD_EMBERS: ["El atacante recibe dos cargas de quemadura.", "Además, quema a los enemigos pegados al atacante."],
 	WALL_STEP: ["Bloqueando te mueves al 85 % de tu velocidad.", "Además, avanzar bloqueando aparta a los que tocas."],
 	GUARD_WAVE: ["La onda llega y empuja un 40 % más.", "Además, medio segundo después sale una segunda onda."],
@@ -246,6 +265,9 @@ const SYNERGIES := {
 	"Devolución ardiente": [RETURN_SHOT, EMBER_HEAVY],
 	"Parada contra el muro": [MACE_PARRY, CRASH],
 	"Parada a la punta": [SPEAR_PARRY, SPEAR_TIP],
+	"Festín": [OPEN_WOUND, BLOODTHIRST],
+	"Sangre hirviendo": [BLOOD_BLOW, BURNING_FURY],
+	"Sin salida": [CORNERED, AT_EDGE],
 }
 
 ## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
@@ -300,6 +322,12 @@ static func description(id: String) -> String:
 		SMOLDER: return "La ira deja de bajar sola al llegar a %d." % int(SMOLDER_RAGE)
 		BLOODTHIRST: return "Cada enemigo que derrotas con Espacio devuelve %d de ira, hasta %d por ataque." % [int(BLOODTHIRST_RAGE), int(BLOODTHIRST_RAGE) * BLOODTHIRST_KILLS]
 		BURNING_FURY: return "Espacio prende la hierba y quema tres veces a cada enemigo: al primer golpe, a mitad del ataque y al final."
+		BITE: return "Con 50 de ira o más, cada tercer golpe que acierta te cura 1. Hasta 8 por sala."
+		OPEN_WOUND: return "Tras recibir un golpe, durante 3 s cada golpe tuyo recupera 1 de vida, hasta un tercio del daño."
+		CORNERED: return "Por debajo del 30 % de vida, la ira se llena un 50 % más rápido."
+		BLOOD_BLOW: return "Con 50 de ira o más, el pesado que acierta gasta 20 y hace un 50 % más de daño."
+		AT_EDGE: return "Con la barra de ira llena, los ligeros hacen +4."
+		AFTERMATH: return "Al acabar Espacio recuperas toda la estamina."
 		TIDE_PARRY: return "Tras un parry cuerpo a cuerpo, el atacante queda mojado."
 		FROST_PARRY: return "Un parry a un enemigo mojado lo congela."
 		RETURN_SHOT: return "Un parry a un proyectil se lo devuelve a quien lo lanzó."

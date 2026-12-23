@@ -68,8 +68,8 @@ Es lo que toca ahora. **No se empieza otra clase hasta que el Guerrero esté com
 | 4 | **Once mejoras nuevas de las armas** y cartas al azar entre especialización, arma y generales. | Hecho y aprobado por el usuario (13 de diciembre) |
 | 5 | **Ritmo de la estamina.** Vuelve un 50 % más rápido y la guardia rota dura 1,2 s (antes 0,62). Los ligeros sin coste se probaron y se descartaron (D39). | Estamina a prueba desde el 13 de diciembre; guardia rota jugada y aprobada (18 de diciembre) |
 | 5b | **Mazo largo a dos manos**, como se pensó desde el principio. Va antes que la fila 6 para probar los rangos de «Mazo y parada» con el mazo definitivo. Enfoque elegido: mazazo vertical, barrido bajo y pesado desde arriba ([diseño](docs/superpowers/specs/2026-12-18-mazo-dos-manos-design.md)). | Hecho (18 de diciembre). Falta jugarlo. |
-| 6 | **Contraataque y Berserker** pasan al sistema, con sus rangos. Se pulen las mecánicas flojas de las tres especializaciones con cada arma. | Las dos especializaciones ya usan huecos y rangos (21 de diciembre). Falta jugarlo y pulir las mecánicas flojas |
-| 7 | **Mejoras y sinergias nuevas por tandas**, hasta 30 propias y 12 sinergias por especialización. Incluye las que se apartaron. | Pendiente |
+| 6 | **Contraataque y Berserker** pasan al sistema, con sus rangos. Se pulen las mecánicas flojas de las tres especializaciones con cada arma. | Hecho y jugado (22 de diciembre): sin nada raro que pulir por ahora |
+| 7 | **Mejoras y sinergias nuevas por tandas**, hasta 30 propias y 12 sinergias por especialización. Incluye las que se apartaron. | En curso: primera tanda de Berserker programada (22 de diciembre). Falta jugarla |
 
 [Diseño completo](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md).
 
@@ -275,7 +275,7 @@ Aceptación: lista de comprobaciones con evidencia, limitaciones registradas y p
 
 ## Siguiente paso concreto
 
-Vigente desde el 13 de diciembre de 2026: [terminar el Guerrero](#terminar-el-guerrero--acuerdos-del-13-de-diciembre-de-2026). Lo siguiente es **jugar el nuevo ritmo de la estamina, el altar y la campaña con el Guardián**; después, pasar Contraataque y Berserker al sistema. Lo que sigue es anterior.
+Vigente desde el 13 de diciembre de 2026: [terminar el Guerrero](#terminar-el-guerrero--acuerdos-del-13-de-diciembre-de-2026). Lo siguiente es **jugar la primera tanda nueva de Berserker** (fila 7). Quedan sin confirmar como jugados el mazo a dos manos, el altar, la campaña con huecos y el nuevo ritmo de la estamina. Lo que sigue es anterior.
 
 Jugar expediciones nuevas con las semillas 1 y 0 para comparar el Paso abierto y el estrecho. Comprobar si el tronco permite aislar un escupidor, si flanquear y parrear ofrecen entradas distintas y cómo se siente la detección a mayor distancia. Registrar el tiempo hasta la primera baja y la causa del daño recibido. A partir del resultado, decidir si conviene ensayar otra disposición y medir las rutas directas y opcionales de los dos pisos. [Guía para retomar la demo](CONTINUIDAD.md).
 
