@@ -332,6 +332,13 @@ const BERSERKER_STAMINA := 1.40  # su estamina vuelve siempre un 40 % más rápi
 const RAGE_STAMINA := 1.40  # ...y con la barra llena, otro 40 % sobre eso
 const RAGE_DELAY := 2.0
 const RAGE_DECAY := 5.0
+# Berserker, primera tanda nueva
+const ROOM_HEAL_CAP := 8  # Mordisco y Acorralado, entre los dos
+var room_healed := 0  # shortcut: no se guarda; reanudar repone el tope
+var bite_hits := 0
+var wound := 0  # vida del último golpe que aún se puede recuperar
+var wound_time := 0.0
+var aftermath_time := 0.0
 var fury: Dictionary = {}  # el ataque de Espacio en curso: lo que da arma.fury(), más «left» (golpes que quedan) y «landed»
 var weapon := "sword":  # el id guardado ("sword", "mace"); al cambiarlo se crea su arma
 	set(value):
@@ -688,6 +695,10 @@ func _reset_positions() -> void:
 		})
 	_place_second_spitter()
 	rage = 0.0
+	room_healed = 0
+	bite_hits = 0
+	wound = 0
+	aftermath_time = 0.0
 	fury = {}
 	guarding = false
 	attack_heavy = false
@@ -1941,11 +1952,39 @@ func _deflected_shot_hits(from: Vector2, to: Vector2, direction: Vector2, skip: 
 
 func _gain_rage(amount: float) -> void:
 	if berserker_style:
+		if _low_health():
+			amount *= [1.0, 1.5, 2.0, 2.0][_rank(Upgrade.CORNERED)]
+		if aftermath_time > 0.0 and _rank(Upgrade.AFTERMATH) >= 3:
+			amount *= 2.0
 		rage = minf(RAGE_MAX, rage + amount)
 		rage_quiet = RAGE_DELAY
 
 
+func _low_health() -> bool:
+	return combat.hp < combat.max_hp() * 0.3
+
+
+func _berserker_heal(amount: int) -> void:
+	var healed := maxi(0, mini(amount, mini(ROOM_HEAL_CAP - room_healed, combat.max_hp() - combat.hp)))
+	combat.hp += healed
+	room_healed += healed
+
+
+func _recover_wound(amount: int) -> void:
+	var healed := mini(amount, mini(wound, combat.max_hp() - combat.hp))
+	if healed <= 0:
+		return
+	combat.hp += healed
+	wound -= healed
+	if wound == 0 and _rank(Upgrade.OPEN_WOUND) >= 3:
+		_gain_rage(15.0)
+
+
 func _advance_rage(delta: float) -> void:
+	wound_time = maxf(0.0, wound_time - delta)
+	if wound_time == 0.0:
+		wound = 0
+	aftermath_time = maxf(0.0, aftermath_time - delta)
 	if pending_attack == "fury":  # Espacio espera su turno: si bajara, no saldría
 		return
 	var idle := maxf(0.0, delta - rage_quiet)
@@ -1968,6 +2007,8 @@ func _start_fury() -> bool:
 	fury = arma.fury()
 	fury.left = fury.swings
 	fury.landed = false
+	fury.cornered = _low_health()
+	fury.reached = []
 	combat.message = fury.name
 	_fury_swing()
 	return true
@@ -2662,6 +2703,8 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	heavy_cost = arma.heavy_cost(heavy_cost, follow_up)
 	var endurance := Forge.STAMINA_RATIO if weapon_addons.has("stamina") else 1.0
 	endurance *= arma.stamina_ratio()
+	if aftermath_time > 0.0:
+		endurance *= 0.5
 	if not prepaid and not combat.spend_attack(heavy, heavy_cost * endurance, Combat.LIGHT_COST * endurance):
 		return false
 	if heavy and not prepaid:
@@ -2760,6 +2803,10 @@ func _advance_attack(delta: float) -> void:
 				_fury_swing()
 				return
 			fury = {}
+			if _level_upgrade(Upgrade.AFTERMATH):
+				combat.stamina = Combat.STAMINA_MAX
+				if _rank(Upgrade.AFTERMATH) >= 2:
+					aftermath_time = 3.0
 		# El golpe encadenado inicia al terminar el anterior y paga su coste aparte.
 		if arma.chain():
 			return
@@ -2808,6 +2855,10 @@ func _resolve_attack() -> void:
 	if golpe.get("wave", false):
 		mace_wave = {"position": player, "radius": golpe.reach}
 	var reach: float = golpe.reach
+	var blood := heavy_effects and not raging and _level_upgrade(Upgrade.BLOOD_BLOW) and rage >= 50.0
+	if blood and _rank(Upgrade.BLOOD_BLOW) >= 2:
+		reach *= 1.3
+	var full := not raging and rage >= (60.0 if _synergy("Sin salida") and _low_health() else RAGE_MAX) and _level_upgrade(Upgrade.AT_EDGE)
 	var ember_at: Vector2 = attack_ember_source.get("position", Vector2.ZERO)  # antes de que el golpe lo empuje
 	if raging and _rank(Upgrade.BURNING_FURY) >= 3 and not fury.has("ground"):
 		fury.ground = true
@@ -2833,13 +2884,17 @@ func _resolve_attack() -> void:
 	attack_has_echo = false
 	if echo:
 		damage = roundi(damage * Upgrade.ECHO_DAMAGE_MULTIPLIER)
+	if full and not heavy_effects:
+		damage += 4 if _rank(Upgrade.AT_EDGE) == 1 else 7
+	if blood:
+		damage = roundi(damage * 1.5)
 	var retaliation := heavy_effects and combat.pact_charged and not raging
 	if retaliation:
 		damage = roundi(damage * Combat.PACT_DAMAGE_MULTIPLIER)
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
 	var aim_threshold: float = golpe.aim
-	var embers: bool = attack_has_embers or golpe.fire or (raging and _level_upgrade(Upgrade.BURNING_FURY))
+	var embers: bool = attack_has_embers or golpe.fire or (raging and _level_upgrade(Upgrade.BURNING_FURY)) or (blood and _synergy("Sangre hirviendo"))
 	var from_parry := attack_has_embers
 	attack_has_embers = false
 	if embers:
@@ -2890,6 +2945,9 @@ func _resolve_attack() -> void:
 			impact_sparks.append({"position": Vector2(guard.position) + Vector2(guard.facing) * ENEMY_RADIUS, "time": HIT_FLASH_DURATION})
 			continue
 		hits += 1
+		if raging and fury.cornered and _rank(Upgrade.CORNERED) >= 3 and fury.reached.size() < 3 and not fury.reached.has(index):
+			fury.reached.append(index)
+			_berserker_heal(2)
 		var stone := _is_stone_sentinel(index)
 		var facing_player: bool = Vector2(enemy.facing).dot(Vector2(enemy.position).direction_to(player)) >= 0.5
 		var planted: bool = enemy.phase == "beetle_guard"
@@ -2932,6 +2990,8 @@ func _resolve_attack() -> void:
 				enemy.position = pulled
 				if _rank(Upgrade.WHIRL) >= 3 and enemy.hp > 0 and not chilled_enemies.has(index):
 					_apply_ice(index, true)
+		if full and _rank(Upgrade.AT_EDGE) >= 3 and not stone and not _elite_or_boss(index):
+			enemy.position = _slide(enemy.position, player.direction_to(enemy.position) * 30.0, ENEMY_RADIUS)
 		if enemy.phase == "air":
 			# Evita que la interpolación del salto borre el retroceso al cuadro siguiente.
 			enemy.from += enemy.position - old_position
@@ -3005,7 +3065,23 @@ func _resolve_attack() -> void:
 			var relentless := _rank(Upgrade.RELENTLESS)
 			if relentless > 0 and rage >= (Upgrade.RELENTLESS_RAGE if relentless == 1 else 35.0):
 				combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + (Upgrade.RELENTLESS_STAMINA if relentless < 3 else 8.0))
-			_gain_rage(RAGE_HEAVY if attack_heavy else RAGE_LIGHT)
+			var bite := _rank(Upgrade.BITE)
+			if bite > 0 and rage >= 50.0:
+				if bite >= 3 and attack_heavy:
+					_berserker_heal(2)
+				else:
+					bite_hits += 1
+					if bite_hits % (3 if bite == 1 else 2) == 0:
+						_berserker_heal(1)
+			_recover_wound(1)
+			if blood:
+				rage -= 0.0 if _rank(Upgrade.BLOOD_BLOW) >= 3 and not defeated_now.is_empty() else 20.0
+			else:
+				_gain_rage(arma.heavy_rage() if attack_heavy else RAGE_LIGHT)
+		if raging:
+			_recover_wound(1)
+		if not defeated_now.is_empty() and _synergy("Festín"):
+			_recover_wound(wound)
 		if berserker_style and _rank(Upgrade.SMOLDER) >= 3:
 			rage_quiet = maxf(rage_quiet, 3.0)
 		if not heavy_effects:
@@ -4836,6 +4912,10 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 			run_progress.beat_floor = int(run_progress.floor)
 	if int(result.damage) > 0:
 		arma.on_hurt()
+	if int(result.damage) > 0 and _level_upgrade(Upgrade.OPEN_WOUND):
+		var rank := _rank(Upgrade.OPEN_WOUND)
+		wound = maxi(1, int(result.damage) / (3 if rank == 1 else 2))
+		wound_time = 3.0 if rank == 1 else 4.0
 	_gain_rage(RAGE_HURT)
 	if parry_time > 0.0 and int(result.damage) > 0:
 		parry_time = 0.0

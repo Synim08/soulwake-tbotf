@@ -174,6 +174,10 @@ func impact_feel(heavy_effects: bool, golpe: Dictionary) -> float:
 	return MACE_HITSTOP_HEAVY
 
 
+func heavy_rage() -> float:  # es lento: más ira, y el doble de la base a carga completa
+	return 20.0 + 15.0 * arena.attack_charge
+
+
 func stamina_ratio() -> float:
 	return MACE_STAMINA_RATIO
 

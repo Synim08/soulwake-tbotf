@@ -25,6 +25,11 @@ func timing(_heavy: bool, _second: bool, _follow_up: bool) -> Array:
 	return [0.28, 0.095]
 
 
+## Ira que da un pesado que acierta.
+func heavy_rage() -> float:
+	return arena.RAGE_HEAVY
+
+
 ## Multiplica el coste en estamina de sus golpes.
 func stamina_ratio() -> float:
 	return 1.0

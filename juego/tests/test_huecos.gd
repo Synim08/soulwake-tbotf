@@ -48,6 +48,8 @@ func _run() -> void:
 	_test_pulse_ranks()
 	_test_counter_ranks()
 	_test_berserker_ranks()
+	_test_berserker_batch()
+	_test_mace_rage()
 	_test_mace_and_spear()
 	_test_weapon_offers()
 	_test_sword_cards()
@@ -288,6 +290,125 @@ func _test_berserker_ranks() -> void:
 	arena.burning_ground[0].tick = 0.0
 	arena._step_fire(0.05)
 	_check(arena.burns.has(0), "Furia ardiente 3: quema a quien lo pisa")
+
+func _fury_hit() -> void:
+	arena.rage = arena.RAGE_MAX
+	arena._start_fury()
+	arena._advance_attack(arena.attack_impact + 0.001)
+	arena.hitstop_remaining = 0.0
+
+func _test_berserker_batch() -> void:
+	_style(false, {Upgrade.BITE: 1})
+	_foe(0, Vector2(540, 400), 900)
+	arena.combat.hp = 10
+	for hit in 3:
+		arena.rage = 60.0
+		_strike()
+	_check(arena.combat.hp == 11, "Mordisco: el tercer golpe cura 1")
+	_style(false, {Upgrade.BITE: 3})
+	_foe(0, Vector2(540, 400), 900)
+	arena.combat.hp = 10
+	for hit in 8:
+		arena.rage = 60.0
+		arena.enemies[0].position = Vector2(540, 400)
+		_strike(true)
+	_check(arena.combat.hp == 18, "Mordisco 3: el pesado cura 2 y el tope es 8 por sala")
+	_style(false, {Upgrade.OPEN_WOUND: 3})
+	var foe := _foe(0, Vector2(540, 400), 900)
+	_hit(foe, 8)
+	var hurt: int = arena.combat.hp
+	arena.rage = 0.0
+	for hit in 6:
+		foe.position = Vector2(540, 400)
+		_strike()
+	_check(arena.combat.hp == hurt + 4, "Herida abierta: recupera hasta la mitad")
+	_check(arena.rage == 6 * arena.RAGE_LIGHT + 15.0, "Herida abierta 3: 15 de ira al recuperarlo todo")
+	_hit(foe, 8)
+	hurt = arena.combat.hp
+	arena._advance_rage(4.1)
+	_strike()
+	_check(arena.combat.hp == hurt, "Herida abierta: pasado el tiempo no recupera")
+	_style(false, {Upgrade.CORNERED: 1})
+	arena.combat.hp = 5
+	arena.rage = 0.0
+	arena._gain_rage(10.0)
+	_check(arena.rage == 15.0, "Acorralado: la ira se llena un 50 % más")
+	_style(false, {Upgrade.CORNERED: 3})
+	for index in 2:
+		_foe(index, Vector2(540, 370 + index * 20), 900)
+	arena.combat.hp = 5
+	_fury_hit()
+	_check(arena.combat.hp == 9, "Acorralado 3: Espacio cura 2 por enemigo alcanzado")
+	_style(false, {Upgrade.BLOOD_BLOW: 1})
+	foe = _foe(0, Vector2(540, 400), 900)
+	_strike(true)
+	var plain: int = 900 - int(foe.hp)
+	foe.hp = 900
+	foe.position = Vector2(540, 400)
+	arena.rage = 60.0
+	_strike(true)
+	_check(900 - int(foe.hp) > plain and arena.rage == 40.0, "Golpe de sangre: gasta 20 y pega más")
+	_style(false, {Upgrade.BLOOD_BLOW: 3})
+	_foe(0, Vector2(540, 400), 1)
+	arena.rage = 60.0
+	_strike(true)
+	_check(arena.rage == 60.0, "Golpe de sangre 3: si derrota, devuelve la ira")
+	var dealt := []
+	for ranks: Dictionary in [{}, {Upgrade.AT_EDGE: 1}, {Upgrade.AT_EDGE: 2}]:
+		_style(false, ranks)
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = arena.RAGE_MAX
+		_strike()
+		dealt.append(900 - int(foe.hp))
+	_check(dealt[1] > dealt[0] and dealt[2] > dealt[1], "Al límite: más daño con la barra llena %s" % [dealt])
+	_style(false, {Upgrade.AT_EDGE: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	arena.rage = arena.RAGE_MAX
+	_strike()
+	_check(foe.position.x > 560.0, "Al límite 3: empuja")
+	_style(false, {Upgrade.AFTERMATH: 3})
+	_foe(0, Vector2(540, 400), 900)
+	arena.combat.stamina = 5.0
+	_fury_hit()
+	for step in 40:
+		arena._advance_attack(0.1)
+	_check(arena.fury.is_empty() and arena.combat.stamina == 100.0, "Resaca: recuperas la estamina")
+	arena.hitstop_remaining = 0.0
+	arena._start_attack(false)
+	_check(is_equal_approx(arena.combat.stamina, 100.0 - arena.Combat.LIGHT_COST * arena.arma.stamina_ratio() * 0.5), "Resaca 2: a mitad de coste")
+	arena.rage = 0.0
+	arena._gain_rage(10.0)
+	_check(arena.rage == 20.0, "Resaca 3: la ira se llena el doble")
+	_style(false, {Upgrade.OPEN_WOUND: 1, Upgrade.BLOODTHIRST: 1})
+	foe = _foe(0, Vector2(900, 650), 900)
+	_hit(foe, 9)
+	hurt = arena.combat.hp
+	_foe(0, Vector2(540, 400), 1)
+	_foe(1, Vector2(900, 650), 900)
+	_strike()
+	_check(arena.combat.hp == hurt + 3, "Festín: una derrota recupera todo")
+	_style(false, {Upgrade.BLOOD_BLOW: 1, Upgrade.BURNING_FURY: 1})
+	_foe(0, Vector2(540, 400), 900)
+	arena.rage = 60.0
+	_strike(true)
+	_check(arena.burns.has(0), "Sangre hirviendo: quema")
+	_style(false, {Upgrade.CORNERED: 1, Upgrade.AT_EDGE: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	arena.combat.hp = 5
+	arena.rage = 60.0
+	_strike()
+	_check(foe.position.x > 560.0, "Sin salida: desde 60 de ira")
+	var old := RunProgress.pools([], false, false, RunProgress.VERSION - 1, [], "sword", true)
+	_check(old[0].size() == 4, "Las expediciones empezadas conservan sus cuatro")
+
+func _test_mace_rage() -> void:
+	for charge: float in [0.0, 1.0]:
+		_style(false, {}, "mace")
+		_foe(0, Vector2(540, 400), 900)
+		arena.rage = 0.0
+		arena.attack_charge = charge
+		_strike(true)
+		_check(arena.rage == 20.0 + 15.0 * charge, "Pesado del mazo: ira según la carga (%s)" % arena.rage)
 
 func _test_offers() -> void:
 	campaign.layout_rng.seed = 5

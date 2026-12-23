@@ -446,3 +446,6 @@ Fecha: 13 de diciembre de 2026. Estado: vigente. Primera tanda hecha y jugada po
 - **Rangos de Contraataque y Berserker (18 de diciembre de 2026).** El usuario aprobó los rangos 2 y 3 de las diez mejoras de Contraataque y las cuatro del Berserker. Las tablas están en el diseño, en «Etapa 2». Programados el 21 de diciembre, con Contraataque y Berserker ya en huecos y rangos; los ajustes hechos al programarlos están en el [diseño](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md#etapa-2-rangos-de-contraataque-y-berserker). Falta jugarlos.
 
 **Pendiente.** Jugar el altar y la campaña, y las otras dos especializaciones. Vigilar la pareja de escarabajo y escupidor, que ya no se tapan los disparos.
+
+- **Primera tanda nueva del Berserker (22 de diciembre de 2026).** Aprobada y programada: seis mejoras (tres defensivas) y tres sinergias. Las defensivas roban vida, lo que sustituye al «ninguna cura» del 12 de diciembre; Mordisco y Acorralado tienen un tope de 8 PV por sala. [Diseño](docs/superpowers/specs/2026-12-22-berserker-tanda-1-design.md).
+- **Ira del pesado del mazo (22 de diciembre de 2026).** El usuario notó que daba poca ira para lo lento que es. Pasa de 15 a 20 sin cargar y 35 a carga completa. Las demás armas siguen en 15. A prueba.
