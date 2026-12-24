@@ -75,6 +75,13 @@ const CHAIN := "chain"
 const BOOM := "boom"
 const ROAR := "roar"
 const PRESENCE := "presence"
+const REPRISAL := "reprisal"
+const SURROUNDED := "surrounded"
+const TERROR := "terror"
+const FINAL_BLOW := "final_blow"
+const FRENZY := "frenzy"
+const OUTBURST := "outburst"
+const BERSERKER_V15 := BERSERKER_V14 + [RED_ARMOR, WAR_DRINK, CHAIN, BOOM, ROAR, PRESENCE]
 const BERSERKER_V14 := BERSERKER_V11 + [BITE, OPEN_WOUND, CORNERED, BLOOD_BLOW, AT_EDGE, AFTERMATH]
 const BERSERKER_NAMES := {
 	RELENTLESS: "Sin respiro",
@@ -93,6 +100,12 @@ const BERSERKER_NAMES := {
 	BOOM: "Estruendo",
 	ROAR: "Rugido",
 	PRESENCE: "Presencia",
+	REPRISAL: "Represalia",
+	SURROUNDED: "Rodeado",
+	TERROR: "Terror",
+	FINAL_BLOW: "Golpe final",
+	FRENZY: "Frenesí",
+	OUTBURST: "Arrebato",
 }
 const RELENTLESS_RAGE := 50.0
 const RELENTLESS_STAMINA := 5.0
@@ -199,6 +212,12 @@ const RANKS := {
 	BOOM: ["Llega más lejos.", "Además, los atrae hacia ti."],
 	ROAR: ["18 de daño.", "Además, cada alcanzado devuelve 10 de estamina."],
 	PRESENCE: ["Tardan un 40 % más.", "Además, te hacen un 25 % menos de daño."],
+	REPRISAL: ["Además, los aturde 0,5 s.", "Además, la espera baja a 3 s."],
+	SURROUNDED: ["12 % menos por enemigo, hasta 36 %.", "Además, con tres o más cerca la ira no baja."],
+	TERROR: ["1,5 s y llega más lejos.", "Además, también al bajar de la mitad la vida de un élite o jefe, a los que lo rodean."],
+	FINAL_BLOW: ["El doble de daño.", "Además, llega más lejos."],
+	FRENZY: ["Hasta dos golpes extra.", "Además, al acabar te quedas con 25 de ira."],
+	OUTBURST: ["Desde 50 de ira.", "Además, si así derrotas a alguien, recuperas la mitad de la ira gastada."],
 	BITE: ["Cura con cada segundo golpe.", "Además, un pesado que acierta cura 2."],
 	OPEN_WOUND: ["Recuperas hasta la mitad, durante 4 s.", "Además, si lo recuperas todo ganas 15 de ira."],
 	CORNERED: ["La ira se llena el doble de rápido.", "Además, ahí abajo Espacio cura 2 por enemigo alcanzado, hasta 6."],
@@ -290,6 +309,9 @@ const SYNERGIES := {
 	"Segunda piel": [RED_ARMOR, CORNERED],
 	"Dominio": [PRESENCE, AT_EDGE],
 	"Estruendo ardiente": [BOOM, BURNING_FURY],
+	"Furia sin fin": [FRENZY, BLOODTHIRST],
+	"Uno contra todos": [SURROUNDED, ROAR],
+	"Todo o nada": [OUTBURST, FINAL_BLOW],
 }
 
 ## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
@@ -350,6 +372,12 @@ static func description(id: String) -> String:
 		BOOM: return "Al lanzar Espacio, un estallido aturde a los enemigos cercanos."
 		ROAR: return "El pulso es un rugido: con 30 de ira o más, gasta 20 y hace 10 de daño."
 		PRESENCE: return "Con 50 de ira o más, los enemigos cercanos tardan un 25 % más en atacar."
+		REPRISAL: return "Con 50 de ira o más, al recibir un golpe empujas a los enemigos cercanos. Espera de 6 s."
+		SURROUNDED: return "Cada enemigo cercano te hace recibir un 8 % menos de daño, hasta un 24 %."
+		TERROR: return "Al derrotar a un enemigo, los comunes cercanos retroceden y no atacan durante 1 s."
+		FINAL_BLOW: return "El último golpe de Espacio hace un 50 % más de daño."
+		FRENZY: return "Si Espacio derrota a alguien, ganas un golpe extra."
+		OUTBURST: return "Puedes usar Espacio desde 70 de ira, con menos daño según lo que falte."
 		BITE: return "Con 50 de ira o más, cada tercer golpe que acierta te cura 1. Hasta 8 por sala."
 		OPEN_WOUND: return "Tras recibir un golpe, durante 3 s cada golpe tuyo recupera 1 de vida, hasta un tercio del daño."
 		CORNERED: return "Por debajo del 30 % de vida, la ira se llena un 50 % más rápido."

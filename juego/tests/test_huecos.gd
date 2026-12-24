@@ -51,6 +51,7 @@ func _run() -> void:
 	_test_berserker_batch()
 	_test_mace_rage()
 	_test_berserker_batch_two()
+	_test_berserker_batch_three()
 	_test_mace_and_spear()
 	_test_weapon_offers()
 	_test_sword_cards()
@@ -499,7 +500,95 @@ func _test_berserker_batch_two() -> void:
 		_hit(foe, 12)
 		lost.append(hp - arena.combat.hp)
 	_check(lost[1] < lost[0], "Presencia 3: menos daño %s" % [lost])
-	_check(RunProgress.pools([], false, false, RunProgress.VERSION - 1, [], "sword", true)[0].size() == 10, "Las empezadas conservan diez")
+	_check(RunProgress.pools([], false, false, RunProgress.BERSERKER_BATCH_TWO_VERSION - 1, [], "sword", true)[0].size() == 10, "Las empezadas conservan diez")
+
+func _test_berserker_batch_three() -> void:
+	var foe: Dictionary
+	var hp: int
+	# Represalia: empuja al siguiente cuadro y tiene espera.
+	for rank in [1, 2, 3]:
+		_style(false, {Upgrade.REPRISAL: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = 60.0
+		_hit(foe, 2)
+		arena._advance_rage(0.01)
+		_check(foe.position.x > 540.0 and (foe.phase == "stun") == (rank >= 2), "Represalia %d" % rank)
+		_check(arena.reprisal_rest == (3.0 if rank == 3 else 6.0), "Represalia %d: espera" % rank)
+	# Rodeado.
+	for rank in [1, 2]:
+		_style(false, {Upgrade.SURROUNDED: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		_foe(1, Vector2(460, 400), 900)
+		arena.rage = 0.0
+		hp = arena.combat.hp
+		_hit(foe, 25)
+		_check(hp - arena.combat.hp == (21 if rank == 1 else 19), "Rodeado %d: menos daño (%d)" % [rank, hp - arena.combat.hp])
+	_style(false, {Upgrade.SURROUNDED: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	_foe(1, Vector2(460, 400), 900)
+	arena.rage = 60.0
+	arena.rage_quiet = 0.0
+	arena._advance_rage(1.0)
+	_check(arena.rage < 60.0, "Rodeado 3 pide tres enemigos")
+	# Terror: al derrotar, los de alrededor retroceden aturdidos.
+	for rank in [1, 2]:
+		_style(false, {Upgrade.TERROR: rank})
+		_foe(0, Vector2(540, 400), 1)
+		foe = _foe(1, Vector2(600, 400), 900)
+		_strike()
+		_check(foe.phase == "stun" and foe.position.x > 600.0 and is_equal_approx(foe.time, 1.0 if rank == 1 else 1.5), "Terror %d" % rank)
+	# Golpe final.
+	for rank in [1, 2]:
+		_style(false, {Upgrade.FINAL_BLOW: rank}, "mace")
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = arena.RAGE_MAX
+		arena._start_fury()
+		_spend_swings()
+		_check(int(foe.hp) == 900 - (105 if rank == 1 else 140), "Golpe final %d (%d)" % [rank, 900 - int(foe.hp)])
+	# Frenesí.
+	for rank in [1, 3]:
+		_style(false, {Upgrade.FRENZY: rank, Upgrade.BLOODTHIRST: 1}, "mace")
+		_foe(0, Vector2(540, 400), 1)
+		arena.rage = arena.RAGE_MAX
+		arena.combat.stamina = 10.0
+		arena._start_fury()
+		arena._resolve_attack()
+		_check(arena.fury.left == 2 and arena.combat.stamina == 20.0, "Frenesí %d: golpe extra y Furia sin fin" % rank)
+		arena.rage = 0.0
+		arena.attack_resolved = true
+		_spend_swings()
+		_check(arena.fury.is_empty() and arena.rage == (25.0 if rank == 3 else 0.0), "Frenesí %d: al acabar (%d)" % [rank, arena.rage])
+	# Arrebato.
+	for rank in [1, 2, 3]:
+		_style(false, {Upgrade.OUTBURST: rank}, "mace")
+		foe = _foe(0, Vector2(540, 400), 900 if rank < 3 else 1)
+		var least := 70.0 if rank == 1 else 50.0
+		arena.rage = least - 1.0
+		_check(not arena._start_fury(), "Arrebato %d: pide %d" % [rank, least])
+		arena.rage = least
+		_check(arena._start_fury() and arena.rage == 0.0, "Arrebato %d: sale antes" % rank)
+		_spend_swings()
+		if rank < 3:
+			_check(int(foe.hp) == 900 - roundi(70.0 * least / 100.0), "Arrebato %d: daño (%d)" % [rank, 900 - int(foe.hp)])
+		else:
+			_check(arena.rage == 25.0, "Arrebato 3: recupera la mitad")
+	_style(false, {Upgrade.OUTBURST: 1, Upgrade.FINAL_BLOW: 1}, "mace")
+	foe = _foe(0, Vector2(540, 400), 900)
+	arena.rage = 70.0
+	arena._start_fury()
+	_spend_swings()
+	_check(int(foe.hp) == 900 - 105, "Todo o nada: daño completo (%d)" % (900 - int(foe.hp)))
+	# Uno contra todos.
+	_style(false, {Upgrade.ROAR: 1, Upgrade.SURROUNDED: 1})
+	foe = _foe(0, Vector2(540, 400), 900)
+	arena.rage = 40.0
+	arena._start_pulse()
+	_check(int(foe.hp) == 900 - 14, "Uno contra todos (%d)" % (900 - int(foe.hp)))
+	_check(RunProgress.pools([], false, false, RunProgress.BERSERKER_BATCH_THREE_VERSION - 1, [], "sword", true)[0].size() == 16, "Las empezadas conservan dieciséis")
+
+func _spend_swings() -> void:
+	for step in 60:
+		arena._advance_attack(0.1)
 
 func _test_offers() -> void:
 	campaign.layout_rng.seed = 5
