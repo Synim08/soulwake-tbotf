@@ -69,6 +69,13 @@ const BLOOD_BLOW := "blood_blow"
 const AT_EDGE := "at_edge"
 const AFTERMATH := "aftermath"
 const BERSERKER_V11 := [RELENTLESS, SMOLDER, BLOODTHIRST, BURNING_FURY]  # las ofertas guardadas hasta la versión 13 solo conocen estas
+const RED_ARMOR := "red_armor"
+const WAR_DRINK := "war_drink"
+const CHAIN := "chain"
+const BOOM := "boom"
+const ROAR := "roar"
+const PRESENCE := "presence"
+const BERSERKER_V14 := BERSERKER_V11 + [BITE, OPEN_WOUND, CORNERED, BLOOD_BLOW, AT_EDGE, AFTERMATH]
 const BERSERKER_NAMES := {
 	RELENTLESS: "Sin respiro",
 	SMOLDER: "Rescoldo",
@@ -80,6 +87,12 @@ const BERSERKER_NAMES := {
 	BLOOD_BLOW: "Golpe de sangre",
 	AT_EDGE: "Al límite",
 	AFTERMATH: "Resaca",
+	RED_ARMOR: "Coraza roja",
+	WAR_DRINK: "Trago de guerra",
+	CHAIN: "Cadena",
+	BOOM: "Estruendo",
+	ROAR: "Rugido",
+	PRESENCE: "Presencia",
 }
 const RELENTLESS_RAGE := 50.0
 const RELENTLESS_STAMINA := 5.0
@@ -180,6 +193,12 @@ const RANKS := {
 	SMOLDER: ["La ira no baja de 55.", "Además, no baja nada durante 3 s después de golpear."],
 	BLOODTHIRST: ["35 de ira por enemigo derrotado.", "Además, cada derrota con Espacio cura 3 PV."],
 	BURNING_FURY: ["Dos cargas de quemadura en cada quema.", "Además, deja el suelo ardiendo."],
+	RED_ARMOR: ["El escudo absorbe 8.", "Además, si aguanta los 5 s, cura 3."],
+	WAR_DRINK: ["Terminar de beber da 50 de ira.", "Además, durante 5 s cada golpe cura 1."],
+	CHAIN: ["Cada tercer golpe.", "Además, el primer golpe que recibes no rompe la cadena."],
+	BOOM: ["Llega más lejos.", "Además, los atrae hacia ti."],
+	ROAR: ["18 de daño.", "Además, cada alcanzado devuelve 10 de estamina."],
+	PRESENCE: ["Tardan un 40 % más.", "Además, te hacen un 25 % menos de daño."],
 	BITE: ["Cura con cada segundo golpe.", "Además, un pesado que acierta cura 2."],
 	OPEN_WOUND: ["Recuperas hasta la mitad, durante 4 s.", "Además, si lo recuperas todo ganas 15 de ira."],
 	CORNERED: ["La ira se llena el doble de rápido.", "Además, ahí abajo Espacio cura 2 por enemigo alcanzado, hasta 6."],
@@ -268,6 +287,9 @@ const SYNERGIES := {
 	"Festín": [OPEN_WOUND, BLOODTHIRST],
 	"Sangre hirviendo": [BLOOD_BLOW, BURNING_FURY],
 	"Sin salida": [CORNERED, AT_EDGE],
+	"Segunda piel": [RED_ARMOR, CORNERED],
+	"Dominio": [PRESENCE, AT_EDGE],
+	"Estruendo ardiente": [BOOM, BURNING_FURY],
 }
 
 ## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
@@ -322,6 +344,12 @@ static func description(id: String) -> String:
 		SMOLDER: return "La ira deja de bajar sola al llegar a %d." % int(SMOLDER_RAGE)
 		BLOODTHIRST: return "Cada enemigo que derrotas con Espacio devuelve %d de ira, hasta %d por ataque." % [int(BLOODTHIRST_RAGE), int(BLOODTHIRST_RAGE) * BLOODTHIRST_KILLS]
 		BURNING_FURY: return "Espacio prende la hierba y quema tres veces a cada enemigo: al primer golpe, a mitad del ataque y al final."
+		RED_ARMOR: return "Al acabar Espacio, un escudo absorbe 4 de daño durante 5 s."
+		WAR_DRINK: return "Terminar de beber da 30 de ira."
+		CHAIN: return "Cada cuarto golpe seguido sin recibir daño da 10 de ira extra."
+		BOOM: return "Al lanzar Espacio, un estallido aturde a los enemigos cercanos."
+		ROAR: return "El pulso es un rugido: con 30 de ira o más, gasta 20 y hace 10 de daño."
+		PRESENCE: return "Con 50 de ira o más, los enemigos cercanos tardan un 25 % más en atacar."
 		BITE: return "Con 50 de ira o más, cada tercer golpe que acierta te cura 1. Hasta 8 por sala."
 		OPEN_WOUND: return "Tras recibir un golpe, durante 3 s cada golpe tuyo recupera 1 de vida, hasta un tercio del daño."
 		CORNERED: return "Por debajo del 30 % de vida, la ira se llena un 50 % más rápido."

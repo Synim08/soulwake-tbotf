@@ -50,6 +50,7 @@ func _run() -> void:
 	_test_berserker_ranks()
 	_test_berserker_batch()
 	_test_mace_rage()
+	_test_berserker_batch_two()
 	_test_mace_and_spear()
 	_test_weapon_offers()
 	_test_sword_cards()
@@ -398,7 +399,7 @@ func _test_berserker_batch() -> void:
 	arena.rage = 60.0
 	_strike()
 	_check(foe.position.x > 560.0, "Sin salida: desde 60 de ira")
-	var old := RunProgress.pools([], false, false, RunProgress.VERSION - 1, [], "sword", true)
+	var old := RunProgress.pools([], false, false, RunProgress.BERSERKER_BATCH_VERSION - 1, [], "sword", true)
 	_check(old[0].size() == 4, "Las expediciones empezadas conservan sus cuatro")
 
 func _test_mace_rage() -> void:
@@ -409,6 +410,96 @@ func _test_mace_rage() -> void:
 		arena.attack_charge = charge
 		_strike(true)
 		_check(arena.rage == 20.0 + 15.0 * charge, "Pesado del mazo: ira según la carga (%s)" % arena.rage)
+
+func _spend_fury() -> void:
+	_fury_hit()
+	for step in 40:
+		arena._advance_attack(0.1)
+
+func _test_berserker_batch_two() -> void:
+	for rank in [1, 2]:
+		_style(false, {Upgrade.RED_ARMOR: rank})
+		_spend_fury()
+		_check(arena.combat.shield == (4 if rank == 1 else 8), "Coraza roja %d" % rank)
+	var foe := _foe(0, Vector2(540, 400), 900)
+	var hp: int = arena.combat.hp
+	_hit(foe, 6)
+	_check(arena.combat.hp == hp and arena.combat.shield == 2, "Coraza roja: absorbe el daño")
+	_style(false, {Upgrade.RED_ARMOR: 3})
+	_spend_fury()
+	arena.combat.hp = 20
+	arena._advance_rage(5.1)
+	_check(arena.combat.hp == 23 and arena.combat.shield == 0, "Coraza roja 3: si aguanta, cura 3")
+	_style(false, {Upgrade.RED_ARMOR: 1, Upgrade.CORNERED: 1})
+	arena.combat.hp = 5
+	_spend_fury()
+	_check(arena.combat.shield == 8, "Segunda piel: absorbe el doble")
+	for rank in [1, 3]:
+		_style(false, {Upgrade.WAR_DRINK: rank})
+		arena.rage = 0.0
+		arena._drink_done()
+		_check(arena.rage == (30.0 if rank == 1 else 50.0), "Trago de guerra %d: ira" % rank)
+	_foe(0, Vector2(540, 400), 900)
+	arena.combat.hp = 10
+	_strike()
+	_check(arena.combat.hp == 11, "Trago de guerra 3: cada golpe cura 1")
+	_style(false, {Upgrade.CHAIN: 1})
+	foe = _foe(0, Vector2(540, 400), 900)
+	arena.rage = 0.0
+	for hit in 4:
+		foe.position = Vector2(540, 400)
+		_strike()
+	_check(arena.rage == 4 * arena.RAGE_LIGHT + 10.0, "Cadena: el cuarto golpe da 10 más")
+	for rank in [2, 3]:
+		_style(false, {Upgrade.CHAIN: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		for hit in 2:
+			foe.position = Vector2(540, 400)
+			_strike()
+		_hit(foe, 2)
+		arena.rage = 0.0
+		foe.position = Vector2(540, 400)
+		_strike()
+		_check(arena.rage == arena.RAGE_LIGHT + (10.0 if rank == 3 else 0.0), "Cadena %d: recibir un golpe" % rank)
+	for ranks: Dictionary in [{Upgrade.BOOM: 1}, {Upgrade.BOOM: 3, Upgrade.BURNING_FURY: 1}]:
+		_style(false, ranks)
+		foe = _foe(0, Vector2(575, 400), 900)
+		arena.rage = arena.RAGE_MAX
+		arena._start_fury()
+		_check(foe.phase == "stun", "Estruendo aturde")
+		if ranks[Upgrade.BOOM] == 3:
+			_check(foe.position.x < 575.0 and arena.burns.has(0), "Estruendo 3 atrae; con Furia ardiente, quema")
+	for rank in [1, 3]:
+		_style(false, {Upgrade.ROAR: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = 40.0
+		arena.combat.stamina = 10.0
+		arena._start_pulse()
+		_check(int(foe.hp) == 900 - (10 if rank == 1 else 18) and arena.rage == 20.0, "Rugido %d: gasta ira y daña" % rank)
+		_check(arena.combat.stamina == (10.0 if rank == 1 else 20.0), "Rugido %d: estamina" % rank)
+	_style(false, {Upgrade.PRESENCE: 1})
+	foe = _foe(0, Vector2(640, 400), 900)
+	arena.rage = 60.0
+	_check(is_equal_approx(arena._presence_rate(0), 0.8), "Presencia: los avisos duran un 25 % más")
+	arena.rage = 40.0
+	_check(arena._presence_rate(0) == 1.0, "Presencia pide 50 de ira")
+	arena.rage = 60.0
+	foe.position = Vector2(700, 400)
+	_check(arena._presence_rate(0) == 1.0, "Presencia tiene alcance")
+	_style(false, {Upgrade.PRESENCE: 1, Upgrade.AT_EDGE: 1})
+	_foe(0, Vector2(700, 400), 900)
+	arena.rage = arena.RAGE_MAX
+	_check(arena._presence_rate(0) < 1.0, "Dominio: el doble de distancia")
+	var lost := []
+	for rank in [2, 3]:
+		_style(false, {Upgrade.PRESENCE: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = 60.0
+		hp = arena.combat.hp
+		_hit(foe, 12)
+		lost.append(hp - arena.combat.hp)
+	_check(lost[1] < lost[0], "Presencia 3: menos daño %s" % [lost])
+	_check(RunProgress.pools([], false, false, RunProgress.VERSION - 1, [], "sword", true)[0].size() == 10, "Las empezadas conservan diez")
 
 func _test_offers() -> void:
 	campaign.layout_rng.seed = 5

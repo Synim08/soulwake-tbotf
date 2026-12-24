@@ -449,3 +449,4 @@ Fecha: 13 de diciembre de 2026. Estado: vigente. Primera tanda hecha y jugada po
 
 - **Primera tanda nueva del Berserker (22 de diciembre de 2026).** Aprobada y programada: seis mejoras (tres defensivas) y tres sinergias. Las defensivas roban vida, lo que sustituye al «ninguna cura» del 12 de diciembre; Mordisco y Acorralado tienen un tope de 8 PV por sala. [Diseño](docs/superpowers/specs/2026-12-22-berserker-tanda-1-design.md).
 - **Ira del pesado del mazo (22 de diciembre de 2026).** El usuario notó que daba poca ira para lo lento que es. Pasa de 15 a 20 sin cargar y 35 a carga completa. Las demás armas siguen en 15. A prueba.
+- **Segunda tanda del Berserker (23 de diciembre de 2026).** Aprobada tras tres correcciones: fuera «Pagar con ira» (no gustó), «Rematar» y «Desquite» (se parecían a mejoras que ya existen). Presencia es defensiva sin curar. [Diseño](docs/superpowers/specs/2026-12-23-berserker-tanda-2-design.md).
