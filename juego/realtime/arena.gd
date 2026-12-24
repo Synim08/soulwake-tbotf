@@ -343,6 +343,9 @@ var shield_time := 0.0  # Coraza roja
 var war_time := 0.0  # Trago de guerra 3
 var chain_hits := 0
 var chain_spared := false
+var reprisal_rest := 0.0
+var reprisal_due := false  # se aplica al cuadro siguiente: el atacante aún está en su turno
+var terrified := {}  # élites y jefes que ya dieron Terror al bajar de la mitad
 var fury: Dictionary = {}  # el ataque de Espacio en curso: lo que da arma.fury(), más «left» (golpes que quedan) y «landed»
 var weapon := "sword":  # el id guardado ("sword", "mace"); al cambiarlo se crea su arma
 	set(value):
@@ -708,6 +711,9 @@ func _reset_positions() -> void:
 	war_time = 0.0
 	chain_hits = 0
 	chain_spared = false
+	reprisal_rest = 0.0
+	reprisal_due = false
+	terrified = {}
 	fury = {}
 	guarding = false
 	attack_heavy = false
@@ -2009,6 +2015,44 @@ func _presence_reaches(index: int) -> bool:
 	return player.distance_to(enemies[index].position) <= radius
 
 
+## Represalia: empuja (y con rango 2 aturde) a los comunes cercanos tras recibir un golpe.
+func _reprisal() -> void:
+	var rank := _rank(Upgrade.REPRISAL)
+	reprisal_due = false
+	reprisal_rest = 3.0 if rank >= 3 else 6.0
+	guard_wave = {"position": player, "radius": Upgrade.GUARD_WAVE_RADIUS}
+	_repel(player, Upgrade.GUARD_WAVE_RADIUS, 0.5 if rank >= 2 else 0.0)
+
+
+## Terror: alrededor de `at`, los comunes retroceden y dejan de atacar.
+func _terror(at: Vector2) -> void:
+	var rank := _rank(Upgrade.TERROR)
+	_repel(at, 110.0 if rank == 1 else 160.0, 1.0 if rank == 1 else 1.5)
+
+
+func _repel(at: Vector2, radius: float, stun: float) -> void:
+	for index: int in _near(at, radius):
+		var enemy := enemies[index]
+		if _elite_or_boss(index) or enemy.phase == "air" or _path_blocked(at, enemy.position):
+			continue
+		enemy.position = _slide(enemy.position, at.direction_to(enemy.position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
+		if stun > 0.0:
+			_stun_enemy(index, stun)
+
+
+## Rodeado: parte del daño que quitan los enemigos cercanos.
+func _surrounded_guard() -> float:
+	var rank := _rank(Upgrade.SURROUNDED)
+	if rank == 0:
+		return 0.0
+	return mini(3, _near(player, 150.0).size()) * (0.08 if rank == 1 else 0.12)
+
+
+## La ira que pide Espacio: la barra entera, o menos con Arrebato.
+func _fury_cost() -> float:
+	return [RAGE_MAX, 70.0, 50.0, 50.0][_rank(Upgrade.OUTBURST)]
+
+
 func _low_health() -> bool:
 	return combat.hp < combat.max_hp() * 0.3
 
@@ -2040,26 +2084,39 @@ func _advance_rage(delta: float) -> void:
 		if _rank(Upgrade.RED_ARMOR) >= 3:
 			_berserker_heal(3)
 		combat.shield = 0
+	reprisal_rest = maxf(0.0, reprisal_rest - delta)
+	if reprisal_due:
+		_reprisal()
+	if _rank(Upgrade.TERROR) >= 3:
+		for index in enemies.size():
+			if not terrified.has(index) and _enemy_available(index) and _elite_or_boss(index) and enemies[index].hp > 0 and enemies[index].hp * 2 <= enemies[index].spec.hp:
+				terrified[index] = true
+				_terror(enemies[index].position)
 	if pending_attack == "fury":  # Espacio espera su turno: si bajara, no saldría
 		return
 	var idle := maxf(0.0, delta - rage_quiet)
 	rage_quiet = maxf(0.0, rage_quiet - delta)
 	var lowest := minf(rage, Upgrade.SMOLDER_RAGE if _rank(Upgrade.SMOLDER) == 1 else 55.0) if _level_upgrade(Upgrade.SMOLDER) else 0.0
+	if _rank(Upgrade.SURROUNDED) >= 3 and _near(player, 150.0).size() >= 3:
+		lowest = rage
 	rage = maxf(lowest, rage - RAGE_DECAY * idle)
 
 
 ## Daño que recibe Caelan con la ira que lleva (la que ha gastado cuenta hasta acabar el ataque). Un golpe nunca baja de 1.
 func _raged_damage(damage: int) -> int:
-	var held := rage if fury.is_empty() else RAGE_MAX
+	var held: float = rage if fury.is_empty() else RAGE_MAX * fury.power
 	return mini(damage, maxi(1, roundi(damage * (1.0 - RAGE_TOUGHNESS * held / RAGE_MAX))))
 
 
 ## Espacio: gasta la barra entera en el ataque del arma.
 func _start_fury() -> bool:
-	if rage < RAGE_MAX:
+	if rage < _fury_cost():
 		return false
+	var spent := rage
 	rage = 0.0
 	fury = arma.fury()
+	fury.power = spent / RAGE_MAX  # menos de 1 solo con Arrebato
+	fury.extra = 0
 	fury.left = fury.swings
 	fury.landed = false
 	fury.cornered = _low_health()
@@ -2132,7 +2189,7 @@ func _queue_attack(action: String) -> bool:
 	# El último comando válido gana: los ataques sustituyen una poción pendiente.
 	if paused or combat.status != "active" or action not in ["light", "heavy", "pulse", "fury"]:
 		return false
-	if action == "fury" and (rage < RAGE_MAX or not fury.is_empty()):
+	if action == "fury" and (rage < _fury_cost() or not fury.is_empty()):
 		if fury.is_empty():
 			compact_hud.flash_rage()
 		return false
@@ -2577,6 +2634,7 @@ func _start_pulse() -> bool:
 	if roar > 0:
 		rage -= 20.0
 	var roared: Array[int] = []
+	var roar_hits: Array[int] = []
 	remote_pulse_origin = Vector2.INF
 	if remote:
 		remote_pulse_origin = parry_target.position
@@ -2613,14 +2671,7 @@ func _start_pulse() -> bool:
 			continue
 		reached += 1
 		if roar > 0 and enemy.hp > 0:
-			var applied := mini(int(enemy.hp), 10 if roar == 1 else 18)
-			enemy.hp -= applied
-			enemy.hit_flash = HIT_FLASH_DURATION
-			_float_damage(enemy.position, applied, Color("ff9b58"))
-			if roar >= 3:
-				combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + 10.0)
-			if enemy.hp == 0:
-				roared.append(index)
+			roar_hits.append(index)
 		if remote and _rank(Upgrade.REMOTE_PULSE) >= 3:
 			enemy.position = _slide(enemy.position, origin.direction_to(enemy.position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
 		if water:
@@ -2645,6 +2696,19 @@ func _start_pulse() -> bool:
 			enemy.time = HEAVY_STUN
 			enemy.duration = HEAVY_STUN
 			combat.message = "Salto interrumpido."
+	var roar_damage := (10 if roar == 1 else 18) + (4 * roar_hits.size() if _synergy("Uno contra todos") else 0)
+	for index: int in roar_hits:
+		var enemy := enemies[index]
+		var applied := mini(int(enemy.hp), roar_damage)
+		if applied <= 0:
+			continue
+		enemy.hp -= applied
+		enemy.hit_flash = HIT_FLASH_DURATION
+		_float_damage(enemy.position, applied, Color("ff9b58"))
+		if roar >= 3:
+			combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + 10.0)
+		if enemy.hp == 0:
+			roared.append(index)
 	_finish_element_damage(roared)
 	if reached >= 2 and _rank(Upgrade.EFFICIENT_PULSE) >= 3:
 		combat.gain_mana(cost / 2.0)
@@ -2876,6 +2940,8 @@ func _advance_attack(delta: float) -> void:
 				_fury_swing()
 				return
 			fury = {}
+			if _rank(Upgrade.FRENZY) >= 3:
+				rage = maxf(rage, 25.0)
 			var armor := _rank(Upgrade.RED_ARMOR)
 			if armor > 0:
 				combat.shield = (4 if armor == 1 else 8) * (2 if _synergy("Segunda piel") and _low_health() else 1)
@@ -2941,6 +3007,16 @@ func _resolve_attack() -> void:
 		fury.ground = true
 		burning_ground.append({"position": player, "radius": minf(reach, 100.0), "time": 3.0, "tick": BURN_TICK})
 	var damage: int = golpe.damage  # el de los ataques de ira es fijo: seis lanzas sumarían seis veces cada mejora
+	if raging:
+		var last: bool = fury.left == 1
+		var power: float = 1.0 if last and _synergy("Todo o nada") else fury.power
+		if last and _level_upgrade(Upgrade.FINAL_BLOW):
+			power *= 1.5 if _rank(Upgrade.FINAL_BLOW) == 1 else 2.0
+			if _rank(Upgrade.FINAL_BLOW) >= 3:
+				reach *= 1.3
+				if golpe.get("wave", false):
+					mace_wave.radius = reach
+		damage = roundi(damage * power)
 	if attack_riposte and not heavy_effects:
 		damage = RIPOSTE_DAMAGE
 		if attack_sidestep and _rank(Upgrade.SIDESTEP_PARRY) >= 3:
@@ -3132,6 +3208,17 @@ func _resolve_attack() -> void:
 				combat.message = "Represalia lista: tu próximo pesado se potencia."
 		if raging:
 			fury.burned = burned
+			var frenzy := _rank(Upgrade.FRENZY)
+			if frenzy > 0 and not defeated_now.is_empty():
+				var more := mini(defeated_now.size(), (1 if frenzy == 1 else 2) - int(fury.extra))
+				fury.extra += more
+				fury.left += more
+				fury.swings += more
+				if _synergy("Furia sin fin"):
+					combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + 10.0 * more)
+			if _rank(Upgrade.OUTBURST) >= 3 and fury.power < 1.0 and not defeated_now.is_empty() and not fury.has("refunded"):
+				fury.refunded = true
+				rage = minf(RAGE_MAX, rage + fury.power * RAGE_MAX / 2.0)
 			if _level_upgrade(Upgrade.BLOODTHIRST):
 				if _rank(Upgrade.BLOODTHIRST) >= 3:
 					combat.hp = mini(combat.max_hp(), combat.hp + 3 * defeated_now.size())
@@ -3233,6 +3320,9 @@ func _register_defeats(defeated_now: Array[int]) -> bool:
 	var linde_was_cleared := _edge_reward()
 	var slope_was_cleared := _slope_cleared()
 	var guardian_was_cleared := _guardian_cleared()
+	if _rank(Upgrade.TERROR) > 0:
+		for index in defeated_now:
+			_terror(enemies[index].position)
 	for index in defeated_now:
 		_drop_essences(index)
 		burns.erase(index)
@@ -4985,6 +5075,7 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		var from := enemies.find(attacker)
 		if from >= 0 and _presence_reaches(from):
 			damage = roundi(damage * 0.75)
+	damage = mini(damage, maxi(1, roundi(damage * (1.0 - _surrounded_guard()))))  # 0 sigue siendo 0
 	var result: Dictionary = combat.receive_hit(_raged_damage(damage), guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return
@@ -5012,6 +5103,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		else:
 			chain_hits = 0
 			chain_spared = false
+	if int(result.damage) > 0 and rage >= 50.0 and reprisal_rest <= 0.0 and _rank(Upgrade.REPRISAL) > 0:
+		reprisal_due = true
 	_gain_rage(RAGE_HURT)
 	if parry_time > 0.0 and int(result.damage) > 0:
 		parry_time = 0.0

@@ -8,17 +8,17 @@
 
 **Cómo probarlo.** Abre el juego desde el editor y usa uno de los carteles «Prueba · piso 1, 4 o 7» del pueblo. No guarda partida. Al terminar cada piso se apuntan el tiempo, la vida perdida y las mejoras en `user://bosque_de_prueba.txt`.
 
-**Altar del olvido.** Programado en el bosque de prueba (pisos 2, 4, 6 y 8, en la Entrada). Pasa las pruebas, pero falta jugarlo.
+**Altar del olvido.** Programado en el bosque de prueba (pisos 2, 4, 6 y 8, en la Entrada). Pasa las pruebas y está jugado (confirmado el 23 de diciembre).
 
 **Mejoras de las armas.** Once nuevas (cinco de espada, cuatro de lanza y dos de mazo) y tres cartas al azar por nivel, que pueden ser todas del arma. El usuario las dio por buenas. Detalle en D39.
 
-**Contraataque y Berserker con rangos (21 de diciembre, sin jugar).** Sus expediciones nuevas salen con huecos, rangos, cambio de cartas y altar, como las del Guardián; las ya empezadas terminan como antes. El bosque de prueba usa la especialización elegida en el Ayuntamiento. Ajustes hechos al programar, en el diseño de huecos, etapa 2.
+**Contraataque y Berserker con rangos (21 de diciembre, jugado).** Sus expediciones nuevas salen con huecos, rangos, cambio de cartas y altar, como las del Guardián; las ya empezadas terminan como antes. El bosque de prueba usa la especialización elegida en el Ayuntamiento. Ajustes hechos al programar, en el diseño de huecos, etapa 2.
 
 **A prueba.** La estamina vuelve un 50 % más rápido, la guardia rota dura 1,2 s (antes 0,62) y la réplica tras un parry hace 20 de daño. Se probaron los ligeros sin coste y se descartaron. Motivos y cómo volver atrás, en D39.
 
 **Mazo largo a dos manos (18 de diciembre, a prueba).** El primer ligero es un mazazo vertical: dura 0,75 s, el daño cae a los 0,40 s, alcanza 105 en un cono de ±37°, hace 22, no empuja y avanza 10 al caer. Ningún ligero interrumpe al enemigo, como con la espada: el mazazo aturdía 0,25 s y se quitó el 21 de diciembre, porque cortaba todos los ataques. El segundo es un barrido bajo que empuja como antes y alcanza 95. El pesado se carga con el mazo en alto. Al conectar, el mazo pausa 80 ms (100 el pesado) y sacude la pantalla 3 px (hasta 6 con la carga completa). Choque ya solo sale del barrido. Caelan tiene tres animaciones nuevas a dos manos en el atlas. Sus cuadros van numerados desde el 100: al principio repetían los números 64 a 67 y Caelan desaparecía al ir a la derecha (corregido, con una prueba que lo vigila). [Diseño](docs/superpowers/specs/2026-12-18-mazo-dos-manos-design.md). A vigilar: que el mazazo no resulte demasiado lento contra enemigos rápidos y que la sacudida no moleste.
 
-**Lo siguiente.** Jugar la [primera tanda de Berserker](docs/superpowers/specs/2026-12-22-berserker-tanda-1-design.md) y la [segunda](docs/superpowers/specs/2026-12-23-berserker-tanda-2-design.md) (fila 7). Contraataque y Berserker quedaron jugados el 22 de diciembre; el mazo, el altar, la campaña con huecos y la estamina siguen sin confirmar. Las Laderas siguen cerradas mientras se arregla el primer piso (decisión del usuario, 13 de diciembre). Sin ellas, una expedición da tres niveles para cuatro huecos, así que en la campaña no se ven los rangos ni el altar.
+**Lo siguiente.** Preparar la cuarta tanda de Berserker (van 22 de 30 propias y 9 de 12 sinergias). La [tercera](docs/superpowers/specs/2026-12-23-berserker-tanda-3-design.md) y las anteriores están jugadas.
 
 **Dónde está el código.** Reglas de huecos y pisos en [run_slots.gd](juego/realtime/run_slots.gd), textos y rangos en [run_upgrade.gd](juego/realtime/run_upgrade.gd), efectos en [arena.gd](juego/realtime/arena.gd) y pruebas en [test_huecos.gd](juego/tests/test_huecos.gd).
 

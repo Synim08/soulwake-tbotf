@@ -20,7 +20,8 @@ const SLOTS_VERSION := 12  # el Guardián pasa a huecos y rangos (run_slots.gd)
 const WEAPON_VERSION := 13  # la segunda tanda de mejoras de las armas
 const BERSERKER_BATCH_VERSION := 14  # la primera tanda nueva del Berserker
 const BERSERKER_BATCH_TWO_VERSION := 15  # la segunda tanda nueva del Berserker
-const VERSION := 15
+const BERSERKER_BATCH_THREE_VERSION := 16  # la tercera tanda nueva del Berserker
+const VERSION := 16
 const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS, Upgrade.BURNING_FURY]
 const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL, Upgrade.TIDE_PARRY]
 
@@ -81,6 +82,8 @@ static func pools(choices: Array, counter_style: bool, guardian_style: bool, ver
 		own = Upgrade.BERSERKER_NAMES.keys()
 		if version < BERSERKER_BATCH_TWO_VERSION:
 			own = (Upgrade.BERSERKER_V14 if version >= BERSERKER_BATCH_VERSION else Upgrade.BERSERKER_V11).duplicate()
+		elif version < BERSERKER_BATCH_THREE_VERSION:
+			own = Upgrade.BERSERKER_V15.duplicate()
 	var generic: Array = Upgrade.LEVEL_NAMES.keys()
 	var fire := addons.has("fire") or choices.any(func(id: String) -> bool: return FIRE_SOURCES.has(id))
 	var water := addons.has("water") or choices.any(func(id: String) -> bool: return WATER_SOURCES.has(id))

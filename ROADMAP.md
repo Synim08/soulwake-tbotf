@@ -63,13 +63,13 @@ Es lo que toca ahora. **No se empieza otra clase hasta que el Guerrero esté com
 | Orden | Qué | Estado |
 |---|---|---|
 | 1 | **Huecos, rangos y cambio de cartas**, solo con el Guardián y en el bosque de prueba. | Hecho y jugado (13 de diciembre) |
-| 2 | **Altar del olvido.** Borra una mejora y deja elegir otra con un rango menos. | Hecho en el bosque de prueba (13 de diciembre). Falta jugarlo. |
-| 3 | **Llevarlo a la campaña**, con su guardado. | Hecho (13 de diciembre). Falta jugarlo. |
+| 2 | **Altar del olvido.** Borra una mejora y deja elegir otra con un rango menos. | Hecho en el bosque de prueba (13 de diciembre) y jugado |
+| 3 | **Llevarlo a la campaña**, con su guardado. | Hecho (13 de diciembre) y jugado |
 | 4 | **Once mejoras nuevas de las armas** y cartas al azar entre especialización, arma y generales. | Hecho y aprobado por el usuario (13 de diciembre) |
-| 5 | **Ritmo de la estamina.** Vuelve un 50 % más rápido y la guardia rota dura 1,2 s (antes 0,62). Los ligeros sin coste se probaron y se descartaron (D39). | Estamina a prueba desde el 13 de diciembre; guardia rota jugada y aprobada (18 de diciembre) |
-| 5b | **Mazo largo a dos manos**, como se pensó desde el principio. Va antes que la fila 6 para probar los rangos de «Mazo y parada» con el mazo definitivo. Enfoque elegido: mazazo vertical, barrido bajo y pesado desde arriba ([diseño](docs/superpowers/specs/2026-12-18-mazo-dos-manos-design.md)). | Hecho (18 de diciembre). Falta jugarlo. |
+| 5 | **Ritmo de la estamina.** Vuelve un 50 % más rápido y la guardia rota dura 1,2 s (antes 0,62). Los ligeros sin coste se probaron y se descartaron (D39). | Estamina jugada y confirmada (23 de diciembre); guardia rota jugada y aprobada (18 de diciembre) |
+| 5b | **Mazo largo a dos manos**, como se pensó desde el principio. Va antes que la fila 6 para probar los rangos de «Mazo y parada» con el mazo definitivo. Enfoque elegido: mazazo vertical, barrido bajo y pesado desde arriba ([diseño](docs/superpowers/specs/2026-12-18-mazo-dos-manos-design.md)). | Hecho (18 de diciembre) y jugado |
 | 6 | **Contraataque y Berserker** pasan al sistema, con sus rangos. Se pulen las mecánicas flojas de las tres especializaciones con cada arma. | Hecho y jugado (22 de diciembre): sin nada raro que pulir por ahora |
-| 7 | **Mejoras y sinergias nuevas por tandas**, hasta 30 propias y 12 sinergias por especialización. Incluye las que se apartaron. | En curso: dos tandas de Berserker programadas (16 de 30 propias, 23 de diciembre). Falta jugarlas |
+| 7 | **Mejoras y sinergias nuevas por tandas**, hasta 30 propias y 12 sinergias por especialización. Incluye las que se apartaron. | En curso: tres tandas de Berserker programadas (22 de 30 propias y 9 de 12 sinergias, 23 de diciembre); las tres jugadas |
 
 [Diseño completo](docs/superpowers/specs/2026-12-13-mejoras-huecos-rangos-design.md).
 
@@ -275,7 +275,7 @@ Aceptación: lista de comprobaciones con evidencia, limitaciones registradas y p
 
 ## Siguiente paso concreto
 
-Vigente desde el 13 de diciembre de 2026: [terminar el Guerrero](#terminar-el-guerrero--acuerdos-del-13-de-diciembre-de-2026). Lo siguiente es **jugar las dos tandas nuevas de Berserker** (fila 7). Quedan sin confirmar como jugados el mazo a dos manos, el altar, la campaña con huecos y el nuevo ritmo de la estamina. Lo que sigue es anterior.
+Vigente desde el 13 de diciembre de 2026: [terminar el Guerrero](#terminar-el-guerrero--acuerdos-del-13-de-diciembre-de-2026). Lo siguiente es **la cuarta tanda de Berserker** (fila 7). El 23 de diciembre el usuario confirmó como probados el mazo a dos manos, el altar, la campaña con huecos, el ritmo de la estamina y las dos tandas. Lo que sigue es anterior.
 
 Jugar expediciones nuevas con las semillas 1 y 0 para comparar el Paso abierto y el estrecho. Comprobar si el tronco permite aislar un escupidor, si flanquear y parrear ofrecen entradas distintas y cómo se siente la detección a mayor distancia. Registrar el tiempo hasta la primera baja y la causa del daño recibido. A partir del resultado, decidir si conviene ensayar otra disposición y medir las rutas directas y opcionales de los dos pisos. [Guía para retomar la demo](CONTINUIDAD.md).
 
