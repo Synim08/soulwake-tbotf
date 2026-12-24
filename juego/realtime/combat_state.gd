@@ -40,6 +40,7 @@ var charge: int = 0
 var defeated: Array[int] = []
 var status: String = "active"
 var guard_break: float = 0.0
+var shield := 0  # Coraza roja: absorbe daño; lo pone y lo quita la arena
 var invulnerable: float = 0.0
 var drink_time: float = 0.0
 var message: String = ""
@@ -122,6 +123,9 @@ func receive_hit(damage: int, block_cost: float, blocking: bool, full: bool = fa
 			broken = true
 			guard_break = GUARD_BREAK_TIME
 
+	var absorbed := mini(shield, incoming)
+	shield -= absorbed
+	incoming -= absorbed
 	var applied := mini(hp, incoming)
 	hp -= applied
 	if not blocked:
@@ -149,6 +153,8 @@ func receive_hit(damage: int, block_cost: float, blocking: bool, full: bool = fa
 			message = "Represalia lista: tu próximo pesado se potencia."
 	elif interrupted:
 		message = "Poción interrumpida."
+	elif absorbed > 0 and applied == 0:
+		message = "La coraza aguanta."
 	else:
 		message = "Recibes %d de daño." % applied
 	return {"damage": applied, "blocked": blocked, "broken": broken, "ignored": false, "saved": saved}

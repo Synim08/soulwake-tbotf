@@ -339,6 +339,10 @@ var bite_hits := 0
 var wound := 0  # vida del último golpe que aún se puede recuperar
 var wound_time := 0.0
 var aftermath_time := 0.0
+var shield_time := 0.0  # Coraza roja
+var war_time := 0.0  # Trago de guerra 3
+var chain_hits := 0
+var chain_spared := false
 var fury: Dictionary = {}  # el ataque de Espacio en curso: lo que da arma.fury(), más «left» (golpes que quedan) y «landed»
 var weapon := "sword":  # el id guardado ("sword", "mace"); al cambiarlo se crea su arma
 	set(value):
@@ -699,6 +703,11 @@ func _reset_positions() -> void:
 	bite_hits = 0
 	wound = 0
 	aftermath_time = 0.0
+	shield_time = 0.0
+	combat.shield = 0
+	war_time = 0.0
+	chain_hits = 0
+	chain_spared = false
 	fury = {}
 	guarding = false
 	attack_heavy = false
@@ -1960,6 +1969,46 @@ func _gain_rage(amount: float) -> void:
 		rage_quiet = RAGE_DELAY
 
 
+func _drink_done() -> void:
+	var rank := _rank(Upgrade.WAR_DRINK)
+	if rank > 0:
+		_gain_rage(30.0 if rank == 1 else 50.0)
+		if rank >= 3:
+			war_time = 5.0
+
+
+## Estruendo: al lanzar Espacio, aturde (y con rango 3 atrae) a los comunes cercanos.
+func _boom() -> void:
+	var rank := _rank(Upgrade.BOOM)
+	if rank == 0:
+		return
+	var radius := 90.0 if rank == 1 else 130.0
+	guard_wave = {"position": player, "radius": radius}
+	for index: int in _near(player, radius):
+		var enemy := enemies[index]
+		if _elite_or_boss(index) or enemy.phase == "air" or _path_blocked(player, enemy.position):
+			continue
+		_stun_enemy(index, 0.6)
+		if rank >= 3:
+			enemy.position = _slide(enemy.position, (player - enemy.position) * 0.4, ENEMY_RADIUS)
+		if _synergy("Estruendo ardiente"):
+			_apply_burn(index)
+
+
+## Presencia: a qué ritmo corre el aviso de ataque de un enemigo (1 = normal).
+func _presence_rate(index: int) -> float:
+	if not _presence_reaches(index):
+		return 1.0
+	return 1.0 / (1.25 if _rank(Upgrade.PRESENCE) == 1 else 1.4)
+
+
+func _presence_reaches(index: int) -> bool:
+	if _rank(Upgrade.PRESENCE) == 0 or rage < 50.0 or _elite_or_boss(index):
+		return false
+	var radius := 300.0 if _synergy("Dominio") and rage >= RAGE_MAX else 150.0
+	return player.distance_to(enemies[index].position) <= radius
+
+
 func _low_health() -> bool:
 	return combat.hp < combat.max_hp() * 0.3
 
@@ -1985,6 +2034,12 @@ func _advance_rage(delta: float) -> void:
 	if wound_time == 0.0:
 		wound = 0
 	aftermath_time = maxf(0.0, aftermath_time - delta)
+	war_time = maxf(0.0, war_time - delta)
+	shield_time = maxf(0.0, shield_time - delta)
+	if shield_time == 0.0 and combat.shield > 0:
+		if _rank(Upgrade.RED_ARMOR) >= 3:
+			_berserker_heal(3)
+		combat.shield = 0
 	if pending_attack == "fury":  # Espacio espera su turno: si bajara, no saldría
 		return
 	var idle := maxf(0.0, delta - rage_quiet)
@@ -2009,6 +2064,7 @@ func _start_fury() -> bool:
 	fury.landed = false
 	fury.cornered = _low_health()
 	fury.reached = []
+	_boom()
 	combat.message = fury.name
 	_fury_swing()
 	return true
@@ -2181,6 +2237,7 @@ func _physics_process(delta: float) -> void:
 	combat.tick(delta, guarding, attack_time > 0.0 or pulse_time > 0.0 or arma.busy(), exploration and _exit_open(), stamina_multiplier)
 	if was_drinking and not combat.is_drinking():
 		_save() # Guarda el gasto y la curación juntos tras terminar de beber.
+		_drink_done()
 	_potion_step(delta)
 	_buffered_attack_step(delta)
 	var pace := PLAYER_SPEED
@@ -2516,11 +2573,17 @@ func _start_pulse() -> bool:
 		return false
 	pulse_time = PULSE_DURATION
 	pulse_direction = aim
+	var roar := _rank(Upgrade.ROAR) if rage >= 30.0 else 0
+	if roar > 0:
+		rage -= 20.0
+	var roared: Array[int] = []
 	remote_pulse_origin = Vector2.INF
 	if remote:
 		remote_pulse_origin = parry_target.position
 	parry_followup = 0.0
 	combat.message = "Pulso"
+	if _level_upgrade(Upgrade.ROAR):
+		shake(3.0, 0.2)
 	var origin := _pulse_origin()
 	var water := _level_upgrade(Upgrade.WATER_PULSE)
 	var embers := _level_upgrade(Upgrade.EMBER_PULSE)
@@ -2549,6 +2612,15 @@ func _start_pulse() -> bool:
 			combat.message = "Las placas bloquean el pulso."
 			continue
 		reached += 1
+		if roar > 0 and enemy.hp > 0:
+			var applied := mini(int(enemy.hp), 10 if roar == 1 else 18)
+			enemy.hp -= applied
+			enemy.hit_flash = HIT_FLASH_DURATION
+			_float_damage(enemy.position, applied, Color("ff9b58"))
+			if roar >= 3:
+				combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + 10.0)
+			if enemy.hp == 0:
+				roared.append(index)
 		if remote and _rank(Upgrade.REMOTE_PULSE) >= 3:
 			enemy.position = _slide(enemy.position, origin.direction_to(enemy.position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
 		if water:
@@ -2573,6 +2645,7 @@ func _start_pulse() -> bool:
 			enemy.time = HEAVY_STUN
 			enemy.duration = HEAVY_STUN
 			combat.message = "Salto interrumpido."
+	_finish_element_damage(roared)
 	if reached >= 2 and _rank(Upgrade.EFFICIENT_PULSE) >= 3:
 		combat.gain_mana(cost / 2.0)
 	if _upgrade_is_charged(Upgrade.SAP_ECHO):
@@ -2803,6 +2876,10 @@ func _advance_attack(delta: float) -> void:
 				_fury_swing()
 				return
 			fury = {}
+			var armor := _rank(Upgrade.RED_ARMOR)
+			if armor > 0:
+				combat.shield = (4 if armor == 1 else 8) * (2 if _synergy("Segunda piel") and _low_health() else 1)
+				shield_time = 5.0
 			if _level_upgrade(Upgrade.AFTERMATH):
 				combat.stamina = Combat.STAMINA_MAX
 				if _rank(Upgrade.AFTERMATH) >= 2:
@@ -3074,12 +3151,19 @@ func _resolve_attack() -> void:
 					if bite_hits % (3 if bite == 1 else 2) == 0:
 						_berserker_heal(1)
 			_recover_wound(1)
+			var chain := _rank(Upgrade.CHAIN)
+			if chain > 0:
+				chain_hits += 1
+				if chain_hits % (4 if chain == 1 else 3) == 0:
+					_gain_rage(10.0)
 			if blood:
 				rage -= 0.0 if _rank(Upgrade.BLOOD_BLOW) >= 3 and not defeated_now.is_empty() else 20.0
 			else:
 				_gain_rage(arma.heavy_rage() if attack_heavy else RAGE_LIGHT)
 		if raging:
 			_recover_wound(1)
+		if war_time > 0.0:
+			_berserker_heal(1)
 		if not defeated_now.is_empty() and _synergy("Festín"):
 			_recover_wound(wound)
 		if berserker_style and _rank(Upgrade.SMOLDER) >= 3:
@@ -3775,6 +3859,8 @@ func _step_enemies(frame_delta: float, player_step: Vector2 = Vector2.ZERO) -> v
 		if not _enemy_available(index) or combat.status != "active":
 			continue
 		var delta := frame_delta * _enemy_time_rate(index)
+		if String(enemies[index].phase).ends_with("tell"):
+			delta *= _presence_rate(index)
 		if delta <= 0.0:
 			continue
 		var enemy := enemies[index]
@@ -4895,6 +4981,10 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		held = blocking and rock_rest <= 0.0 and _rank(Upgrade.ROCK_STAMINA) >= 3 and combat.stamina <= guard_cost * Combat.BLOCK_STAMINA_RATIO
 		if held:
 			guard_cost = maxf(0.0, combat.stamina - 1.0) / Combat.BLOCK_STAMINA_RATIO
+	if _rank(Upgrade.PRESENCE) >= 3 and not projectile and not attacker.is_empty():
+		var from := enemies.find(attacker)
+		if from >= 0 and _presence_reaches(from):
+			damage = roundi(damage * 0.75)
 	var result: Dictionary = combat.receive_hit(_raged_damage(damage), guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
 		return
@@ -4916,6 +5006,12 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		var rank := _rank(Upgrade.OPEN_WOUND)
 		wound = maxi(1, int(result.damage) / (3 if rank == 1 else 2))
 		wound_time = 3.0 if rank == 1 else 4.0
+	if int(result.damage) > 0:
+		if _rank(Upgrade.CHAIN) >= 3 and not chain_spared:
+			chain_spared = true
+		else:
+			chain_hits = 0
+			chain_spared = false
 	_gain_rage(RAGE_HURT)
 	if parry_time > 0.0 and int(result.damage) > 0:
 		parry_time = 0.0

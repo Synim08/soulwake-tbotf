@@ -1312,7 +1312,60 @@ var terrones: Array[Dictionary] = []  # trozos de cartulina-tierra que empuja el
 var fichas: Array[MeshInstance3D] = []
 
 
+var rugido: Array[MeshInstance3D] = []  # Rugido: el pulso sale como arcos de sonido, no como grietas
+
+
+## Devuelve true si el pulso de este momento es un rugido y ya lo ha pintado.
+func _rugido() -> bool:
+	if rugido.is_empty():
+		var arco := SurfaceTool.new()
+		arco.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		for k in 25:
+			var angulo := lerpf(-PI / 3.0, PI / 3.0, k / 24.0)
+			var punta := Vector3(cos(angulo), 0.0, sin(angulo))
+			arco.add_vertex(punta * (1.0 - 0.14 * cos(angulo * 1.5)))
+			arco.add_vertex(punta)
+		var malla := arco.commit()
+		for n in 3:
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			var pieza := MeshInstance3D.new()
+			pieza.mesh = malla
+			pieza.material_override = m
+			pieza.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pieza.visible = false
+			add_child(pieza)
+			rugido.append(pieza)
+	if arena.pulse_time > pulso_previo + 0.001:
+		rugiendo = arena._level_upgrade(arena.Upgrade.ROAR)
+		if rugiendo:
+			ola_t = 0.0
+			ola_origen = arena._pulse_origin()
+			ola_rumbo = Vector2(arena.pulse_direction).normalized()
+	if rugiendo:
+		ola_t += get_process_delta_time()
+		pulso_previo = arena.pulse_time
+	for n in rugido.size():
+		var t := (ola_t - n * 0.09) / 0.4
+		rugido[n].visible = rugiendo and t > 0.0 and t < 1.0
+		if rugido[n].visible:
+			rugido[n].position = a_3d(ola_origen, _suelo_en(ola_origen) + 1.0)
+			rugido[n].rotation.y = -ola_rumbo.angle()
+			rugido[n].scale = Vector3.ONE * lerpf(20.0, arena.PULSE_REACH, t) * K
+			(rugido[n].material_override as StandardMaterial3D).albedo_color = Color(Color("#ff7a3d") if n != 1 else Color("#d9cbb0"), 1.0 - t * t)
+	return rugiendo
+
+
+var rugiendo := false
+
+
 func _ola() -> void:
+	if _rugido() and arena.mace_wave.is_empty():
+		if is_instance_valid(ola):
+			ola.visible = false
+		return
 	if not is_instance_valid(ola):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://realtime/grietas_tierra.gdshader")
