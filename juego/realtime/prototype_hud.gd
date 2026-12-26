@@ -184,6 +184,16 @@ func _build_overlay() -> void:
 		var choice := _choice_button(card, id, choices[id], Upgrade.description(id), 0)
 		choice.pressed.connect(upgrade_chosen.emit.bind(id))
 		_upgrade_cards[id] = card
+		var popup := _panel(card, "Synergy", Rect2(530, 138, 230, 108))  # al lado del panel, a la altura de su carta
+		var text := _label(popup, "", Rect2(14, 8, 202, 92), 13, Color("edca89"))
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.clip_text = false
+		text.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		popup.visible = false
+		choice.mouse_entered.connect(_show_popup.bind(card))
+		choice.focus_entered.connect(_show_popup.bind(card))
+		choice.mouse_exited.connect(popup.hide)
+		choice.focus_exited.connect(popup.hide)
 	_resonant_hint = _upgrade_cards[Upgrade.RESONANT_GUARD].get_child(1)
 	_reroll = _button(_upgrade_choices, "Reroll", "", Rect2(128, 488, 264, 40))
 	_reroll.pressed.connect(reroll_requested.emit)
@@ -216,6 +226,7 @@ func _choice_button(parent: Control, id: String, title: String, hint: String, in
 	var choice := _button(parent, id, title, Rect2(58, top, 404, 46))
 	var description := _label(parent, hint, Rect2(20, top + 49, 480, 62), 15, MUTED)  # caben tres líneas
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_constant_override("line_spacing", -3)  # sin esto la tercera línea no cabe
 	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	description.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	return choice
@@ -446,6 +457,7 @@ func _refresh_overlay() -> void:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused == null or not options.is_ancestor_of(focused):
 			first.grab_focus()
+			_hide_popups()  # el foco que se pone solo al abrir no es posarse
 		return
 	Encuadre.anclar(_modal, MODAL)
 	_resume.visible = not finished
@@ -502,7 +514,32 @@ func _show_cards(offer: Array) -> void:
 		var slot := offer.find(id)
 		card.visible = slot >= 0
 		card.position.y = 112.0 * maxi(slot, 0)
-		card.get_child(1).add_theme_font_size_override("font_size", 15)
+		_fit(card.get_child(1))
+		card.get_child(2).hide()
+		card.get_child(2).get_child(0).text = ""
+
+## Achica la letra hasta que el texto de la carta entre entero.
+func _fit(text: Label) -> void:
+	for size in range(15, 9, -1):
+		text.add_theme_font_size_override("font_size", size)
+		if text.get_visible_line_count() >= text.get_line_count():
+			return
+
+func _hide_popups() -> void:
+	for card: Control in _upgrade_cards.values():
+		card.get_child(2).hide()
+
+## El recuadro de sinergia solo sale al posarse en su mejora, y nunca dos a la vez.
+func _show_popup(card: Control) -> void:
+	_hide_popups()
+	var popup: Control = card.get_child(2)
+	var text: Label = popup.get_child(0)
+	if text.text.is_empty():
+		return
+	popup.show()
+	text.size.y = text.get_minimum_size().y
+	popup.size.y = text.size.y + 20.0
+	popup.position.y = minf(138.0, 560.0 - popup.size.y - card.position.y)  # con varias sinergias sube para no salirse
 
 func _forget_warning(oblivion: Dictionary) -> String:
 	var note := "Olvidas %s." % Upgrade.display_name(oblivion.forget)
@@ -514,28 +551,30 @@ func _forget_warning(oblivion: Dictionary) -> String:
 
 ## Una carta nueva puede llegar ya a rango 2: cuenta entonces lo de los dos rangos.
 func _label_swap(oblivion: Dictionary, progress: Dictionary) -> void:
-	var kept: Array = progress.choices.filter(func(id: String) -> bool: return id != oblivion.forget)
+	var kept: Array = progress.get("combo", progress.choices).filter(func(id: String) -> bool: return id != oblivion.forget)
 	for id: String in oblivion.offer:
 		_label_card(id, oblivion.rank, kept)
 		if oblivion.rank > 1:
 			var text: Label = _upgrade_cards[id].get_child(1)
 			text.text = text.text.replace(Upgrade.RANKS[id][0], Upgrade.description(id) + " " + Upgrade.RANKS[id][0])
-			text.add_theme_font_size_override("font_size", 13)
+			_fit(text)
 
 ## Cada carta dice su rango, qué gana y si completa una sinergia.
 func _label_ranks(offer: Array, progress: Dictionary) -> void:
 	for id: String in offer:
-		_label_card(id, int(progress.ranks.get(id, 0)) + 1, progress.choices)
+		_label_card(id, int(progress.ranks.get(id, 0)) + 1, progress.get("combo", progress.choices))
 	_reroll.text = "Cambiar cartas (%d)" % progress.rerolls
 	_reroll.disabled = int(progress.rerolls) <= 0
 
 func _label_card(id: String, rank: int, held: Array) -> void:
 	var card: Control = _upgrade_cards[id]
-	var synergy := Upgrade.synergy_completed(held + [id], id) if not held.has(id) else ""
+	card.get_child(2).get_child(0).text = "" if held.has(id) else Upgrade.synergy_popup(held, id)
+	card.get_child(2).hide()
+	if (card.get_child(0) as Button).is_hovered():  # cartas cambiadas con el ratón quieto encima
+		_show_popup(card)
 	card.get_child(0).text = Upgrade.display_name(id) + ("" if rank == 1 else " · rango %d" % rank)
 	card.get_child(1).text = Upgrade.description(id) if rank == 1 else Upgrade.RANKS[id][rank - 2]
-	if not synergy.is_empty():
-		card.get_child(1).text += " Sinergia: %s." % synergy
+	_fit(card.get_child(1))
 
 func _on_restart() -> void:
 	if _status in ["won", "lost"] or _confirm_restart:
