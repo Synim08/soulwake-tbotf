@@ -52,6 +52,8 @@ func _run() -> void:
 	_test_mace_rage()
 	_test_berserker_batch_two()
 	_test_berserker_batch_three()
+	_test_berserker_batch_four()
+	_test_synergy_popups()
 	_test_mace_and_spear()
 	_test_weapon_offers()
 	_test_sword_cards()
@@ -585,6 +587,179 @@ func _test_berserker_batch_three() -> void:
 	arena._start_pulse()
 	_check(int(foe.hp) == 900 - 14, "Uno contra todos (%d)" % (900 - int(foe.hp)))
 	_check(RunProgress.pools([], false, false, RunProgress.BERSERKER_BATCH_THREE_VERSION - 1, [], "sword", true)[0].size() == 16, "Las empezadas conservan dieciséis")
+
+## Texto del popup al ofrecer `id` llevando `held`, ya posado en la carta.
+func _popup_of(id: String, held: Array) -> String:
+	arena.hud._label_card(id, 1, held)
+	var card: Control = arena.hud._upgrade_cards[id]
+	card.get_child(0).mouse_entered.emit()
+	return card.get_child(2).get_child(0).text if card.get_child(2).visible else ""
+
+## Todas las sinergias, en las dos direcciones, y las que pone el arma.
+func _test_synergy_popups() -> void:
+	_style(false, {})
+	for nombre: String in Upgrade.SYNERGIES:
+		var par: Array = Upgrade.SYNERGIES[nombre]
+		for lado in 2:
+			_check(_popup_of(par[lado], [par[1 - lado]]).contains(nombre), "Popup %s al ofrecer %s" % [nombre, par[lado]])
+	for reaccion: Array in Upgrade.REACTIONS:
+		for lado in 2:
+			for id: String in reaccion[1 + lado]:
+				for other: String in reaccion[2 - lado]:
+					if not id.begins_with(Upgrade.ARMA):
+						var text := _popup_of(id, [other])
+						_check(text.contains("◆ %s (con %s)" % [reaccion[0], Upgrade.display_name(other)]) and text.contains(reaccion[3]), "Popup %s: %s con %s" % [reaccion[0], id, other])
+	# Ningún texto de carta se corta.
+	var cut := []
+	for id: String in arena.hud._upgrade_cards:
+		var text: Label = arena.hud._upgrade_cards[id].get_child(1)
+		var look := func(where: String) -> void:
+			if text.get_visible_line_count() < text.get_line_count():
+				cut.append("%s %s" % [id, where])
+		arena.hud._show_cards([id])
+		look.call("oferta")
+		for rank in range(1, 2 + Upgrade.RANKS.get(id, []).size()):
+			arena.hud._label_card(id, rank, [])
+			look.call("rango %d" % rank)
+			if rank > 1:  # en el altar lleva además la descripción
+				arena.hud._label_swap({"forget": "", "offer": [id], "rank": rank}, {"choices": []})
+				look.call("altar %d" % rank)
+	_check(cut.is_empty(), "Textos de carta cortados %s" % [cut])
+	# El Viento de la espada cuenta como Corte de vendaval.
+	var wind := Upgrade.ARMA + "wind"
+	_check(_popup_of(Upgrade.GUARD_WAVE, [wind]).contains("Onda de vendaval (con el Viento del arma)"), "Popup con el Viento del arma")
+	_check(Upgrade.synergy_completed([Upgrade.GUARD_WAVE, wind], Upgrade.GUARD_WAVE) == "Onda de vendaval", "Aviso al conseguirla con el Viento")
+	_check(Upgrade.synergies_with([Upgrade.GUARD_WAVE, wind], Upgrade.GUARD_WAVE) == ["Onda de vendaval"], "El altar avisa de la del Viento")
+	arena.weapon_addons = ["fire", "wind"]
+	_check(arena._combo_held().has(Upgrade.ARMA + "fire") and arena._combo_held().has(wind), "El arma cuenta para combinar")
+	arena._sync()
+	_check(arena.hud._state.run_progress.combo.has(wind), "El HUD recibe lo que pone el arma")
+	arena.weapon_addons = []
+	# Ensañamiento: el aturdimiento de Estruendo dura el doble.
+	var times := []
+	for ranks: Dictionary in [{Upgrade.BOOM: 1}, {Upgrade.BOOM: 1, Upgrade.NO_MERCY: 1}]:
+		_style(false, ranks)
+		var foe := _foe(0, Vector2(575, 400), 900)
+		arena.rage = arena.RAGE_MAX
+		arena._start_fury()
+		times.append(float(foe.time))
+	_check(times[1] == times[0] * 2.0, "Ensañamiento %s" % [times])
+
+func _test_berserker_batch_four() -> void:
+	var foe: Dictionary
+	var hp: int
+	# Quiebro: sin ira para Espacio, salta.
+	for rank in [1, 2]:
+		_style(false, {Upgrade.DODGE: rank})
+		arena.rage = 0.0
+		_check(arena._queue_attack("fury") and arena.dodge_time > 0.0 and arena.combat.invulnerable > 0.0, "Quiebro %d: salta" % rank)
+		_check(arena.combat.stamina == (70.0 if rank == 1 else 80.0), "Quiebro %d: estamina" % rank)
+	_style(false, {Upgrade.DODGE: 3})
+	foe = _foe(0, Vector2(520, 400), 900)
+	arena.rage = 0.0
+	arena._queue_attack("fury")
+	arena._advance_rage(0.05)
+	_check(foe.position.x > 520.0, "Quiebro 3 aparta")
+	# Quebrantar.
+	for rank in [1, 2]:
+		_style(false, {Upgrade.SUNDER: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		_strike(true)
+		arena.rage = 0.0
+		hp = arena.combat.hp
+		_hit(foe, 20)
+		_check(hp - arena.combat.hp == (15 if rank == 1 else 12), "Quebrantar %d (%d)" % [rank, hp - arena.combat.hp])
+	# Desbordamiento, con y sin elementos.
+	for ranks: Dictionary in [{Upgrade.OVERFLOW: 1}, {Upgrade.OVERFLOW: 2, Upgrade.BURNING_FURY: 1, Upgrade.WATER_PULSE: 1}]:
+		_style(false, ranks)
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = 99.0
+		arena._gain_rage(5.0)
+		arena._advance_rage(1.0)
+		var elements: bool = ranks.has(Upgrade.BURNING_FURY)
+		_check(int(foe.hp) == 900 - (18 if elements else 10), "Desbordamiento: daño (%d)" % (900 - int(foe.hp)))
+		_check(arena.burns.has(0) == elements and arena.wet_enemies.has(0) == elements, "Desbordamiento: elementos")
+		arena.rage = 99.0
+		hp = foe.hp
+		arena._gain_rage(5.0)
+		arena._advance_rage(1.0)
+		_check(int(foe.hp) == hp, "Desbordamiento: espera")
+	_style(false, {Upgrade.OVERFLOW: 1, Upgrade.WAR_DRINK: 1})
+	foe = _foe(0, Vector2(540, 400), 900)
+	arena.rage = 0.0
+	arena._drink_done()
+	arena._advance_rage(1.0)
+	_check(int(foe.hp) == 890, "Trago explosivo")
+	# Temeridad y sus golpes.
+	for rank in [1, 3]:
+		_style(false, {Upgrade.RECKLESS: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = 0.0
+		_strike()
+		var dealt := 900 - int(foe.hp)
+		_style(false, {})
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = 0.0
+		_strike()
+		_check(dealt > 900 - int(foe.hp), "Temeridad %d: más daño" % rank)
+		_style(false, {Upgrade.RECKLESS: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.rage = 0.0
+		hp = arena.combat.hp
+		_hit(foe, 20)
+		_check(hp - arena.combat.hp == 23, "Temeridad %d: recibe más (%d)" % [rank, hp - arena.combat.hp])
+	_foe(0, Vector2(540, 400), 1)
+	_strike()
+	_check(arena.reckless_calm == 4.0, "Temeridad 3: calma al derrotar")
+	# Sin piedad y Cara a cara.
+	for id: String in [Upgrade.NO_MERCY, Upgrade.FACE_OFF]:
+		var dealt_by := []
+		for ranks: Dictionary in [{}, {id: 1}]:
+			_style(false, ranks)
+			foe = _foe(0, Vector2(540, 400), 900)
+			foe.phase = "stun"
+			arena.rage = 0.0
+			_strike(true)
+			dealt_by.append(900 - int(foe.hp))
+		_check(dealt_by[1] > dealt_by[0], "%s %s" % [id, dealt_by])
+	# Botín de guerra.
+	_style(false, {Upgrade.WAR_SPOILS: 1, Upgrade.BITE: 1})
+	_foe(0, Vector2(540, 400), 1)
+	_strike()
+	_check(arena.war_embers.size() == 1, "Botín: deja un ascua")
+	arena.rage = 0.0
+	arena.combat.hp = 10
+	arena.player = arena.war_embers[0].position
+	arena._advance_rage(0.01)
+	_check(arena.rage == 15.0 and arena.war_embers.is_empty() and arena.combat.hp == 11, "Botín sangriento: ira y cura")
+	# Sin freno.
+	_style(false, {Upgrade.UNBRAKED: 1})
+	arena.rage = 60.0
+	_check(is_equal_approx(arena._unbraked(0.45), 0.725), "Sin freno 1")
+	arena.rage = 40.0
+	_check(arena._unbraked(0.45) == 0.45, "Sin freno pide ira")
+	# Popup de sinergia.
+	_check(Upgrade.SYNERGIES.keys().all(func(n: String) -> bool: return Upgrade.SYNERGY_TEXT.has(n)), "Toda sinergia tiene explicación")
+	_style(false, {Upgrade.BITE: 1})
+	arena.hud._label_card(Upgrade.WAR_SPOILS, 1, [Upgrade.BITE])
+	var card: Control = arena.hud._upgrade_cards[Upgrade.WAR_SPOILS]
+	var choice: Button = card.get_child(0)
+	var popup: Control = card.get_child(2)
+	_check(not popup.visible, "El popup espera a que te poses")
+	choice.mouse_entered.emit()
+	_check(popup.visible and popup.get_child(0).text.contains("Botín sangriento (con Mordisco)"), "Popup al posarse")
+	choice.mouse_exited.emit()
+	_check(not popup.visible, "El popup se va al salir")
+	arena.hud._label_card(Upgrade.WAR_SPOILS, 1, [])
+	choice.mouse_entered.emit()
+	_check(not popup.visible, "Sin pareja no hay popup")
+	arena.hud._label_card(Upgrade.WAR_SPOILS, 1, [Upgrade.BITE])
+	arena.hud._label_card(Upgrade.OVERFLOW, 1, [Upgrade.WAR_DRINK])
+	choice.mouse_entered.emit()
+	arena.hud._upgrade_cards[Upgrade.OVERFLOW].get_child(0).focus_entered.emit()
+	_check(not popup.visible and arena.hud._upgrade_cards[Upgrade.OVERFLOW].get_child(2).visible, "Nunca dos popups a la vez")
+	_check(RunProgress.pools([], false, false, RunProgress.BERSERKER_BATCH_FOUR_VERSION - 1, [], "sword", true)[0].size() == 22, "Las empezadas conservan veintidós")
+	_check(Upgrade.BERSERKER_NAMES.size() == 30 and Upgrade.SYNERGIES.values().filter(func(par: Array) -> bool: return Upgrade.BERSERKER_NAMES.has(par[0])).size() == 12, "Berserker completo")
 
 func _spend_swings() -> void:
 	for step in 60:

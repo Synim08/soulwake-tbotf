@@ -241,6 +241,9 @@ const SPIT_GUARD_COST := 22.0
 const PLAYER_RADIUS := 12.0
 const ENEMY_RADIUS := 19.0
 const PLAYER_SPEED := 242.4
+const DODGE_TIME := 0.18  # Quiebro
+const DODGE_SPEED := 600.0
+const OVERFLOW_RADIUS := 180.0  # Desbordamiento
 const SLIME_JUMP_DURATION := 0.23 / 1.2
 const INPUT_BUFFER := 0.20 # segundos que se recuerda un ataque pulsado antes de poder usarse
 const DRINK_INPUT_WINDOW := 0.12 # en los últimos 0,12 s de la bebida ya se recuerda un ataque
@@ -343,6 +346,15 @@ var shield_time := 0.0  # Coraza roja
 var war_time := 0.0  # Trago de guerra 3
 var chain_hits := 0
 var chain_spared := false
+var dodge_time := 0.0  # Quiebro
+var dodge_dir := Vector2.ZERO
+var dodge_pushed := []
+var sundered := {}  # índice → segundos que hace menos daño (Quebrantar)
+var overflow_rest := 0.0
+var overflow_due := false
+var overflow_waves: Array = []
+var reckless_calm := 0.0
+var war_embers: Array = []  # ascuas de Botín de guerra: {position, time}
 var reprisal_rest := 0.0
 var reprisal_due := false  # se aplica al cuadro siguiente: el atacante aún está en su turno
 var terrified := {}  # élites y jefes que ya dieron Terror al bajar de la mitad
@@ -711,6 +723,13 @@ func _reset_positions() -> void:
 	war_time = 0.0
 	chain_hits = 0
 	chain_spared = false
+	dodge_time = 0.0
+	sundered = {}
+	overflow_rest = 0.0
+	overflow_due = false
+	overflow_waves = []
+	reckless_calm = 0.0
+	war_embers = []
 	reprisal_rest = 0.0
 	reprisal_due = false
 	terrified = {}
@@ -1683,7 +1702,7 @@ func choose_upgrade(choice: String) -> bool:
 		if not _commit_slots(func() -> void: Slots.choose(run_progress, choice)):
 			return false
 		var rank := _rank(choice)
-		var lograda := Upgrade.synergy_completed(run_progress.choices, choice) if rank == 1 else ""
+		var lograda := Upgrade.synergy_completed(_combo_held(), choice) if rank == 1 else ""
 		combat.message = Upgrade.display_name(choice) + (" · rango %d." % rank if rank > 1 else (" · Sinergia: %s." % lograda if not lograda.is_empty() else " activa."))
 		_sync()
 		return true
@@ -1695,7 +1714,7 @@ func choose_upgrade(choice: String) -> bool:
 			_sync()
 			return false
 		combat.message = "Mejora obtenida · " + Upgrade.display_name(choice)
-		var sinergia := Upgrade.synergy_completed(run_progress.choices, choice)
+		var sinergia := Upgrade.synergy_completed(_combo_held(), choice)
 		if not sinergia.is_empty():
 			combat.message += " · Sinergia: " + sinergia
 		Sonido.tocar(self, "pagina-abrir", -16.0, 0.05)  # solo el menú que se va, sin fanfarria
@@ -1916,6 +1935,14 @@ func _burst_guard_wave() -> void:
 				_stun_enemy(index, HEAVY_STUN)
 
 
+## Lo que llevas para combinar: las mejoras y lo que pone el arma.
+func _combo_held() -> Array:
+	var held: Array = run_progress.choices.duplicate()
+	for element: String in weapon_addons:
+		if element != "wind" or arma.wind_cuts():
+			held.append(Upgrade.ARMA + element)
+	return held
+
 func _synergy(nombre: String) -> bool:
 	return Upgrade.SYNERGIES[nombre].all(func(id: String) -> bool: return _level_upgrade(id))
 
@@ -1971,6 +1998,10 @@ func _gain_rage(amount: float) -> void:
 			amount *= [1.0, 1.5, 2.0, 2.0][_rank(Upgrade.CORNERED)]
 		if aftermath_time > 0.0 and _rank(Upgrade.AFTERMATH) >= 3:
 			amount *= 2.0
+		if _rank(Upgrade.FACE_OFF) >= 3 and _near(player, 150.0).size() == 1:
+			amount *= 1.5
+		if rage < RAGE_MAX and rage + amount >= RAGE_MAX and overflow_rest <= 0.0 and _rank(Upgrade.OVERFLOW) > 0:
+			overflow_due = true
 		rage = minf(RAGE_MAX, rage + amount)
 		rage_quiet = RAGE_DELAY
 
@@ -1981,6 +2012,8 @@ func _drink_done() -> void:
 		_gain_rage(30.0 if rank == 1 else 50.0)
 		if rank >= 3:
 			war_time = 5.0
+		if _synergy("Trago explosivo"):
+			overflow_due = true
 
 
 ## Estruendo: al lanzar Espacio, aturde (y con rango 3 atrae) a los comunes cercanos.
@@ -1994,7 +2027,7 @@ func _boom() -> void:
 		var enemy := enemies[index]
 		if _elite_or_boss(index) or enemy.phase == "air" or _path_blocked(player, enemy.position):
 			continue
-		_stun_enemy(index, 0.6)
+		_stun_enemy(index, 1.2 if _synergy("Ensañamiento") else 0.6)
 		if rank >= 3:
 			enemy.position = _slide(enemy.position, (player - enemy.position) * 0.4, ENEMY_RADIUS)
 		if _synergy("Estruendo ardiente"):
@@ -2053,6 +2086,90 @@ func _fury_cost() -> float:
 	return [RAGE_MAX, 70.0, 50.0, 50.0][_rank(Upgrade.OUTBURST)]
 
 
+## Quiebro: salto corto, a donde andas o apuntas, sin recibir daño.
+func _dodge() -> bool:
+	var cost := 30.0 if _rank(Upgrade.DODGE) == 1 else 20.0
+	if combat.is_drinking() or attack_time > 0.0 or pulse_time > 0.0 or dodge_time > 0.0 or arma.busy() or combat.stamina < cost:
+		return false
+	combat._spend_stamina(cost)
+	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	dodge_dir = movement.normalized() if movement.length_squared() > 0.01 else aim.normalized()
+	dodge_time = DODGE_TIME
+	dodge_pushed = []
+	combat.invulnerable = maxf(combat.invulnerable, DODGE_TIME + 0.07)
+	return true
+
+
+## Desbordamiento: un pulso que se expande y lleva los elementos que tengas.
+func _cast_overflow() -> void:
+	overflow_due = false
+	overflow_rest = 8.0
+	overflow_waves.append({"position": player, "radius": 0.0, "wait": 0.0, "hit": []})
+	if _rank(Upgrade.OVERFLOW) >= 3:
+		overflow_waves.append({"position": player, "radius": 0.0, "wait": 0.35, "hit": []})
+
+
+func _advance_overflow(delta: float) -> void:
+	var damage := 10 if _rank(Upgrade.OVERFLOW) == 1 else 18
+	var fire := _level_upgrade(Upgrade.BURNING_FURY) or _level_upgrade(Upgrade.EMBER_PULSE) or weapon_addons.has("fire")
+	var water := _level_upgrade(Upgrade.WATER_PULSE) or weapon_addons.has("water")
+	var wind := _level_upgrade(Upgrade.GALE_CUT)
+	var defeated_now: Array[int] = []
+	var struck: Array[int] = []
+	for wave: Dictionary in overflow_waves:
+		if wave.wait > 0.0:
+			wave.wait -= delta
+			continue
+		if wave.radius == 0.0:
+			guard_wave = {"position": wave.position, "radius": OVERFLOW_RADIUS, "color": Color("ff7a3d") if fire else (Color("5bb8ec") if water else Color("8a2f35"))}
+		wave.radius = minf(OVERFLOW_RADIUS, wave.radius + 450.0 * delta)
+		for index: int in _near(wave.position, wave.radius):
+			if wave.hit.has(index) or _path_blocked(wave.position, enemies[index].position):
+				continue
+			wave.hit.append(index)
+			var charged: bool = burns.has(index) or wet_enemies.has(index)
+			var enemy := enemies[index]
+			var applied := mini(int(enemy.hp), damage)
+			enemy.hp -= applied
+			enemy.hit_flash = HIT_FLASH_DURATION
+			_float_damage(enemy.position, applied, Color("ff9b58"))
+			_alert_enemy(index, exploration)
+			quiet_time = 0.0
+			if wind and charged and enemy.hp > 0:
+				_strike_with_lightning(index, wave.position, 8, struck, defeated_now)
+			if enemy.hp <= 0:
+				if not defeated_now.has(index):
+					defeated_now.append(index)
+				continue
+			if water:
+				wet_enemies[index] = WET_DURATION
+			if fire:
+				_apply_burn(index)
+	overflow_waves = overflow_waves.filter(func(wave: Dictionary) -> bool: return wave.radius < OVERFLOW_RADIUS)
+	_finish_element_damage(defeated_now)
+
+
+## Sin freno: cuánto de su velocidad conserva al atacar.
+func _unbraked(factor: float) -> float:
+	var rank := _rank(Upgrade.UNBRAKED)
+	if rank == 0 or rage < 50.0 or not fury.is_empty():
+		return factor
+	return lerpf(factor, 1.0, 0.5 if rank == 1 else 1.0)
+
+
+func _advance_war_embers(delta: float) -> void:
+	for ember: Dictionary in war_embers:
+		ember.time -= delta
+		if _rank(Upgrade.WAR_SPOILS) >= 3 and player.distance_to(ember.position) <= 90.0:
+			ember.position = ember.position.move_toward(player, 300.0 * delta)
+		if player.distance_to(ember.position) <= 28.0:
+			ember.time = 0.0
+			_gain_rage(15.0 if _rank(Upgrade.WAR_SPOILS) == 1 else 25.0)
+			if _synergy("Botín sangriento"):
+				_berserker_heal(1)
+	war_embers = war_embers.filter(func(ember: Dictionary) -> bool: return ember.time > 0.0)
+
+
 func _low_health() -> bool:
 	return combat.hp < combat.max_hp() * 0.3
 
@@ -2084,6 +2201,24 @@ func _advance_rage(delta: float) -> void:
 		if _rank(Upgrade.RED_ARMOR) >= 3:
 			_berserker_heal(3)
 		combat.shield = 0
+	overflow_rest = maxf(0.0, overflow_rest - delta)
+	reckless_calm = maxf(0.0, reckless_calm - delta)
+	for index: int in sundered.keys():
+		sundered[index] -= delta
+		if sundered[index] <= 0.0:
+			sundered.erase(index)
+	if dodge_time > 0.0:
+		dodge_time = maxf(0.0, dodge_time - delta)
+		if _rank(Upgrade.DODGE) >= 3:
+			for index: int in _near(player, 40.0):
+				if not dodge_pushed.has(index) and not _elite_or_boss(index):
+					dodge_pushed.append(index)
+					enemies[index].position = _slide(enemies[index].position, player.direction_to(enemies[index].position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
+	_advance_war_embers(delta)
+	if overflow_due:
+		_cast_overflow()
+	if not overflow_waves.is_empty():
+		_advance_overflow(delta)
 	reprisal_rest = maxf(0.0, reprisal_rest - delta)
 	if reprisal_due:
 		_reprisal()
@@ -2190,6 +2325,8 @@ func _queue_attack(action: String) -> bool:
 	if paused or combat.status != "active" or action not in ["light", "heavy", "pulse", "fury"]:
 		return false
 	if action == "fury" and (rage < _fury_cost() or not fury.is_empty()):
+		if fury.is_empty() and _rank(Upgrade.DODGE) > 0:
+			return _dodge()
 		if fury.is_empty():
 			compact_hud.flash_rage()
 		return false
@@ -2302,14 +2439,18 @@ func _physics_process(delta: float) -> void:
 		pace *= Upgrade.QUICK_STEP_MULTIPLIER if _rank(Upgrade.QUICK_STEP) == 1 else 1.14
 	if haste_time > 0.0:
 		pace *= 1.2
+	if _rank(Upgrade.UNBRAKED) >= 3 and rage >= 50.0:
+		pace *= 1.1
 	if combat.is_drinking(): pace *= DRINK_MOVE_MULTIPLIER
-	elif arma.busy(): pace *= arma.pace()
+	elif arma.busy(): pace *= _unbraked(arma.pace())
 	elif guarding: pace *= _guard_pace()
 	elif pulse_time > 0.0: pace *= 0.60
-	elif attack_time > 0.0: pace *= fury.pace if not fury.is_empty() else (0.45 if attack_heavy else 0.76)
+	elif attack_time > 0.0: pace *= fury.pace if not fury.is_empty() else _unbraked(0.45 if attack_heavy else 0.76)
 	var before_movement: Vector2 = player
 	var walking := movement * pace * delta if web_trip_time <= 0.0 else Vector2.ZERO
 	web_trip_time = maxf(0.0, web_trip_time - delta)
+	if dodge_time > 0.0:
+		walking = dodge_dir * DODGE_SPEED * delta
 	if attack_time > 0.0 and attack_riposte and not attack_resolved and riposte_target >= 0 and _enemy_available(riposte_target):
 		# Conserva el control lateral mientras el paso de réplica acorta la distancia.
 		var toward := player.direction_to(enemies[riposte_target].position)
@@ -3017,6 +3158,8 @@ func _resolve_attack() -> void:
 				if golpe.get("wave", false):
 					mace_wave.radius = reach
 		damage = roundi(damage * power)
+	if _rank(Upgrade.RECKLESS) > 0:
+		damage = roundi(damage * (1.2 if _rank(Upgrade.RECKLESS) == 1 else 1.3))
 	if attack_riposte and not heavy_effects:
 		damage = RIPOSTE_DAMAGE
 		if attack_sidestep and _rank(Upgrade.SIDESTEP_PARRY) >= 3:
@@ -3072,6 +3215,7 @@ func _resolve_attack() -> void:
 			combat.message = "Brote derrotado. Se acabaron los pulsos de savia."
 	_cut_weaver_threads(reach, aim_threshold)
 	var hits := 0
+	var merciless := false
 	var burned: Array[int] = []
 	var defeated_now: Array[int] = []
 	var only := -1  # golpe de un solo objetivo: el más cercano que alcanza
@@ -3115,6 +3259,16 @@ func _resolve_attack() -> void:
 			dealt = roundi(dealt * (Upgrade.DUEL_MARK_MULTIPLIER if _rank(Upgrade.DUEL_MARK) < 2 else 1.3))
 		if bash and enemy.phase == "stun" and _synergy("Golpe tras la onda"):
 			dealt = roundi(dealt * Upgrade.BASH_AFTER_WAVE_MULTIPLIER)
+		if _rank(Upgrade.NO_MERCY) > 0 and enemy.phase == "stun":
+			dealt = roundi(dealt * (1.25 if _rank(Upgrade.NO_MERCY) == 1 else 1.4))
+			merciless = true
+		if _rank(Upgrade.FACE_OFF) > 0 and _near(player, 150.0).size() == 1:
+			dealt = roundi(dealt * (1.15 if _rank(Upgrade.FACE_OFF) == 1 else 1.25))
+		if _rank(Upgrade.SUNDER) > 0 and attack_heavy and not raging:
+			sundered[index] = 4.0
+			if _rank(Upgrade.SUNDER) >= 3:
+				for beside: int in _near(enemy.position, 60.0):
+					sundered[beside] = 4.0
 		var shatters_ice := frozen_targets.has(index)
 		if shatters_ice:
 			dealt = roundi(dealt * ICE_SHATTER_DAMAGE_MULTIPLIER)
@@ -3251,6 +3405,8 @@ func _resolve_attack() -> void:
 			_recover_wound(1)
 		if war_time > 0.0:
 			_berserker_heal(1)
+		if merciless and _rank(Upgrade.NO_MERCY) >= 3:
+			_gain_rage(5.0)
 		if not defeated_now.is_empty() and _synergy("Festín"):
 			_recover_wound(wound)
 		if berserker_style and _rank(Upgrade.SMOLDER) >= 3:
@@ -3320,6 +3476,11 @@ func _register_defeats(defeated_now: Array[int]) -> bool:
 	var linde_was_cleared := _edge_reward()
 	var slope_was_cleared := _slope_cleared()
 	var guardian_was_cleared := _guardian_cleared()
+	if _rank(Upgrade.RECKLESS) >= 3:
+		reckless_calm = 4.0
+	if _rank(Upgrade.WAR_SPOILS) > 0 and fury.is_empty():
+		for index in defeated_now:
+			war_embers.append({"position": enemies[index].position, "time": 10.0})
 	if _rank(Upgrade.TERROR) > 0:
 		for index in defeated_now:
 			_terror(enemies[index].position)
@@ -5075,6 +5236,10 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		var from := enemies.find(attacker)
 		if from >= 0 and _presence_reaches(from):
 			damage = roundi(damage * 0.75)
+	if _rank(Upgrade.RECKLESS) > 0 and reckless_calm <= 0.0:
+		damage = roundi(damage * 1.15)
+	if not attacker.is_empty() and sundered.has(enemies.find(attacker)):
+		damage = mini(damage, maxi(1, roundi(damage * (0.75 if _rank(Upgrade.SUNDER) == 1 else 0.6))))
 	damage = mini(damage, maxi(1, roundi(damage * (1.0 - _surrounded_guard()))))  # 0 sigue siendo 0
 	var result: Dictionary = combat.receive_hit(_raged_damage(damage), guard_cost, guarding and (facing or guardian_style), guardian_style)
 	if result.ignored:
@@ -5322,6 +5487,7 @@ func _sync() -> void:
 				"xp": int(run_progress.xp),
 				"next": Slots.next_threshold(run_progress) if _slots() else RunProgress.next_threshold(run_progress.choices),
 				"choices": run_progress.choices.duplicate(),
+				"combo": _combo_held(),
 				"level": int(run_progress.get("level", run_progress.choices.size())),
 				"level_pending": _level_offer_pending(),
 			}
@@ -5335,7 +5501,7 @@ func _sync() -> void:
 			hud_state["oblivion"] = {"forget": altar_forget, "offer": _altar_offer()}
 			if not altar_forget.is_empty():
 				hud_state.oblivion.merge({"rank": Slots.altar_rank(run_progress, altar_forget),
-					"synergies": Upgrade.synergies_with(run_progress.choices, altar_forget), "dormant": _left_dormant(altar_forget)})
+					"synergies": Upgrade.synergies_with(_combo_held(), altar_forget), "dormant": _left_dormant(altar_forget)})
 		hud_state["pact"] = combat.pact
 		hud_state["pact_charged"] = combat.pact_charged
 		hud_state["sap_pulse"] = _edge_reward()

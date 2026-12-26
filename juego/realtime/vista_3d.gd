@@ -1310,6 +1310,7 @@ const OLA_DURA := 0.8  # las grietas se quedan un momento después del golpe
 const TIERRA := Color("#735438")
 var terrones: Array[Dictionary] = []  # trozos de cartulina-tierra que empuja el frente: {pieza, radio, hecho}
 var fichas: Array[MeshInstance3D] = []
+var ascuas: Array[MeshInstance3D] = []  # Botín de guerra
 
 
 var rugido: Array[MeshInstance3D] = []  # Rugido: el pulso sale como arcos de sonido, no como grietas
@@ -1495,6 +1496,12 @@ func _asentar() -> void:
 
 
 func _botin() -> void:
+	while ascuas.size() < arena.war_embers.size():
+		ascuas.append(_ficha(1, Color("ff7a3d"), 0.3))
+	for i in ascuas.size():
+		ascuas[i].visible = i < arena.war_embers.size()
+		if ascuas[i].visible:
+			ascuas[i].position = a_3d(arena.war_embers[i].position, 0.25)
 	## La experiencia que suelta cada enemigo: fichas de papel en rombo que flotan y giran.
 	var aqui: Array[Vector2] = []
 	if not arena.run_progress.is_empty():
@@ -1558,7 +1565,7 @@ func _ataques_elementales() -> void:
 	salpicando = arena.splash_time > 0.0
 	if not arena.guard_wave.is_empty() and not arena.guard_wave.has("vista"):  # Onda de guardia: un borrón de tinta que se abre
 		arena.guard_wave["vista"] = true
-		_borron(a_3d(arena.guard_wave.position, 0.2), true, Color("2a1c22"), arena.guard_wave.radius * 2.0 * K)
+		_borron(a_3d(arena.guard_wave.position, 0.2), true, arena.guard_wave.get("color", Color("2a1c22")), arena.guard_wave.radius * 2.0 * K)
 	rayos.clear_surfaces()
 	vertices_arma.clear()
 	var trazos: Array = arena.arma.strokes_3d(self)  # [desde, hasta, ancho_px, color]: primero todo el contorno de tinta, luego el color encima

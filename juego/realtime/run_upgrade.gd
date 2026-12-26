@@ -81,6 +81,15 @@ const TERROR := "terror"
 const FINAL_BLOW := "final_blow"
 const FRENZY := "frenzy"
 const OUTBURST := "outburst"
+const DODGE := "dodge"
+const SUNDER := "sunder"
+const OVERFLOW := "overflow"
+const RECKLESS := "reckless"
+const NO_MERCY := "no_mercy"
+const FACE_OFF := "face_off"
+const WAR_SPOILS := "war_spoils"
+const UNBRAKED := "unbraked"
+const BERSERKER_V16 := BERSERKER_V15 + [REPRISAL, SURROUNDED, TERROR, FINAL_BLOW, FRENZY, OUTBURST]
 const BERSERKER_V15 := BERSERKER_V14 + [RED_ARMOR, WAR_DRINK, CHAIN, BOOM, ROAR, PRESENCE]
 const BERSERKER_V14 := BERSERKER_V11 + [BITE, OPEN_WOUND, CORNERED, BLOOD_BLOW, AT_EDGE, AFTERMATH]
 const BERSERKER_NAMES := {
@@ -106,6 +115,14 @@ const BERSERKER_NAMES := {
 	FINAL_BLOW: "Golpe final",
 	FRENZY: "Frenesí",
 	OUTBURST: "Arrebato",
+	DODGE: "Quiebro",
+	SUNDER: "Quebrantar",
+	OVERFLOW: "Desbordamiento",
+	RECKLESS: "Temeridad",
+	NO_MERCY: "Sin piedad",
+	FACE_OFF: "Cara a cara",
+	WAR_SPOILS: "Botín de guerra",
+	UNBRAKED: "Sin freno",
 }
 const RELENTLESS_RAGE := 50.0
 const RELENTLESS_STAMINA := 5.0
@@ -218,6 +235,14 @@ const RANKS := {
 	FINAL_BLOW: ["El doble de daño.", "Además, llega más lejos."],
 	FRENZY: ["Hasta dos golpes extra.", "Además, al acabar te quedas con 25 de ira."],
 	OUTBURST: ["Desde 50 de ira.", "Además, si así derrotas a alguien, recuperas la mitad de la ira gastada."],
+	DODGE: ["Cuesta 20 de estamina.", "Además, apartas a los que atraviesas."],
+	SUNDER: ["Hace un 40 % menos de daño.", "Además, alcanza a los que estén a su lado."],
+	OVERFLOW: ["18 de daño.", "Además, sale una segunda onda detrás."],
+	RECKLESS: ["30 % más de daño.", "Además, derrotar a alguien anula el daño extra que recibes durante 4 s."],
+	NO_MERCY: ["40 % más de daño.", "Además, golpearlos da 5 de ira."],
+	FACE_OFF: ["25 % más de daño.", "Además, con ese enemigo la ira se llena un 50 % más rápido."],
+	WAR_SPOILS: ["El ascua da 25 de ira.", "Además, el ascua viene hacia ti si pasas cerca."],
+	UNBRAKED: ["Atacar no te frena.", "Además, con 50 de ira te mueves un 10 % más rápido."],
 	BITE: ["Cura con cada segundo golpe.", "Además, un pesado que acierta cura 2."],
 	OPEN_WOUND: ["Recuperas hasta la mitad, durante 4 s.", "Además, si lo recuperas todo ganas 15 de ira."],
 	CORNERED: ["La ira se llena el doble de rápido.", "Además, ahí abajo Espacio cura 2 por enemigo alcanzado, hasta 6."],
@@ -312,24 +337,94 @@ const SYNERGIES := {
 	"Furia sin fin": [FRENZY, BLOODTHIRST],
 	"Uno contra todos": [SURROUNDED, ROAR],
 	"Todo o nada": [OUTBURST, FINAL_BLOW],
+	"Ensañamiento": [NO_MERCY, BOOM],
+	"Botín sangriento": [WAR_SPOILS, BITE],
+	"Trago explosivo": [OVERFLOW, WAR_DRINK],
 }
 
-## Nombres de las sinergias que completa `choice` con las ya elegidas, o "".
+## Lo que hace cada sinergia: el popup junto a la carta que la completa.
+const SYNERGY_TEXT := {
+	"Onda de ascuas": "La onda de guardia quema a quien alcanza.",
+	"Onda de marea": "La onda de guardia moja a quien alcanza.",
+	"Onda helada": "La onda de guardia congela a los mojados.",
+	"Onda de vendaval": "La onda de guardia empuja el doble.",
+	"Escudo de vapor": "Parar el golpe de un enemigo mojado lo aturde.",
+	"Viento de brasas": "El proyectil que desvías quema.",
+	"Golpe tras la onda": "El golpe de escudo hace un 50 % más a los aturdidos.",
+	"Brasas del duelo": "La quemadura del marcado hace daño el doble de rápido.",
+	"Devolución ardiente": "El proyectil que devuelves quema.",
+	"Parada contra el muro": "El atacante que apartas al parar puede chocar, con el daño de Choque.",
+	"Parada a la punta": "La réplica del parry cuenta como golpe de punta.",
+	"Festín": "Derrotar a alguien recupera de golpe toda la vida pendiente.",
+	"Sangre hirviendo": "El Golpe de sangre además quema.",
+	"Sin salida": "Por debajo del 30 % de vida, Al límite actúa desde 60 de ira.",
+	"Segunda piel": "Por debajo del 30 % de vida, el escudo absorbe el doble.",
+	"Dominio": "Con la barra llena, Presencia llega el doble de lejos.",
+	"Estruendo ardiente": "Estruendo quema a quien aturde.",
+	"Furia sin fin": "Cada golpe extra de Espacio devuelve 10 de estamina.",
+	"Uno contra todos": "El Rugido hace +4 de daño por cada alcanzado.",
+	"Todo o nada": "El último golpe de Espacio pega entero aunque no llenaras la barra.",
+	"Ensañamiento": "El aturdimiento de Estruendo dura el doble.",
+	"Botín sangriento": "Cada ascua cura 1, hasta 8 por sala.",
+	"Trago explosivo": "Terminar de beber lanza el pulso de Desbordamiento.",
+}
+
+## Lo que pone el arma también combina: cuenta como una pieza más.
+const ARMA := "arma:"
+const ARMA_NAMES := {"arma:fire": "el Fuego del arma", "arma:water": "el Agua del arma", "arma:wind": "el Viento del arma"}
+const WIND_SOURCES := [GALE_CUT, "arma:wind"]
+const BURN_SOURCES := [EMBER_HEAVY, GUARD_EMBERS, BURNING_FURY, "arma:fire"]
+const SOAK_SOURCES := [WATER_PULSE, TIDE_WALL, TIDE_PARRY, "arma:water"]
+## Combinaciones de elementos sin nombre propio: [elemento, un lado, el otro, qué hace].
+const REACTIONS := [
+	["Rayo", WIND_SOURCES, BURN_SOURCES, "El corte de vendaval sobre quien arde descarga un rayo que salta entre mojados."],
+	["Hielo", WIND_SOURCES, SOAK_SOURCES, "El corte de vendaval congela a los mojados."],
+	["Fuego", [OVERFLOW], [BURNING_FURY, EMBER_PULSE, "arma:fire"], "El pulso de Desbordamiento quema."],
+	["Agua", [OVERFLOW], [WATER_PULSE, "arma:water"], "El pulso de Desbordamiento moja."],
+	["Rayo", [OVERFLOW], WIND_SOURCES, "El pulso de Desbordamiento descarga un rayo sobre quien ya arde o está mojado."],
+	["Fuego", [EMBER_PULSE], BURN_SOURCES, "Pulso de ascuas aviva con R a quien ya arde."],
+	["Fuego", [EMBER_SPREAD], BURN_SOURCES, "Brasa viajera hace que esa quemadura estalle más lejos y se contagie."],
+	["Hielo", [FROST_SHIELD], SOAK_SOURCES, "Escudo escarchado frena a quien paras estando mojado."],
+	["Hielo", [FROST_PARRY], SOAK_SOURCES, "Parry gélido congela a quien ya está mojado."],
+]
+
+## Texto del popup: todo lo que `id` combina con lo que llevas, con qué y qué hace; "" si nada.
+static func synergy_popup(held: Array, id: String) -> String:
+	var lines: PackedStringArray = []
+	for nombre: String in SYNERGIES:
+		var par: Array = SYNERGIES[nombre]
+		if not par.has(id):
+			continue
+		var other: String = par[1] if par[0] == id else par[0]
+		if _holds(held, other):
+			lines.append("◆ %s (con %s)\n%s" % [nombre, display_name(other) if held.has(other) else ARMA_NAMES["arma:wind"], SYNERGY_TEXT[nombre]])
+	for reaction: Array in REACTIONS:
+		for side in 2:
+			if not reaction[1 + side].has(id):
+				continue
+			var partners: Array = reaction[2 - side].filter(func(other: String) -> bool: return held.has(other))
+			if not partners.is_empty():
+				lines.append("◆ %s (con %s)\n%s" % [reaction[0], " y ".join(partners.map(display_name)), reaction[3]])
+	return "\n\n".join(lines)
+
+static func _holds(held: Array, id: String) -> bool:
+	return held.has(id) or (id == GALE_CUT and held.has("arma:wind"))
+
 static func synergy_completed(choices: Array, choice: String) -> String:
 	var nombres: PackedStringArray = []
 	for nombre in SYNERGIES:
 		var par: Array = SYNERGIES[nombre]
-		if par.has(choice) and choices.has(par[0]) and choices.has(par[1]):
+		if par.has(choice) and _holds(choices, par[0]) and _holds(choices, par[1]):
 			nombres.append(nombre)
 	return ", ".join(nombres)
 
 ## Sinergias que se pierden al dejar `id`.
 static func synergies_with(choices: Array, id: String) -> Array:
 	return SYNERGIES.keys().filter(func(nombre: String) -> bool:
-		return SYNERGIES[nombre].has(id) and SYNERGIES[nombre].all(func(pieza: String) -> bool: return choices.has(pieza)))
+		return SYNERGIES[nombre].has(id) and SYNERGIES[nombre].all(func(pieza: String) -> bool: return _holds(choices, pieza)))
 
 static func display_name(id: String) -> String:
-	for nombres in [NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES, BERSERKER_NAMES, DEFENSE_NAMES]:
+	for nombres in [ARMA_NAMES, NAMES, LEVEL_NAMES, COUNTER_NAMES, GUARDIAN_NAMES, BERSERKER_NAMES, DEFENSE_NAMES]:
 		if nombres.has(id):
 			return nombres[id]
 	return id
@@ -378,6 +473,14 @@ static func description(id: String) -> String:
 		FINAL_BLOW: return "El último golpe de Espacio hace un 50 % más de daño."
 		FRENZY: return "Si Espacio derrota a alguien, ganas un golpe extra."
 		OUTBURST: return "Puedes usar Espacio desde 70 de ira, con menos daño según lo que falte."
+		DODGE: return "Sin ira para Espacio, su tecla da un salto corto sin recibir daño. Cuesta 30 de estamina."
+		SUNDER: return "El enemigo que golpeas con un pesado te hace un 25 % menos de daño durante 4 s."
+		OVERFLOW: return "Al llenarse la ira sale un pulso que hace 10 de daño y lleva tus elementos. Espera de 8 s."
+		RECKLESS: return "Haces un 20 % más de daño y recibes un 15 % más."
+		NO_MERCY: return "+25 % de daño a los enemigos aturdidos."
+		FACE_OFF: return "Con un solo enemigo cerca, +15 % de daño."
+		WAR_SPOILS: return "Quien derrotas sin Espacio deja un ascua; al pisarla ganas 15 de ira."
+		UNBRAKED: return "Con 50 de ira o más, atacar te frena la mitad."
 		BITE: return "Con 50 de ira o más, cada tercer golpe que acierta te cura 1. Hasta 8 por sala."
 		OPEN_WOUND: return "Tras recibir un golpe, durante 3 s cada golpe tuyo recupera 1 de vida, hasta un tercio del daño."
 		CORNERED: return "Por debajo del 30 % de vida, la ira se llena un 50 % más rápido."
