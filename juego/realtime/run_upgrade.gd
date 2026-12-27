@@ -39,7 +39,15 @@ const COUNTER_NAMES := {
 	DUELIST: "Racha de duelista",
 	SAP_STEAL: "Savia robada",
 	FAN_RIPOSTE: "Réplica en abanico",
+	CLEAN_EXIT: "Salida limpia",
+	CHALLENGE: "Desafío",
+	ANTICIPATION: "Anticipación",
+	DEFLECTION: "Desvío",
+	RIPOSTE_WAKE: "Estela",
+	CHARGED_PULSE: "Pulso cargado",
+	TIMED_STRIKE: "Golpe a tiempo",
 }
+const COUNTER_BATCH2 := [CLEAN_EXIT, CHALLENGE, ANTICIPATION, DEFLECTION, RIPOSTE_WAKE, CHARGED_PULSE, TIMED_STRIKE]  # desde la versión 19
 const COUNTER_V17 := [EMBER_HEAVY, CUT_AND_PARRY, SIDESTEP_PARRY, REMOTE_PULSE, TIDE_PARRY, FROST_PARRY, RETURN_SHOT, DUEL_MARK, MACE_PARRY, SPEAR_PARRY]  # las ofertas guardadas hasta la 17
 const COUNTER_V7 := [EMBER_HEAVY, CUT_AND_PARRY, SIDESTEP_PARRY, REMOTE_PULSE]  # las ofertas guardadas hasta la versión 7 solo conocen estas
 const TIDE_PARRY := "tide_parry"
@@ -56,6 +64,13 @@ const STORM_RIPOSTE := "storm_riposte"
 const DUELIST := "duelist_streak"
 const SAP_STEAL := "sap_steal"
 const FAN_RIPOSTE := "fan_riposte"
+const CLEAN_EXIT := "clean_exit"
+const CHALLENGE := "challenge"
+const ANTICIPATION := "anticipation"
+const DEFLECTION := "deflection"
+const RIPOSTE_WAKE := "riposte_wake"
+const CHARGED_PULSE := "charged_pulse"
+const TIMED_STRIKE := "timed_strike"
 const GUARD_EMBERS := "guard_embers"
 const WALL_STEP := "wall_step"
 const GUARD_WAVE := "guard_wave"
@@ -242,6 +257,13 @@ const RANKS := {
 	DUELIST: ["Hasta +125 %.", "Además, un golpe quita solo una marca."],
 	SAP_STEAL: ["Recupera 10 de maná.", "Además, cura 1, hasta 8 por sala."],
 	FAN_RIPOSTE: ["Corta en círculo.", "Además, si derrota a alguien, puedes dar otra enseguida."],
+	CLEAN_EXIT: ["Dura 2 s.", "Además, cortas el ataque que preparaban los que atraviesas."],
+	CHALLENGE: ["Te hacen la mitad de daño.", "Además, si derrotas en ese tiempo al que paraste, recuperas toda la estamina."],
+	ANTICIPATION: ["Un 15 % por parry, hasta un 45 %.", "Además, a un tipo que ya tienes al máximo le haces un 30 % más de daño."],
+	DEFLECTION: ["Recibe 18 de daño.", "Además, lo reciben todos los pegados."],
+	RIPOSTE_WAKE: ["Dura 4 s y es más ancha.", "Además, lleva tus elementos: quema o moja."],
+	CHARGED_PULSE: ["Hasta 3 cargas.", "Además, con las cargas llenas no cuesta maná."],
+	TIMED_STRIKE: ["Además, te devuelve la estamina del pesado.", "Además, esa réplica hace el doble de daño."],
 	MACE_PARRY: ["El parry además aturde 0,4 s más.", "Además, el empujado choca y daña a otros."],
 	SPEAR_PARRY: ["El parry deja una punta clavada.", "Además, aturde 0,4 s más."],
 	RELENTLESS: ["Funciona desde 35 de ira.", "Además, devuelve 8 de estamina."],
@@ -412,6 +434,8 @@ const REACTIONS := [
 	["Hielo", [FROST_SHIELD], SOAK_SOURCES, "Escudo escarchado frena a quien paras estando mojado."],
 	["Hielo", [FROST_PARRY], SOAK_SOURCES, "Parry gélido congela a quien ya está mojado."],
 	["Rayo", [STORM_RIPOSTE], SOAK_SOURCES, "La réplica descarga un rayo si paraste a alguien mojado."],
+	["Estela de brasas", [RIPOSTE_WAKE], BURN_SOURCES, "Con el rango 3, la estela quema."],
+	["Estela de agua", [RIPOSTE_WAKE], SOAK_SOURCES, "Con el rango 3, la estela moja."],
 ]
 
 ## Texto del popup: todo lo que `id` combina con lo que llevas, con qué y qué hace; "" si nada.
@@ -525,6 +549,13 @@ static func description(id: String) -> String:
 		DUELIST: return "+25 % a la réplica por cada parry sin recibir daño, hasta +75 %."
 		SAP_STEAL: return "Cada parry acertado devuelve 6 de maná."
 		FAN_RIPOSTE: return "La réplica corta en arco amplio y alcanza a todos."
+		CLEAN_EXIT: return "Tras un parry, durante 1 s te mueves un 30 % más rápido y atraviesas a los enemigos."
+		CHALLENGE: return "Tras un parry, durante 3 s los demás enemigos te hacen un 30 % menos de daño."
+		ANTICIPATION: return "Cada parry reduce un 10 % el daño que te hace ese tipo de enemigo en la sala, hasta un 30 %."
+		DEFLECTION: return "Al parar un golpe cuerpo a cuerpo, otro enemigo pegado al atacante recibe 10 de daño."
+		RIPOSTE_WAKE: return "La réplica deja una estela 2 s en el suelo que hace 6 de daño a quien la cruza."
+		CHARGED_PULSE: return "Cada parry carga tu próximo pulso, hasta 2 veces: cada carga le suma 8 de daño y alcance."
+		TIMED_STRIKE: return "Un pesado que corta el ataque que un enemigo preparaba cuenta como parry."
 		CRASH: return "Si un ligero del mazo estrella a un enemigo contra una roca u otro enemigo, los dos reciben +%d de daño y quedan aturdidos." % CRASH_DAMAGE
 		INERTIA: return "Si aciertas el segundo ligero, el siguiente pesado empieza con un tercio de carga."
 		WHIRL: return "El pesado con carga completa atrae hacia ti a los enemigos de la mitad exterior de su área."

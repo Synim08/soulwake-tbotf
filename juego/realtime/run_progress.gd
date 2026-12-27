@@ -23,7 +23,8 @@ const BERSERKER_BATCH_TWO_VERSION := 15  # la segunda tanda nueva del Berserker
 const BERSERKER_BATCH_THREE_VERSION := 16  # la tercera tanda nueva del Berserker
 const BERSERKER_BATCH_FOUR_VERSION := 17  # la cuarta y última tanda del Berserker
 const COUNTER_BATCH_VERSION := 18  # la primera tanda nueva del Contraataque
-const VERSION := 18
+const COUNTER_BATCH2_VERSION := 19  # la segunda tanda del Contraataque
+const VERSION := 19
 const FIRE_SOURCES := [Upgrade.EMBER_HEAVY, Upgrade.GUARD_EMBERS, Upgrade.BURNING_FURY]
 const WATER_SOURCES := [Upgrade.WATER_PULSE, Upgrade.TIDE_WALL, Upgrade.TIDE_PARRY]
 
@@ -104,6 +105,8 @@ static func pools(choices: Array, counter_style: bool, guardian_style: bool, ver
 		own = own.filter(func(id: String) -> bool: return Upgrade.COUNTER_V7.has(id))
 	if counter_style and version < COUNTER_BATCH_VERSION:
 		own = own.filter(func(id: String) -> bool: return Upgrade.COUNTER_V17.has(id))
+	if counter_style and version < COUNTER_BATCH2_VERSION:
+		own = own.filter(func(id: String) -> bool: return not Upgrade.COUNTER_BATCH2.has(id))
 	if not water:
 		own.erase(Upgrade.FROST_SHIELD)
 		own.erase(Upgrade.FROST_PARRY)

@@ -2030,9 +2030,10 @@ func _test_mace_upgrades(arena) -> void:
 	arena.weapon = "sword"
 	arena.restart()
 
-func _mace_upgrade_slam(arena, choices: Array, at: Vector2, held: float, addons: Array = [], rocks: Array[Rect2] = []) -> Dictionary:
+func _mace_upgrade_slam(arena, choices: Array, at: Vector2, held: float, addons: Array = [], rocks: Array[Rect2] = [], ranks: Dictionary = {}) -> Dictionary:
 	# Como `_mace_slam`, con mejoras elegidas y el enemigo en `at` respecto a Caelan.
 	var foe := _mace_upgrade_setup(arena, choices)
+	arena.run_progress.ranks = ranks
 	arena.weapon_addons = addons
 	arena.route_obstacles.assign(rocks)
 	foe.position = arena.player + at
@@ -2054,6 +2055,15 @@ func _test_mace_whirl_tremor(arena) -> void:
 	check(arena.player.distance_to(foe.position) >= 80.0, "Remolino: el pesado a medias no atrae")
 	foe = _mace_upgrade_slam(arena, [U.WHIRL], Vector2.DOWN * 40.0, full)
 	check(arena.player.distance_to(foe.position) >= 40.0, "Remolino: la mitad interior no se atrae")
+	# El empujón del pesado no anula el tirón: quien atrae queda un 40 % más cerca, sin meterse encima.
+	foe = _mace_upgrade_slam(arena, [U.WHIRL], Vector2.DOWN * 70.0, full)
+	check(absf(arena.player.distance_to(foe.position) - 42.0) < 1.0, "Remolino: lo acerca un 40 %% (%s)" % arena.player.distance_to(foe.position))
+	foe = _mace_upgrade_slam(arena, [U.WHIRL], Vector2.DOWN * 40.0, full, [], [], {U.WHIRL: 2})
+	check(absf(arena.player.distance_to(foe.position) - 31.0) < 1.0, "Remolino 2: atrae a los pegados hasta rozarlos, no los aleja (%s)" % arena.player.distance_to(foe.position))
+	arena.rage = arena.RAGE_MAX
+	foe = _mace_upgrade_slam(arena, [U.WHIRL, U.AT_EDGE], Vector2.DOWN * 70.0, full, [], [], {U.AT_EDGE: 3})
+	check(arena.player.distance_to(foe.position) < 50.0, "Remolino: tampoco lo anula el empujón de Al límite (%s)" % arena.player.distance_to(foe.position))
+	arena.rage = 0.0
 	# Remolino junto a una roca: nunca acaba dentro.
 	var roca := Rect2(Vector2(240, 410) + Vector2(10, 90), Vector2(25, 20))  # 240,410: donde `_combo_setup` pone a Caelan
 	foe = _mace_upgrade_slam(arena, [U.WHIRL], Vector2(60, 80), full, [], [roca])  # el tirón en x roza la roca

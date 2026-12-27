@@ -48,6 +48,7 @@ func _run() -> void:
 	_test_pulse_ranks()
 	_test_counter_ranks()
 	_test_counter_batch()
+	_test_counter_batch_2()
 	_test_berserker_ranks()
 	_test_berserker_batch()
 	_test_mace_rage()
@@ -421,8 +422,204 @@ func _test_counter_batch() -> void:
 	_check(arena.attack_riposte and not arena.attack_resolved and arena.attack_time > 0.0, "Abanico 3: sale enseguida")
 	# Las expediciones empezadas conservan su reparto.
 	var old: Array = RunProgress.pools([Upgrade.WATER_PULSE], true, false, RunProgress.COUNTER_BATCH_VERSION - 1)[0]
-	var now: Array = RunProgress.pools([Upgrade.WATER_PULSE], true, false, RunProgress.VERSION)[0]
+	var now: Array = RunProgress.pools([Upgrade.WATER_PULSE], true, false, RunProgress.COUNTER_BATCH2_VERSION - 1)[0]
 	_check(old.size() == 8 and now.size() == 16, "Contraataque: antes ocho, ahora dieciséis (%d %d)" % [old.size(), now.size()])
+
+## Cuánto quita a Caelan un golpe de `damage` de ese enemigo.
+func _taken(foe: Dictionary, damage: int = 20) -> int:
+	arena.combat.hp = arena.combat.max_hp()
+	_hit(foe, damage)
+	return arena.combat.max_hp() - arena.combat.hp
+
+## Lo que quita a `foe` un golpe suelto, con él delante y los demás lejos.
+func _dealt(index: int, heavy := false) -> int:
+	for other in arena.enemies.size():
+		arena.enemies[other].position = Vector2(900, 650)
+	arena.player = Vector2(500, 400)
+	var foe := _foe(index, Vector2(540, 400), 900)
+	foe.phase = "chase"
+	arena.combat.stamina = 100.0
+	_swing(heavy)
+	arena.attack_time = 0.0
+	return 900 - int(foe.hp)
+
+func _walk() -> float:
+	var from: float = arena.player.x
+	Input.action_press("move_right")
+	arena._physics_process(0.05)
+	Input.action_release("move_right")
+	return arena.player.x - from
+
+func _telegraph(foe: Dictionary) -> void:
+	foe.phase = "tell"
+	foe.time = 0.8
+	foe.duration = 0.8
+
+func _test_counter_batch_2() -> void:
+	var foe: Dictionary
+	var other: Dictionary
+	var third: Dictionary
+	# Salida limpia.
+	_style(true, {})
+	var plain := _walk()
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.CLEAN_EXIT: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		_parried(foe)
+		_check(arena.clean_time == (1.0 if rank == 1 else 2.0), "Salida limpia %d: dura (%s)" % [rank, arena.clean_time])
+		foe.position = Vector2(505, 400)
+		foe.phase = "chase"
+		arena._separate_player()
+		_check(arena.player == Vector2(500, 400), "Salida limpia %d: atraviesas" % rank)
+		foe.position = Vector2(900, 650)
+		var fast := _walk()
+		_check(plain > 0.0 and is_equal_approx(fast / plain, 1.3), "Salida limpia %d: más rápido (%s / %s)" % [rank, fast, plain])
+		foe.position = arena.player + Vector2(5, 0)
+		_telegraph(foe)
+		arena._advance_parry(0.01)
+		_check((foe.phase == "stun") == (rank == 3), "Salida limpia %d: corta avisos solo en el 3" % rank)
+		foe.phase = "chase"
+		arena._advance_parry(2.1)
+		arena._separate_player()
+		_check(arena.player.distance_to(foe.position) > 5.0, "Salida limpia %d: al acabar vuelves a chocar" % rank)
+	# Desafío.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.CHALLENGE: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		other = _foe(1, Vector2(460, 400), 900)
+		_parried(foe)
+		arena._advance_parry(0.3)
+		var full := _taken(foe)
+		var less := _taken(other)
+		_check(full > 0 and less == roundi(full * (0.7 if rank == 1 else 0.5)), "Desafío %d: los demás pegan menos (%d de %d)" % [rank, less, full])
+		arena._advance_parry(3.0)
+		_check(_taken(other) == full, "Desafío %d: dura 3 s" % rank)
+		foe = _foe(0, Vector2(540, 400), 10)
+		arena.player = Vector2(500, 400)
+		_parried(foe)
+		arena.combat.stamina = 30.0
+		_swing()
+		_check(foe.hp == 0, "Desafío %d: la réplica derrota" % rank)
+		_check((arena.combat.stamina == arena.Combat.STAMINA_MAX) == (rank == 3), "Desafío %d: estamina solo en el 3 (%s)" % [rank, arena.combat.stamina])
+	# Anticipación.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.ANTICIPATION: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		other = _foe(1, Vector2(460, 400), 900)
+		foe.kind = arena.KIND_JUMPER
+		other.kind = arena.KIND_WATCH
+		var base := _taken(foe)
+		_parried(foe)
+		arena._advance_parry(0.3)
+		_check(_taken(foe) == roundi(base * (0.9 if rank == 1 else 0.85)), "Anticipación %d: un parry (%d)" % [rank, _taken(foe)])
+		for _n in 4:
+			_parried(foe)
+		arena._advance_parry(1.0)
+		_check(_taken(foe) == roundi(base * (0.7 if rank == 1 else 0.55)), "Anticipación %d: tope (%d)" % [rank, _taken(foe)])
+		_check(_taken(other) == base, "Anticipación %d: solo ese tipo" % rank)
+		var unknown := _dealt(1)
+		var known := _dealt(0)
+		_check(known == (roundi(unknown * 1.3) if rank == 3 else unknown), "Anticipación %d: daño (%d / %d)" % [rank, known, unknown])
+		arena._clear_parry()
+		_check(_taken(foe) == base, "Anticipación %d: cada sala de cero" % rank)
+		arena.projectiles.clear()
+		arena.projectiles.append({"position": arena.player + Vector2(20, 0), "direction": Vector2.LEFT, "time": 1.0, "kind": arena.KIND_SPITTER})
+		arena.combat.invulnerable = 0.0
+		arena.parry_time = 0.2
+		arena._step_projectiles(0.1)
+		_check(arena.studied.get(arena.KIND_SPITTER, 0) == 1, "Anticipación %d: también de sus proyectiles" % rank)
+	# Desvío.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.DEFLECTION: rank})
+		var here: Array = range(arena.enemies.size()).filter(func(i: int) -> bool: return arena._enemy_available(i))
+		foe = _foe(here[0], Vector2(540, 400), 900)
+		other = _foe(here[1], Vector2(575, 400), 900)
+		third = _foe(here[2], Vector2(540, 455), 900)
+		_parried(foe)
+		_check(900 - int(other.hp) == (10 if rank == 1 else 18), "Desvío %d: el pegado lo recibe (%d)" % [rank, 900 - int(other.hp)])
+		_check((third.hp < 900) == (rank == 3), "Desvío %d: todos solo en el 3" % rank)
+		_check(foe.hp == 900, "Desvío %d: al parado no" % rank)
+	# Estela.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.RIPOSTE_WAKE: rank})
+		foe = _foe(0, Vector2(560, 400), 900)
+		_parried(foe)
+		foe.position = Vector2(560, 400)
+		_swing()
+		_check(arena.wakes.size() == 1 and arena.wakes[0].time == (2.0 if rank == 1 else 4.0), "Estela %d: queda en el suelo" % rank)
+		if arena.wakes.is_empty():
+			continue
+		other = _foe(1, arena.wakes[0].from.lerp(arena.wakes[0].to, 0.5), 900)
+		arena._advance_wakes(0.1)
+		arena._advance_wakes(0.1)
+		_check(900 - int(other.hp) == 6, "Estela %d: hiere una vez (%d)" % [rank, 900 - int(other.hp)])
+		_check(not arena.wet_enemies.has(1) and not arena.burns.has(1), "Estela %d: sin elementos no lleva nada" % rank)
+		arena._advance_wakes(5.0)
+		_check(arena.wakes.is_empty(), "Estela %d: se seca" % rank)
+	for rank in [2, 3]:
+		_style(true, {Upgrade.RIPOSTE_WAKE: rank, Upgrade.WATER_PULSE: 1, Upgrade.EMBER_HEAVY: 1})
+		foe = _foe(0, Vector2(560, 400), 900)
+		_parried(foe)
+		foe.position = Vector2(560, 400)
+		_swing()
+		if arena.wakes.is_empty():
+			_check(false, "Estela %d con elementos: no hay estela" % rank)
+			continue
+		other = _foe(1, arena.wakes[0].from.lerp(arena.wakes[0].to, 0.5), 900)
+		arena._advance_wakes(0.1)
+		_check(arena.wet_enemies.has(1) == (rank == 3) and arena.burns.has(1) == (rank == 3), "Estela %d: elementos solo en el 3" % rank)
+	# Pulso cargado.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.CHARGED_PULSE: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		for _n in 5:
+			_parried(foe)
+		var charges := 2 if rank == 1 else 3
+		_check(arena.pulse_charges == charges, "Pulso cargado %d: tope (%d)" % [rank, arena.pulse_charges])
+		foe.position = Vector2(500.0 + arena.PULSE_REACH * 1.25, 400)
+		foe.phase = "chase"
+		arena.combat.mana = 100.0
+		_check(arena._start_pulse(), "Pulso cargado %d: sale" % rank)
+		_check(900 - int(foe.hp) == 8 * charges, "Pulso cargado %d: daño y alcance (%d)" % [rank, 900 - int(foe.hp)])
+		_check(arena.combat.mana == (100.0 if rank == 3 else 100.0 - arena.Combat.PULSE_COST), "Pulso cargado %d: maná (%s)" % [rank, arena.combat.mana])
+		_check(arena.pulse_charges == 0, "Pulso cargado %d: se gastan" % rank)
+		arena.pulse_time = 0.0
+	# Golpe a tiempo.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.TIMED_STRIKE: rank, Upgrade.SAP_STEAL: 1})
+		foe = _foe(0, Vector2(540, 400), 900)
+		_telegraph(foe)
+		arena.combat.mana = 50.0
+		_swing(true)
+		_check(arena.parry_followup > 0.0 and foe.phase == "stun", "Golpe a tiempo %d: cuenta como parry" % rank)
+		_check(arena.combat.mana == 66.0, "Golpe a tiempo %d: activa las de parry (%s)" % [rank, arena.combat.mana])  # 10 del pesado y 6 de Savia
+		var spent: float = arena.Combat.STAMINA_MAX - arena.combat.stamina
+		_check(spent == (0.0 if rank >= 2 else arena.Combat.HEAVY_COST - arena.Combat.LIGHT_COST), "Golpe a tiempo %d: estamina (%s)" % [rank, spent])
+		arena._queue_attack("light")
+		arena._buffered_attack_step(0.01)
+		_check(arena.attack_riposte and not arena.attack_resolved and arena.attack_time > 0.0, "Golpe a tiempo %d: la réplica corta la recuperación" % rank)
+		foe.position = Vector2(540, 400)
+		var before := int(foe.hp)
+		arena._advance_attack(arena.attack_impact + 0.001)
+		_check(before - int(foe.hp) == arena.RIPOSTE_DAMAGE * (2 if rank == 3 else 1), "Golpe a tiempo %d: réplica (%d)" % [rank, before - int(foe.hp)])
+		arena.attack_time = 0.0
+		arena._advance_parry(1.0)
+		foe = _foe(0, Vector2(540, 400), 900)
+		foe.phase = "chase"
+		arena.player = Vector2(500, 400)
+		arena.combat.stamina = 100.0
+		_swing(true)
+		_check(arena.parry_followup == 0.0, "Golpe a tiempo %d: sin aviso no cuenta" % rank)
+	for ranks: Dictionary in [{}, {Upgrade.TIMED_STRIKE: 1}]:
+		_style(true, ranks, "spear")
+		foe = _foe(0, Vector2(540, 400), 900)
+		_telegraph(foe)
+		_swing(true)
+		_check((arena.parry_followup > 0.0) == ranks.has(Upgrade.TIMED_STRIKE), "Golpe a tiempo con lanza (%s)" % ranks.has(Upgrade.TIMED_STRIKE))
+	# Las expediciones empezadas conservan su reparto.
+	var fresh: Array = RunProgress.pools([Upgrade.WATER_PULSE], true, false, RunProgress.VERSION)[0]
+	_check(fresh.size() == 23, "Contraataque: ahora veintitrés (%d)" % fresh.size())
+	_check(Upgrade.synergy_popup([Upgrade.WATER_PULSE], Upgrade.RIPOSTE_WAKE) != "", "Estela avisa de su elemento")
 
 func _test_berserker_ranks() -> void:
 	for rank in [2, 3]:
