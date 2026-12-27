@@ -814,6 +814,8 @@ func _dibujar_estados(estado: Dictionary, desde: Vector2) -> void:
 		colores.append(Color("e4f9ff") if hielo == 0.0 else Color("8cc6e9"))
 	if estado.get("prisa", false):
 		colores.append(Color("a0df8e"))
+	if estado.get("lento", false):  # Ojo atento 3
+		colores.append(Color("b9a3d9"))
 	for k in colores.size():
 		var en := desde + Vector2(16.0 * k, 0.0)
 		textos.draw_circle(en, 7.0, Color("d9cbb0"))

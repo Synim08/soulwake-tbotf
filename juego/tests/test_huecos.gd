@@ -47,6 +47,7 @@ func _run() -> void:
 	_test_attack_ranks()
 	_test_pulse_ranks()
 	_test_counter_ranks()
+	_test_counter_batch()
 	_test_berserker_ranks()
 	_test_berserker_batch()
 	_test_mace_rage()
@@ -255,6 +256,173 @@ func _test_counter_ranks() -> void:
 	_parried(foe)
 	_check(arena.arma.tips.has(0), "Lanza y parada 2: deja una punta")
 	_check(is_equal_approx(foe.time, arena.PARRY_STUN + 0.4), "Lanza y parada 3: aturde 0,4 s más")
+
+func _test_counter_batch() -> void:
+	var foe: Dictionary
+	var other: Dictionary
+	var hp: int
+	# Base: la ventana detiene todos los golpes que le caigan dentro.
+	_style(true, {})
+	foe = _foe(0, Vector2(540, 400), 900)
+	other = _foe(1, Vector2(500, 450), 900)
+	hp = arena.combat.hp
+	arena.combat.stamina = 50.0
+	arena.parry_time = 0.2
+	_hit(foe)
+	_hit(other)
+	_check(arena.combat.hp == hp and other.phase == "stun", "El parry detiene todos los golpes de la ventana")
+	_check(arena.combat.stamina == 50.0 + arena.Combat.LIGHT_COST, "La estamina vuelve una sola vez (%s)" % arena.combat.stamina)
+	arena._advance_parry(0.3)
+	_check(arena.parry_recovery == 0.0, "Un parry acertado no deja recuperación")
+	_hit(foe)
+	_check(arena.combat.hp < hp, "Fuera de la ventana el golpe entra")
+	# Tambaleo.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.STAGGER: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		other = _foe(1, Vector2(625, 400), 900)
+		_parried(foe)
+		_check((other.phase == "stun") == (rank >= 2), "Tambaleo %d: alcance" % rank)
+		_check((other.position.x > 625.0) == (rank == 3), "Tambaleo %d: empuja solo en el 3" % rank)
+		other.position = Vector2(590, 400)
+		other.phase = "chase"
+		_parried(foe)
+		_check(other.phase == "stun" and is_equal_approx(other.time, 0.5 if rank == 1 else 0.8), "Tambaleo %d: aturde al pegado" % rank)
+	# Ojo atento.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.KEEN_EYE: rank})
+		arena._start_parry()
+		_check(is_equal_approx(arena.parry_time, arena.PARRY_WINDOW * (1.3 if rank == 1 else 1.5)), "Ojo atento %d: ventana" % rank)
+		_check(arena.combat.stamina == 84.0, "Ojo atento %d: cuesta 16 (%s)" % [rank, arena.combat.stamina])
+	# Ojo atento 3: el tiempo se frena alrededor.
+	_style(true, {Upgrade.KEEN_EYE: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	_foe(1, Vector2(800, 400), 900)
+	_parried(foe)
+	_check(arena._enemy_time_rate(0) == 0.5 and arena._enemy_time_rate(1) == 1.0, "Ojo atento 3: frena solo a los cercanos")
+	_check(arena.slowed.has(0) and load("res://realtime/estados_elementales.gd").de_enemigo(arena, 0).get("lento", false), "Ojo atento 3: se ve en el enemigo")
+	arena._advance_parry(1.1)
+	_check(arena._enemy_time_rate(0) == 1.0, "Ojo atento 3: dura 1 s")
+	# Reflejo.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.REFLEX: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		hp = arena.combat.hp
+		_hit(foe)
+		_check(arena.combat.hp == hp and foe.phase == "stun", "Reflejo %d: para solo" % rank)
+		_check((arena.attack_time > 0.0 and arena.attack_riposte) == (rank == 3), "Reflejo %d: la réplica sola es del 3" % rank)
+		arena.attack_time = 0.0
+		arena._advance_parry(1.0)
+		_hit(foe)
+		_check(arena.combat.hp < hp, "Reflejo %d: no dos veces seguidas" % rank)
+		hp = arena.combat.hp
+		arena._advance_parry(25.0)
+		_hit(foe)
+		_check((arena.combat.hp == hp) == (rank >= 2), "Reflejo %d: recarga a los 20 s desde el 2" % rank)
+		arena._clear_parry()
+		hp = arena.combat.hp
+		_hit(foe)
+		_check(arena.combat.hp == hp, "Reflejo %d: vuelve en la sala siguiente" % rank)
+	# Segunda intención.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.SECOND_INTENT: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		_check(arena._start_parry(), "Segunda intención %d: primer parry" % rank)
+		arena._advance_parry(0.3)
+		_check(arena.parry_recovery == 0.0, "Segunda intención %d: sin espera" % rank)
+		var before: float = arena.combat.stamina
+		_check(arena._start_parry(), "Segunda intención %d: reintento" % rank)
+		_check(arena.combat.stamina == (before - arena.PARRY_COST if rank == 1 else before), "Segunda intención %d: estamina" % rank)
+		_hit(foe)
+		_check(is_equal_approx(foe.time, arena.PARRY_STUN * (2.0 if rank == 3 else 1.0)), "Segunda intención %d: aturde (%s)" % [rank, foe.time])
+		arena._clear_parry()
+		for _n in 2:
+			arena._start_parry()
+			arena._advance_parry(0.3)
+		_check(arena.parry_recovery > 0.0 and not arena._start_parry(), "Segunda intención %d: un solo reintento" % rank)
+	# Réplica de rayo.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.STORM_RIPOSTE: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		other = _foe(1, Vector2(540, 480), 900)
+		arena.wet_enemies[0] = 4.0
+		arena.wet_enemies[1] = 4.0
+		_parried(foe)
+		_swing()
+		var resist: float = 1.0 - arena._elemental_resistance(1, arena.ELEMENT_LIGHTNING) / 100.0
+		_check(900 - int(other.hp) == roundi((6 if rank == 1 else 9) * resist), "Réplica de rayo %d: salta (%d)" % [rank, 900 - int(other.hp)])
+		_check(900 - int(foe.hp) > arena.RIPOSTE_DAMAGE, "Réplica de rayo %d: cae sobre el atacante" % rank)
+		_check((other.phase == "stun") == (rank == 3), "Réplica de rayo %d: aturde solo en el 3" % rank)
+	for ranks: Dictionary in [{Upgrade.STORM_RIPOSTE: 1}, {Upgrade.STORM_RIPOSTE: 1, Upgrade.FROST_PARRY: 1}]:
+		var frost: bool = ranks.has(Upgrade.FROST_PARRY)
+		_style(true, ranks)
+		foe = _foe(0, Vector2(540, 400), 900)
+		other = _foe(1, Vector2(540, 480), 900)
+		arena.wet_enemies[1] = 4.0
+		if frost:
+			arena.wet_enemies[0] = 4.0
+		_parried(foe)
+		_swing()
+		_check((other.hp < 900) == frost, "Réplica de rayo: seco no descarga; congelado al parar, sí (%s)" % frost)
+	_check(Upgrade.synergy_popup([Upgrade.WATER_PULSE], Upgrade.STORM_RIPOSTE).contains("Rayo"), "Réplica de rayo avisa de su elemento")
+	_check(not RunProgress.pools([], true, false, RunProgress.VERSION)[0].has(Upgrade.STORM_RIPOSTE), "Sin agua no se ofrece")
+	# Racha de duelista.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.DUELIST: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		_parried(foe)
+		foe.position = Vector2(540, 400)
+		_swing()
+		_check(900 - int(foe.hp) == roundi(arena.RIPOSTE_DAMAGE * 1.25), "Racha %d: +25 %% (%d)" % [rank, 900 - int(foe.hp)])
+		for _n in 6:
+			_parried(foe)
+		_check(arena.duel_streak == (3 if rank == 1 else 5), "Racha %d: tope (%d)" % [rank, arena.duel_streak])
+		arena._advance_parry(0.3)  # se cierra la ventana: este golpe sí entra
+		_hit(foe)
+		_check(arena.duel_streak == (4 if rank == 3 else 0), "Racha %d: al recibir daño (%d)" % [rank, arena.duel_streak])
+	# Savia robada.
+	for rank in [1, 2, 3]:
+		_style(true, {Upgrade.SAP_STEAL: rank})
+		foe = _foe(0, Vector2(540, 400), 900)
+		arena.combat.mana = 50.0
+		arena.combat.hp = 20
+		_parried(foe)
+		_check(arena.combat.mana == (56.0 if rank == 1 else 60.0), "Savia robada %d: maná (%s)" % [rank, arena.combat.mana])
+		_check(arena.combat.hp == (21 if rank == 3 else 20), "Savia robada %d: cura solo en el 3" % rank)
+		for _n in 12:
+			_parried(foe)
+		_check(arena.combat.hp == (28 if rank == 3 else 20), "Savia robada %d: tope por sala (%d)" % [rank, arena.combat.hp])
+		arena._clear_parry()
+		_parried(foe)
+		_check(arena.combat.hp == (29 if rank == 3 else 20), "Savia robada %d: sala nueva" % rank)
+	# Réplica en abanico.
+	for rank in [0, 1, 2]:
+		_style(true, {Upgrade.FAN_RIPOSTE: rank} if rank > 0 else {})
+		foe = _foe(0, Vector2(540, 400), 900)
+		other = _foe(1, Vector2(505, 450), 900)
+		_parried(foe)
+		_swing()
+		_check((other.hp < 900) == (rank >= 1), "Abanico %d: alcanza al lado" % rank)
+		arena.attack_time = 0.0
+		arena.player = Vector2(500, 400)
+		foe = _foe(0, Vector2(540, 400), 900)
+		other = _foe(1, Vector2(455, 400), 900)
+		_parried(foe)
+		_swing()
+		_check((other.hp < 900) == (rank >= 2), "Abanico %d: detrás solo en círculo" % rank)
+	_style(true, {Upgrade.FAN_RIPOSTE: 3})
+	foe = _foe(0, Vector2(540, 400), 900)
+	other = _foe(1, Vector2(530, 420), 1)
+	_parried(foe)
+	_swing()
+	_check(other.hp == 0 and arena.parry_followup > 0.0, "Abanico 3: si derrota, otra réplica")
+	arena._queue_attack("light")
+	arena._buffered_attack_step(0.01)
+	_check(arena.attack_riposte and not arena.attack_resolved and arena.attack_time > 0.0, "Abanico 3: sale enseguida")
+	# Las expediciones empezadas conservan su reparto.
+	var old: Array = RunProgress.pools([Upgrade.WATER_PULSE], true, false, RunProgress.COUNTER_BATCH_VERSION - 1)[0]
+	var now: Array = RunProgress.pools([Upgrade.WATER_PULSE], true, false, RunProgress.VERSION)[0]
+	_check(old.size() == 8 and now.size() == 16, "Contraataque: antes ocho, ahora dieciséis (%d %d)" % [old.size(), now.size()])
 
 func _test_berserker_ranks() -> void:
 	for rank in [2, 3]:

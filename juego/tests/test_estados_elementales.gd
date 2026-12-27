@@ -3,7 +3,7 @@ extends SceneTree
 
 const Route = preload("res://realtime/exploration.tscn")
 const Estados = preload("res://realtime/estados_elementales.gd")
-const VACIO := {"quemadura": 0, "mojado": false, "hielo": -1.0, "prisa": false}
+const VACIO := {"quemadura": 0, "mojado": false, "hielo": -1.0, "prisa": false, "lento": false}
 
 var arena
 var checks := 0
@@ -34,7 +34,7 @@ func _run() -> void:
 	arena.chilled_enemies[0].rate = 0.5
 	_check(is_equal_approx(Estados.de_enemigo(arena, 0).hielo, 0.5), "Ralentizado: hielo 0,5")
 	arena.sap_haste[0] = 2.0
-	_check(Estados.de_enemigo(arena, 0) == {"quemadura": 3, "mojado": true, "hielo": 0.5, "prisa": true}, "Los cuatro estados a la vez")
+	_check(Estados.de_enemigo(arena, 0) == {"quemadura": 3, "mojado": true, "hielo": 0.5, "prisa": true, "lento": false}, "Los cuatro estados a la vez")
 	arena._probar_efectos_elementales()
 	_check(arena.fire_blasts.size() == 1 and not arena.gale_flash.is_empty() and not arena.lightning_arcs.is_empty(), "F9 lanza explosión, vendaval y descarga")
 	arena.combat.mark_defeated(0, arena.enemies.size(), false)

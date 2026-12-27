@@ -3,16 +3,17 @@ extends RefCounted
 ## Solo lee: las reglas siguen en la arena.
 
 
-## {quemadura: cargas 0..3, mojado, hielo: -1 sin hielo / 0 congelado / 0..1 ralentizado, prisa}
+## {quemadura: cargas 0..3, mojado, hielo: -1 sin hielo / 0 congelado / 0..1 ralentizado, prisa, lento}
 static func de_enemigo(arena: Node, index: int) -> Dictionary:
 	if not arena._enemy_available(index):
-		return {"quemadura": 0, "mojado": false, "hielo": -1.0, "prisa": false}
+		return {"quemadura": 0, "mojado": false, "hielo": -1.0, "prisa": false, "lento": false}
 	var ritmo: float = arena._enemy_ice_rate(index)
 	return {
 		"quemadura": int(arena.burns[index].stacks) if arena.burns.has(index) else 0,
 		"mojado": arena.wet_enemies.has(index),
 		"hielo": ritmo if ritmo < 1.0 else -1.0,
 		"prisa": arena.sap_haste.has(index),
+		"lento": arena.slowed.has(index),
 	}
 
 
