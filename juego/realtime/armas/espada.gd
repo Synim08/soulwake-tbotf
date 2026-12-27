@@ -372,7 +372,7 @@ func _light_swing_pose(elapsed: float, step: int) -> Dictionary:
 	var windup: float = LIGHT_SECOND_PREPARATION if second else LIGHT_FIRST_PREPARATION
 	var swing_time: float = LIGHT_SECOND_SWEEP_TIME if second else LIGHT_FIRST_SWEEP_TIME
 	var total: float = COMBO_SECOND_DURATION if second else 0.28
-	var half_angle: float = acos(LIGHT_SECOND_AIM_THRESHOLD if second else LIGHT_FIRST_AIM_THRESHOLD)
+	var half_angle: float = acos(arena._fan_aim(LIGHT_SECOND_AIM_THRESHOLD if second else LIGHT_FIRST_AIM_THRESHOLD))  # Réplica en abanico
 	var start_angle: float = half_angle if second else -half_angle
 	var end_angle: float = -half_angle if second else half_angle
 	var neutral_angle: float = 0.0

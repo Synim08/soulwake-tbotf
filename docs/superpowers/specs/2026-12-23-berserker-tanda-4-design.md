@@ -1,6 +1,6 @@
 # Berserker: cuarta y última tanda
 
-Aprobada y programada el 23 de diciembre de 2026. Falta jugarla. Con ella el Berserker queda completo: 30 mejoras propias (10 defensivas) y 12 sinergias.
+Aprobada y programada el 23 de diciembre de 2026. Jugada (26 de diciembre). Con ella el Berserker queda completo: 30 mejoras propias (10 defensivas) y 12 sinergias.
 
 | Mejora (id) | Tipo | Rango 1 | Rango 2 | Rango 3 |
 |---|---|---|---|---|

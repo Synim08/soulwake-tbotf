@@ -31,7 +31,16 @@ const COUNTER_NAMES := {
 	DUEL_MARK: "Marca de duelo",
 	MACE_PARRY: "Mazo y parada",  # del mazo: al final, para que las ofertas guardadas no cambien
 	SPEAR_PARRY: "Lanza y parada",  # de la lanza: detrás de las del mazo, por lo mismo
+	STAGGER: "Tambaleo",
+	KEEN_EYE: "Ojo atento",
+	REFLEX: "Reflejo",
+	SECOND_INTENT: "Segunda intención",
+	STORM_RIPOSTE: "Réplica de rayo",
+	DUELIST: "Racha de duelista",
+	SAP_STEAL: "Savia robada",
+	FAN_RIPOSTE: "Réplica en abanico",
 }
+const COUNTER_V17 := [EMBER_HEAVY, CUT_AND_PARRY, SIDESTEP_PARRY, REMOTE_PULSE, TIDE_PARRY, FROST_PARRY, RETURN_SHOT, DUEL_MARK, MACE_PARRY, SPEAR_PARRY]  # las ofertas guardadas hasta la 17
 const COUNTER_V7 := [EMBER_HEAVY, CUT_AND_PARRY, SIDESTEP_PARRY, REMOTE_PULSE]  # las ofertas guardadas hasta la versión 7 solo conocen estas
 const TIDE_PARRY := "tide_parry"
 const FROST_PARRY := "frost_parry"
@@ -39,6 +48,14 @@ const RETURN_SHOT := "return_shot"
 const DUEL_MARK := "duel_mark"
 const DUEL_MARK_TIME := 3.0
 const DUEL_MARK_MULTIPLIER := 1.20
+const STAGGER := "stagger"
+const KEEN_EYE := "keen_eye"
+const REFLEX := "reflex"
+const SECOND_INTENT := "second_intent"
+const STORM_RIPOSTE := "storm_riposte"
+const DUELIST := "duelist_streak"
+const SAP_STEAL := "sap_steal"
+const FAN_RIPOSTE := "fan_riposte"
 const GUARD_EMBERS := "guard_embers"
 const WALL_STEP := "wall_step"
 const GUARD_WAVE := "guard_wave"
@@ -217,6 +234,14 @@ const RANKS := {
 	FROST_PARRY: ["La congelación dura el doble.", "Además, ralentiza a quien no esté mojado."],
 	RETURN_SHOT: ["El proyectil devuelto hace un 50 % más de daño.", "Además, sigue hacia un segundo enemigo."],
 	DUEL_MARK: ["El marcado recibe un 30 % más de daño.", "Además, dura 5 s y pasa a otro enemigo si muere el marcado."],
+	STAGGER: ["Llega más lejos y aturde 0,8 s.", "Además, los empuja."],
+	KEEN_EYE: ["La ventana dura un 50 % más.", "Además, al acertar, los enemigos cercanos van a la mitad de velocidad 1 s."],
+	REFLEX: ["Se recarga cada 20 s.", "Además, das la réplica sola."],
+	SECOND_INTENT: ["El reintento no gasta estamina.", "Además, si acierta, aturde el doble."],
+	STORM_RIPOSTE: ["El rayo pega un 50 % más.", "Además, aturde 0,5 s a quien alcanza."],
+	DUELIST: ["Hasta +125 %.", "Además, un golpe quita solo una marca."],
+	SAP_STEAL: ["Recupera 10 de maná.", "Además, cura 1, hasta 8 por sala."],
+	FAN_RIPOSTE: ["Corta en círculo.", "Además, si derrota a alguien, puedes dar otra enseguida."],
 	MACE_PARRY: ["El parry además aturde 0,4 s más.", "Además, el empujado choca y daña a otros."],
 	SPEAR_PARRY: ["El parry deja una punta clavada.", "Además, aturde 0,4 s más."],
 	RELENTLESS: ["Funciona desde 35 de ira.", "Además, devuelve 8 de estamina."],
@@ -386,6 +411,7 @@ const REACTIONS := [
 	["Fuego", [EMBER_SPREAD], BURN_SOURCES, "Brasa viajera hace que esa quemadura estalle más lejos y se contagie."],
 	["Hielo", [FROST_SHIELD], SOAK_SOURCES, "Escudo escarchado frena a quien paras estando mojado."],
 	["Hielo", [FROST_PARRY], SOAK_SOURCES, "Parry gélido congela a quien ya está mojado."],
+	["Rayo", [STORM_RIPOSTE], SOAK_SOURCES, "La réplica descarga un rayo si paraste a alguien mojado."],
 ]
 
 ## Texto del popup: todo lo que `id` combina con lo que llevas, con qué y qué hace; "" si nada.
@@ -491,6 +517,14 @@ static func description(id: String) -> String:
 		FROST_PARRY: return "Un parry a un enemigo mojado lo congela."
 		RETURN_SHOT: return "Un parry a un proyectil se lo devuelve a quien lo lanzó."
 		DUEL_MARK: return "El enemigo del parry recibe un 20 % más de daño de tus golpes durante 3 s."
+		STAGGER: return "Tu parry aturde 0,5 s a los que están pegados al atacante."
+		KEEN_EYE: return "La ventana del parry dura un 30 % más, pero cuesta 16 de estamina."
+		REFLEX: return "Una vez por sala, un golpe que ibas a recibir se para solo."
+		SECOND_INTENT: return "Si fallas un parry, puedes volver a intentarlo una vez sin espera."
+		STORM_RIPOSTE: return "Si el atacante está mojado, la réplica descarga un rayo que salta entre mojados."
+		DUELIST: return "+25 % a la réplica por cada parry sin recibir daño, hasta +75 %."
+		SAP_STEAL: return "Cada parry acertado devuelve 6 de maná."
+		FAN_RIPOSTE: return "La réplica corta en arco amplio y alcanza a todos."
 		CRASH: return "Si un ligero del mazo estrella a un enemigo contra una roca u otro enemigo, los dos reciben +%d de daño y quedan aturdidos." % CRASH_DAMAGE
 		INERTIA: return "Si aciertas el segundo ligero, el siguiente pesado empieza con un tercio de carga."
 		WHIRL: return "El pesado con carga completa atrae hacia ti a los enemigos de la mitad exterior de su área."

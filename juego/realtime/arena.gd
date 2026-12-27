@@ -111,6 +111,17 @@ const PARRY_STEP_DISTANCE := 34.0
 const PARRY_LONG_STEP := 60.0  # Paso de costado 2
 const PARRY_STEP_SAFE := 0.30
 const PARRY_EXTRA_STUN := 0.4  # Mazo y parada 2, Lanza y parada 3
+const PARRY_RETRY_TIME := 0.6  # Segunda intención: lo que dura el reintento
+const KEEN_WINDOW := [1.0, 1.3, 1.5, 1.5]  # Ojo atento, por rango
+const KEEN_COST := 16.0
+const KEEN_SLOW_RADIUS := 150.0  # Ojo atento 3
+const KEEN_SLOW_TIME := 1.0
+const KEEN_SLOW_RATE := 0.5
+const REFLEX_REST := 20.0
+const STORM_DAMAGE := 8  # Réplica de rayo
+const STORM_JUMP := 6
+const STORM_STUN := 0.5
+const SAP_STEAL_CAP := 8  # curación de Savia robada por sala
 const RIPOSTE_DAMAGE := 20 # el premio por parar bien: un tercio de la vida del slime más duro (58), con cualquier arma
 const RIPOSTE_ADVANCE_DISTANCE := 70.5 # Amplía de 115 a 149,5 la distancia inicial de réplica.
 const RIPOSTE_AIM_THRESHOLD := 0.57 # Aproximadamente 55 grados a cada lado.
@@ -421,6 +432,17 @@ var parry_followup := 0.0
 var combo_connected := false  # acertó el ligero del combo del arma (Impulso, Corte y parada)
 var leap_landing := false  # el golpe que se resuelve es el aterrizaje de un salto
 var parry_flash := 0.0
+var parry_catch := 0.0  # lo que queda de ventana tras acertar: detiene también los siguientes golpes
+var parry_retry := 0.0  # Segunda intención: tiempo que queda para reintentar
+var parry_second := false  # este parry es el reintento
+var parry_soaked := false  # el parado estaba mojado al pararlo
+var reflex_rest := 0.0
+var slowed: Array = []  # Ojo atento 3: los que van a media velocidad
+var slow_time := 0.0
+var sap_healed := 0  # shortcut: no se guarda; reanudar repone el tope
+var duel_streak := 0  # Racha de duelista
+var riposte_source: Dictionary = {}  # a quién paraste antes de esta réplica
+var riposte_soaked := false
 var parry_facing := Vector2.RIGHT
 var parry_target: Dictionary = {}
 var duel_marks: Dictionary = {}  # Marca de duelo: índice del enemigo -> segundos que le quedan
@@ -723,6 +745,7 @@ func _reset_positions() -> void:
 	war_time = 0.0
 	chain_hits = 0
 	chain_spared = false
+	duel_streak = 0
 	dodge_time = 0.0
 	sundered = {}
 	overflow_rest = 0.0
@@ -2336,7 +2359,7 @@ func _queue_attack(action: String) -> bool:
 	if combat.is_drinking() and combat.drink_time > DRINK_INPUT_WINDOW:
 		return false
 	# No aceptar un tercer ligero ni borrar otra acción pendiente por esta pulsación inválida.
-	if action == "light" and attack_time > 0.0 and ((arma.light_combo_step == 3 and not arma.link_ready() and not arma.link_pending()) or (arma.light_combo_step == 2 and not arma.finisher_ready() and not arma.finisher_pending())):
+	if action == "light" and attack_time > 0.0 and parry_followup <= 0.0 and ((arma.light_combo_step == 3 and not arma.link_ready() and not arma.link_pending()) or (arma.light_combo_step == 2 and not arma.finisher_ready() and not arma.finisher_pending())):
 		return false
 	potion_buffer = 0.0
 	# El pesado posterior reemplaza incluso un segundo ligero ya preparado.
@@ -2738,6 +2761,9 @@ func _buffered_attack_step(delta: float) -> void:
 			pending_attack = ""
 			pending_time = 0.0
 		return
+	if pending_attack == "light" and attack_riposte and attack_resolved and attack_time > 0.0 and parry_followup > 0.0:
+		attack_time = 0.0  # con otra réplica ganada, no se espera a recuperar
+		arma.combo_queued = false
 	if attack_time > 0.0 and pending_attack in ["light", "heavy"] and arma.queue(pending_attack):
 		# El arma decide si la pulsación encadena su combo; no gasta estamina aún.
 		pending_attack = ""
@@ -2904,8 +2930,15 @@ func _start_parry() -> bool:
 	var cancel := attack_time > 0.0 and attack_resolved and (combo_connected or after_first) and _level_upgrade(Upgrade.CUT_AND_PARRY)
 	if attack_time > 0.0 and not cancel:
 		return false
-	if not combat.spend_parry(0.0 if cancel and _rank(Upgrade.CUT_AND_PARRY) >= 3 else PARRY_COST):
+	var retry := parry_retry > 0.0
+	var cost := KEEN_COST if _level_upgrade(Upgrade.KEEN_EYE) else PARRY_COST
+	if (cancel and _rank(Upgrade.CUT_AND_PARRY) >= 3) or (retry and _rank(Upgrade.SECOND_INTENT) >= 2):
+		cost = 0.0
+	if not combat.spend_parry(cost):
 		return false
+	parry_second = retry
+	parry_retry = 0.0
+	parry_catch = 0.0
 	attack_time = 0.0
 	arma.light_combo_step = 0
 	arma.heavy_combo_step = 0
@@ -2916,19 +2949,29 @@ func _start_parry() -> bool:
 	potion_buffer = 0.0
 	parry_followup = 0.0
 	parry_facing = aim
-	parry_time = PARRY_WINDOW
+	parry_time = PARRY_WINDOW * KEEN_WINDOW[_rank(Upgrade.KEEN_EYE)]
 	combat.message = "Parry"
 	_sync()
 	return true
 
 func _advance_parry(delta: float) -> void:
 	parry_recovery = maxf(0.0, parry_recovery - delta)
+	parry_catch = maxf(0.0, parry_catch - delta)
+	parry_retry = maxf(0.0, parry_retry - delta)
+	reflex_rest = maxf(0.0, reflex_rest - delta)
+	slow_time = maxf(0.0, slow_time - delta)
+	if slow_time == 0.0:
+		slowed = []
 	if parry_time > 0.0:
 		var elapsed_after_window := maxf(0.0, delta - parry_time)
 		parry_time = maxf(0.0, parry_time - delta)
 		if parry_time <= 0.0:
 			parry_recovery = maxf(0.0, PARRY_RECOVERY - elapsed_after_window)
 			combat.message = "Parry fallido."
+			if _level_upgrade(Upgrade.SECOND_INTENT) and not parry_second:
+				parry_recovery = 0.0
+				parry_retry = PARRY_RETRY_TIME
+				combat.message = "Parry fallido · reinténtalo."
 	parry_followup = maxf(0.0, parry_followup - delta)
 	parry_flash = maxf(0.0, parry_flash - delta)
 	if parry_followup == 0.0:
@@ -2940,6 +2983,13 @@ func _clear_parry() -> void:
 	parry_followup = 0.0
 	parry_target = {}
 	parry_flash = 0.0
+	parry_catch = 0.0
+	parry_retry = 0.0
+	parry_second = false
+	reflex_rest = 0.0  # lo que va por sala se repone aquí
+	slow_time = 0.0
+	slowed = []
+	sap_healed = 0
 	arma.second_light_connected = false
 	combo_connected = false
 	remote_pulse_origin = Vector2.INF
@@ -2996,6 +3046,8 @@ func _start_attack(heavy: bool, second_light: bool = false, follow_up: bool = fa
 	attack_direction = aim
 	attack_riposte = not heavy and parry_followup > 0.0
 	riposte_target = _find_riposte_target() if attack_riposte else -1
+	riposte_source = parry_target if attack_riposte else {}
+	riposte_soaked = attack_riposte and parry_soaked
 	attack_sidestep = false
 	attack_ember_source = parry_target if attack_has_embers else {}
 	if attack_riposte and _level_upgrade(Upgrade.SIDESTEP_PARRY):
@@ -3127,6 +3179,13 @@ func _sweep_contacts(target: Vector2, reach: float, aim_threshold: float, radius
 	var contact := Geometry2D.get_closest_point_to_segment(offset, Vector2.ZERO, edge)
 	return offset.distance_squared_to(contact) <= radius * radius
 
+## Réplica en abanico abre el corte de la réplica: media vuelta y, desde el rango 2, en círculo.
+func _fan_aim(aim_threshold: float) -> float:
+	var fan := _rank(Upgrade.FAN_RIPOSTE) if attack_riposte and not attack_heavy else 0
+	if fan == 0:
+		return aim_threshold
+	return minf(aim_threshold, 0.0) if fan == 1 else -1.0
+
 func _resolve_attack() -> void:
 	var light_second := arma.light_combo_step == 2
 	# Golpe de escudo: el ligero sigue siendo ligero (alcance, animación), pero pega y activa lo del pesado.
@@ -3164,6 +3223,7 @@ func _resolve_attack() -> void:
 		damage = RIPOSTE_DAMAGE
 		if attack_sidestep and _rank(Upgrade.SIDESTEP_PARRY) >= 3:
 			damage = roundi(damage * 1.5)
+		damage = roundi(damage * (1.0 + 0.25 * duel_streak))
 	if raging:
 		pass
 	elif heavy_effects and _level_upgrade(Upgrade.HEAVY_EDGE):
@@ -3189,7 +3249,11 @@ func _resolve_attack() -> void:
 		damage = roundi(damage * Combat.PACT_DAMAGE_MULTIPLIER)
 		combat.pact_charged = false
 		combat.message = "Represalia consumida."
-	var aim_threshold: float = golpe.aim
+	var aim_threshold: float = _fan_aim(golpe.aim)
+	var fan := attack_riposte and not heavy_effects and _rank(Upgrade.FAN_RIPOSTE) > 0
+	var storm_at := enemies.find(riposte_source) if attack_riposte and not heavy_effects and _level_upgrade(Upgrade.STORM_RIPOSTE) else -1
+	if storm_at >= 0 and not (enemies[storm_at].hp > 0 and (riposte_soaked or wet_enemies.has(storm_at))):
+		storm_at = -1
 	var embers: bool = attack_has_embers or golpe.fire or (raging and _level_upgrade(Upgrade.BURNING_FURY)) or (blood and _synergy("Sangre hirviendo"))
 	var from_parry := attack_has_embers
 	attack_has_embers = false
@@ -3234,7 +3298,7 @@ func _resolve_attack() -> void:
 			continue
 		if _path_blocked(player, enemy.position):
 			continue
-		if golpe.get("single", false) and index != only:
+		if golpe.get("single", false) and index != only and not fan:
 			continue
 		var guard := _beetle_guard_blocking(index, player)
 		if not guard.is_empty():
@@ -3424,8 +3488,13 @@ func _resolve_attack() -> void:
 			combat.message = "Impulso listo: tu próximo pesado cuesta 35 de estamina."
 		if first_hit:
 			_credit_hit(hits, 10.0 if attack_heavy else 5.0)
+		if storm_at >= 0:
+			_storm(storm_at, defeated_now)
 		if _register_defeats(defeated_now):
 			return
+		if fan and _rank(Upgrade.FAN_RIPOSTE) >= 3 and not defeated_now.is_empty():
+			parry_followup = PARRY_FOLLOWUP  # otra réplica
+			parry_target = riposte_source
 		var doubled: bool = golpe.burns > 1 or (raging and _rank(Upgrade.BURNING_FURY) >= 2) or (from_parry and _rank(Upgrade.EMBER_HEAVY) >= 2)
 		for index in burned:
 			_apply_burn(index)
@@ -3665,23 +3734,8 @@ func _resolve_gale_cut(aim_threshold: float) -> void:
 		if not _gale_reaches(index, aim_threshold):
 			continue
 		_strike_with_lightning(index, player, 8, struck, defeated_now)
-		if not _conducts_lightning(index):
-			continue
-		var chain: Array[int] = [index]
-		while not chain.is_empty() and struck.size() < LIGHTNING_TARGET_LIMIT:
-			var source := int(chain.pop_front())
-			var from: Vector2 = enemies[source].position
-			for target in enemies.size():
-				if struck.size() >= LIGHTNING_TARGET_LIMIT:
-					break
-				if struck.has(target) or not _enemy_available(target) or not _conducts_lightning(target):
-					continue
-				var to: Vector2 = enemies[target].position
-				var shared_water := _in_fire_trial_water(from) and _in_fire_trial_water(to)
-				if (not shared_water and from.distance_to(to) > LIGHTNING_JUMP_REACH) or _path_blocked(from, to):
-					continue
-				_strike_with_lightning(target, from, 6, struck, defeated_now)
-				chain.append(target)
+		if _conducts_lightning(index):
+			_lightning_jumps(index, 6, struck, defeated_now)
 	if not struck.is_empty():
 		_finish_element_damage(defeated_now)
 	if combat.status != "active":
@@ -3691,6 +3745,37 @@ func _resolve_gale_cut(aim_threshold: float) -> void:
 			continue
 		if not chilled_enemies.has(index) and _gale_reaches(index, aim_threshold):
 			_apply_ice(index)
+
+## El rayo salta desde `first` de mojado en mojado.
+func _lightning_jumps(first: int, damage: int, struck: Array[int], defeated_now: Array[int]) -> void:
+	var chain: Array[int] = [first]
+	while not chain.is_empty() and struck.size() < LIGHTNING_TARGET_LIMIT:
+		var source := int(chain.pop_front())
+		var from: Vector2 = enemies[source].position
+		for target in enemies.size():
+			if struck.size() >= LIGHTNING_TARGET_LIMIT:
+				break
+			if struck.has(target) or not _enemy_available(target) or not _conducts_lightning(target):
+				continue
+			var to: Vector2 = enemies[target].position
+			var shared_water := _in_fire_trial_water(from) and _in_fire_trial_water(to)
+			if (not shared_water and from.distance_to(to) > LIGHTNING_JUMP_REACH) or _path_blocked(from, to):
+				continue
+			_strike_with_lightning(target, from, damage, struck, defeated_now)
+			chain.append(target)
+
+## Réplica de rayo: cae sobre el que paraste y salta entre mojados.
+func _storm(index: int, defeated_now: Array[int]) -> void:
+	var rank := _rank(Upgrade.STORM_RIPOSTE)
+	var boost := 1.5 if rank >= 2 else 1.0
+	var struck: Array[int] = []
+	_strike_with_lightning(index, player, roundi(STORM_DAMAGE * boost), struck, defeated_now)
+	_lightning_jumps(index, roundi(STORM_JUMP * boost), struck, defeated_now)
+	if rank < 3:
+		return
+	for hit in struck:
+		if enemies[hit].hp > 0 and not _elite_or_boss(hit) and (enemies[hit].phase != "stun" or enemies[hit].time < STORM_STUN):
+			_stun_enemy(hit, STORM_STUN)
 
 func _gale_reach() -> float:
 	return GALE_REACH * (1.5 if _rank(Upgrade.GALE_CUT) >= 2 else 1.0)
@@ -3715,7 +3800,7 @@ func _apply_ice(index: int, slow_only := false) -> void:
 
 ## Ritmo del enemigo: el hielo, las grietas del Temblor y las puntas con Lastre lo frenan.
 func _enemy_time_rate(index: int) -> float:
-	return arma.enemy_pace(index) * _enemy_ice_rate(index) * (Upgrade.TREMOR_SLOW if _in_tremor(index) else 1.0)
+	return arma.enemy_pace(index) * _enemy_ice_rate(index) * (Upgrade.TREMOR_SLOW if _in_tremor(index) else 1.0) * (KEEN_SLOW_RATE if slowed.has(index) else 1.0)
 
 func _in_tremor(index: int) -> bool:
 	return not tremor.is_empty() and Vector2(enemies[index].position).distance_to(tremor.position) <= float(tremor.radius)
@@ -5206,7 +5291,7 @@ func _enemy_impact(index: int) -> void:
 
 func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_cost: float,
 		along_charge: bool = false, attacker: Dictionary = {}, projectile: bool = false) -> void:
-	if _try_parry(attacker, projectile):
+	if _try_parry(attacker, projectile) or _reflex(attacker, projectile):
 		if projectile and _level_upgrade(Upgrade.RETURN_SHOT):  # vuelve por donde vino, hacia quien la lanzó
 			var rank := _rank(Upgrade.RETURN_SHOT)
 			projectiles.append({"position": center, "direction": to_source, "time": SPIT_LIFETIME, "deflected": true, "power": 1.5 if rank >= 2 else 1.0, "bounce": rank >= 3})
@@ -5268,6 +5353,8 @@ func _apply_enemy_hit(center: Vector2, to_source: Vector2, damage: int, guard_co
 		else:
 			chain_hits = 0
 			chain_spared = false
+	if int(result.damage) > 0:
+		duel_streak = maxi(0, duel_streak - 1) if _rank(Upgrade.DUELIST) >= 3 else 0
 	if int(result.damage) > 0 and rage >= 50.0 and reprisal_rest <= 0.0 and _rank(Upgrade.REPRISAL) > 0:
 		reprisal_due = true
 	_gain_rage(RAGE_HURT)
@@ -5355,20 +5442,28 @@ func _softened(damage: int) -> int:
 	return maxi(1, damage)
 
 func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
-	if not counter_style or parry_time <= 0.0 or combat.status != "active" or combat.invulnerable > 0.0:
+	if not counter_style or (parry_time <= 0.0 and parry_catch <= 0.0) or combat.status != "active" or combat.invulnerable > 0.0:
 		return false
 	if attacker.is_empty() and not projectile:
 		return false
+	var first := parry_time > 0.0  # lo que ganas tú, una vez por parry; lo que sufre cada atacante, siempre
+	if first:
+		parry_catch = parry_time
 	parry_time = 0.0
 	parry_recovery = 0.0
 	parry_followup = PARRY_FOLLOWUP
 	parry_flash = PARRY_FEEDBACK_DURATION
-	parry_target = attacker
-	combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Combat.LIGHT_COST)
+	if first or not attacker.is_empty():
+		parry_target = attacker
+		parry_soaked = false
+	if first:
+		combat.stamina = minf(Combat.STAMINA_MAX, combat.stamina + Combat.LIGHT_COST)
+		_parry_reward()
 	quiet_time = 0.0
 	var marcado := enemies.find(attacker) if not attacker.is_empty() else -1
 	if marcado >= 0:
 		var soaked := wet_enemies.has(marcado)
+		parry_soaked = soaked
 		if soaked and _level_upgrade(Upgrade.FROST_PARRY) and not chilled_enemies.has(marcado):
 			_apply_ice(marcado)
 			if _rank(Upgrade.FROST_PARRY) >= 2:
@@ -5386,17 +5481,20 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 		if _level_upgrade(Upgrade.DUEL_MARK):
 			duel_marks[marcado] = Upgrade.DUEL_MARK_TIME if _rank(Upgrade.DUEL_MARK) < 3 else 5.0
 	if not attacker.is_empty():
+		var boost := 2.0 if parry_second and _rank(Upgrade.SECOND_INTENT) >= 3 else 1.0
 		if attacker.phase == "stone_hit":
 			_open_stone_flank(attacker)
-			attacker.time *= PARRY_STUN_MULTIPLIER
+			attacker.time *= PARRY_STUN_MULTIPLIER * boost
 		else:
 			var boss_charge: bool = attacker.phase in ["dash", "ram_charge"]
 			attacker.phase = "stun"
-			attacker.time = PARRY_BOSS_STUN if boss_charge else PARRY_STUN
+			attacker.time = (PARRY_BOSS_STUN if boss_charge else PARRY_STUN) * boost
 			attacker.duration = attacker.time
 			if _register_defeats(arma.on_parry(marcado, projectile)):
 				return true
-	if marcado >= 0 and _rank(Upgrade.TIDE_PARRY) >= 3:
+	if marcado >= 0:
+		_stagger(marcado)
+	if first and marcado >= 0 and _rank(Upgrade.TIDE_PARRY) >= 3:
 		tide_parries += 1
 		if tide_parries % 3 == 0:
 			_tide_wave()
@@ -5414,12 +5512,62 @@ func _try_parry(attacker: Dictionary, projectile: bool) -> bool:
 					_apply_burn(index)
 			if combat.status != "active":  # la explosión de una quemadura puede acabar la expedición
 				return true
-	if _has_upgrade(Upgrade.RESONANT_GUARD):
-		combat.gain_mana(Upgrade.GUARD_MANA)
 	if combat.pact == Combat.RETALIATION_PACT:
 		combat.pact_charged = true
 	combat.message = "Proyectil desviado." if projectile else "Parry · el atacante queda expuesto."
+	if duel_streak > 0:
+		combat.message += " · Racha ×%d" % duel_streak
 	_save()
+	_sync()
+	return true
+
+## Lo que gana el jugador, una vez por parry.
+func _parry_reward() -> void:
+	if _rank(Upgrade.KEEN_EYE) >= 3:
+		slowed = _near(player, KEEN_SLOW_RADIUS)
+		slow_time = KEEN_SLOW_TIME
+		guard_wave = {"position": player, "radius": KEEN_SLOW_RADIUS, "color": Color("6f5a8c")}  # el borrón marca hasta dónde
+	if _has_upgrade(Upgrade.RESONANT_GUARD):
+		combat.gain_mana(Upgrade.GUARD_MANA)
+	var sap := _rank(Upgrade.SAP_STEAL)
+	if sap > 0:
+		combat.gain_mana(6.0 if sap == 1 else 10.0)
+		if sap >= 3 and sap_healed < SAP_STEAL_CAP and combat.hp < combat.max_hp():
+			combat.hp += 1
+			sap_healed += 1
+	var duel := _rank(Upgrade.DUELIST)
+	if duel > 0:
+		duel_streak = mini(duel_streak + 1, 3 if duel == 1 else 5)
+
+## Tambaleo: el parry también aturde a los pegados al atacante; élites y jefes aguantan.
+func _stagger(center: int) -> void:
+	var rank := _rank(Upgrade.STAGGER)
+	if rank == 0:
+		return
+	var time := 0.5 if rank == 1 else 0.8
+	for beside: int in _near(enemies[center].position, 60.0 if rank == 1 else 95.0):
+		var foe := enemies[beside]
+		if beside == center or _elite_or_boss(beside) or foe.phase == "air":
+			continue
+		if foe.phase != "stun" or foe.time < time:
+			_stun_enemy(beside, time)
+		if rank >= 3:
+			foe.position = _slide(foe.position, player.direction_to(foe.position) * Upgrade.GUARD_WAVE_PUSH, ENEMY_RADIUS)
+
+## Reflejo: el golpe se para solo, como un parry. Una vez por sala; desde el rango 2 se recarga.
+func _reflex(attacker: Dictionary, projectile: bool) -> bool:
+	var rank := _rank(Upgrade.REFLEX)
+	if not counter_style or rank == 0 or reflex_rest > 0.0 or (attacker.is_empty() and not projectile) or combat.status != "active" or combat.invulnerable > 0.0:
+		return false
+	reflex_rest = INF if rank == 1 else REFLEX_REST
+	parry_time = PARRY_WINDOW
+	_try_parry(attacker, projectile)
+	combat.message = "Reflejo · el golpe se para solo."
+	if rank >= 3 and not attacker.is_empty() and attack_time <= 0.0 and pulse_time <= 0.0 and not arma.busy() and combat.status == "active":
+		var kept := aim
+		aim = player.direction_to(attacker.position)
+		_start_attack(false, false, false, true)
+		aim = kept
 	_sync()
 	return true
 
