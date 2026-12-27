@@ -1389,7 +1389,7 @@ func _ola() -> void:
 		else:
 			ola_origen = arena._pulse_origin()
 			ola_rumbo = Vector2(arena.pulse_direction).normalized()
-			ola_alcance = arena.PULSE_REACH
+			ola_alcance = arena.pulse_reach()
 			ola_mitad = PI / 3.0
 		(ola.material_override as ShaderMaterial).set_shader_parameter("semilla", randf_range(0.0, 100.0))
 		_sembrar_terrones()
