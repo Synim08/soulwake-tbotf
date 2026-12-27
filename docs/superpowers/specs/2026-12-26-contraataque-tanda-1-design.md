@@ -1,6 +1,6 @@
 # Contraataque: primera tanda
 
-Aprobada y programada el 26 de diciembre de 2026. Falta jugarla. Solo mejoras: las sinergias se diseñan al terminar todas las del Guerrero. Las cifras son de prueba.
+Aprobada, programada y jugada el 26 de diciembre de 2026. Solo mejoras: las sinergias se diseñan al terminar todas las del Guerrero. Las cifras son de prueba.
 
 ## Cambio de base del parry
 
